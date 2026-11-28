@@ -35,5 +35,6 @@
 - 出力: `.architecture-map.json`。一時ファイルに書いてから名前を替えて置く。同じ入力からは同じバイト列を書く
 - 区画（任意）: 定義の頭の欄のあとの `[[lanes]]`（`id`・`title`・`kind = "runtime" | "crosscut" | "external"`）と大のモジュールの `lane` を、地図のファイルの頭の `lanes`（`overview` と `boxes` のあいだ）とモジュールの `lane` へ写す。書かない定義からは今と同じファイルが出る。決まりは tsukumo の `docs/architecture/adr/0085-architecture-map-lanes.md`
 - エントリポイント（任意）: モジュールの `entrypoints`（読み始めるファイルのパスの配列）を地図のファイルのモジュールへ写す。定義に書いたものが最優先で、モジュールの `paths` に当たらないものは書き出さずに止める。書かなければ、モジュールの `paths` の共通の頭のディレクトリの直下から `index.*` → ディレクトリと同名 → `main.*` の順で最初の1つを選び、無ければ欄を書かない（外の世界のモジュールには書かない）。決まりは tsukumo の `docs/architecture/adr/0089-architecture-map-entrypoints.md`
+- エッジの理由（任意）: 定義の `[[edges]]` の `reason`（なぜその向きの依存を許すかの1行の文。改行なし・80字以内）を、字のまま地図のファイルの意図したエッジへ写す。依存の規則から読んだエッジには付けず、定義と規則の両方にある `from`・`to` は定義の1本にまとめる。改行を含む・80字を超える・空や文字列でない値は書き出さずに止める。`label` とは別の欄で、理由の無いエッジはずれにしない。決まりは tsukumo の `docs/architecture/adr/0092-architecture-map-edge-reason.md`
 - 終了コード: 0（error のずれ無し）・1（error のずれあり。ファイルは書く）・2（定義か入力が壊れている。書かない）
 - コミットするかはリポジトリが決める

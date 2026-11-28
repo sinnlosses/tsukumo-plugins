@@ -42,6 +42,7 @@ BOX_KEYS = (
     "children",
 )
 LANE_KINDS = ("runtime", "crosscut", "external")
+REASON_MAX = 80
 FINDING_FIELDS = ("from", "to", "path", "box", "boxes", "count")
 
 
@@ -177,6 +178,17 @@ def parse_box(raw, level, seen_ids, where):
     return box
 
 
+def edge_reason(value, src, dst):
+    where = f"edges: {src!r} → {dst!r} の reason"
+    if not isinstance(value, str) or not value.strip():
+        raise DefinitionError(f"{where} は空でない文字列")
+    if "\n" in value or "\r" in value:
+        raise DefinitionError(f"{where} に改行を含めない（1行の文）")
+    if len(value) > REASON_MAX:
+        raise DefinitionError(f"{where} は {REASON_MAX} 字以内（いま {len(value)} 字）")
+    return value
+
+
 def parse_definition(defn):
     seen_ids: set[str] = set()
     raw_boxes = defn.get("boxes")
@@ -198,6 +210,8 @@ def parse_definition(defn):
             if not isinstance(raw["label"], str):
                 raise DefinitionError("edges: label は文字列")
             edge["label"] = raw["label"]
+        if "reason" in raw:
+            edge["reason"] = edge_reason(raw["reason"], src, dst)
         edges.append(edge)
     prefixes = defn.get("forbidden_prefixes", [])
     if not isinstance(prefixes, list) or not all(isinstance(p, str) and p for p in prefixes):

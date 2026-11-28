@@ -182,6 +182,28 @@ class ArchitectureMapTest(unittest.TestCase):
         self.assertEqual(intended[("api", "domain")]["origin"], "definition")
         self.assertEqual(len(intended), 2)
 
+    def test_intended_edge_carries_the_written_reason_only(self):
+        reason = "注文の受け付けは領域の決まりを呼ぶ。逆向きは許さない"
+        text = DEFINITION.replace('label = "import"', f'label = "import"\nreason = "{reason}"')
+        doc, _ = run(FILES, text)
+        intended = {(e["from"], e["to"]): e for e in doc["edges"]["intended"]}
+        self.assertEqual(intended[("api", "domain")]["reason"], reason)
+        self.assertEqual(intended[("api", "domain")]["label"], "import")
+        self.assertNotIn("reason", intended[("src/domain/order", "src/infra/db")])
+        self.assertEqual(doc["findings"], [])
+        plain, _ = run(FILES)
+        self.assertNotIn("reason", plain["edges"]["intended"][0])
+        exact = DEFINITION.replace('label = "import"', 'reason = "' + "あ" * am.REASON_MAX + '"')
+        doc, _ = run(FILES, exact)
+        self.assertEqual(len(doc["edges"]["intended"][0]["reason"]), am.REASON_MAX)
+
+    def test_malformed_reason_stops_the_definition(self):
+        for value in ('"一行目\\n二行目"', '"' + "あ" * (am.REASON_MAX + 1) + '"', "3", '"  "'):
+            with self.subTest(value=value):
+                text = DEFINITION.replace('label = "import"', f"reason = {value}")
+                with self.assertRaises(am.DefinitionError):
+                    am.parse_definition(definition(text))
+
     def test_unused_intended_edge_is_a_warning(self):
         text = DEFINITION + '\n[[edges]]\nfrom = "api"\nto = "db"\n'
         doc, _ = run(FILES, text)
@@ -222,6 +244,9 @@ class ArchitectureMapTest(unittest.TestCase):
                 handle.write(DEFINITION)
             with open(paths["bad.toml"], "w", encoding="utf-8") as handle:
                 handle.write(DEFINITION.replace('id = "api"', 'id = "a pi"'))
+            paths["long.toml"] = os.path.join(tmp, "long.toml")
+            with open(paths["long.toml"], "w", encoding="utf-8") as handle:
+                handle.write(DEFINITION.replace('label = "import"', 'reason = "' + "あ" * (am.REASON_MAX + 1) + '"'))
 
             def cli(files, definition_path=paths["def.toml"]):
                 with open(paths["dep.json"], "w", encoding="utf-8") as handle:
@@ -240,6 +265,8 @@ class ArchitectureMapTest(unittest.TestCase):
             self.assertIn(b"unmapped-file", read_bytes(paths["map.json"]))
             before = read_bytes(paths["map.json"])
             self.assertEqual(cli(FILES, paths["bad.toml"]), 2)
+            self.assertEqual(before, read_bytes(paths["map.json"]))
+            self.assertEqual(cli(FILES, paths["long.toml"]), 2)
             self.assertEqual(before, read_bytes(paths["map.json"]))
 
     def test_lanes_are_written_at_their_positions(self):
