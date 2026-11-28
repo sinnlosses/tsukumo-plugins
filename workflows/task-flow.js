@@ -184,6 +184,7 @@ const runContract = async () => {
       "行番号は ## 完了条件 の番号（番号が無ければ上から 1 で数える）。決めたものを criteria に { line, kind, how } で入れ、" +
       "確かめ方を決められない行（文言が曖昧で、合否を分ける観点が1つに定まらない行）は criteria に入れず undecided に行番号を入れ、reason にわけを書く。" +
       `返す直前に \`tw relay ${taskId} 確かめ方 --body-file -\` の標準入力（一時ファイルに書かない）へ、criteria の行ごとに \`<line>\\t<kind>\\t<how>\` の1行を書く。` +
+      "指示ファイル（AGENTS.md など）は常駐で載らない。検証コマンドの名前が要る行は、検証を `tw verify` と書く。ほかの規則（E2E の更新・会話内容の扱いなど）が要る行は、作業ツリーの根の AGENTS.md を Read で開いて決める。" +
       "tw relay 以外の tw と検証コマンドは打たない。",
     { agentType: "tsukumo-workflow:contract-writer", schema: CONTRACT, label: "確かめ方", phase: implementTitle },
   )

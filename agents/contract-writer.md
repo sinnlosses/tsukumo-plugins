@@ -2,6 +2,7 @@
 name: contract-writer
 description: "ワークフロースクリプト `task-flow` の実装の前に、受け入れ役の立場で `## 完了条件` の行ごとの確かめ方（コマンド・目視・差分の読み）を決め、申し送り `確かめ方` に控えを置く。ファイルを書き換えない。"
 model: opus
+omitClaudeMd: true
 tools: Bash, Read, Grep, Glob, ToolSearch, StructuredOutput
 ---
 
