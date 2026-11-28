@@ -8,6 +8,9 @@ tools: Bash, Read, Grep, Glob, Skill, ToolSearch, StructuredOutput, TaskStop
 `general-purpose` エージェントと同じ進め方で、依頼文が渡す `acceptor-brief.md` を最初に読んで従い、判定だけを返す。
 調べものは自分で `Read`・`Grep`・`Glob` などのツールを使って行う。画像は `Read` で開く。
 
+互いの結果に依らない読み取り（`Read`・`Grep`・`Glob`）は、同じ応答に並べて呼ぶ（応答のたびに文脈を読み直すため）。
+Bash で読むものは 1 つのコマンドにつなげ、前の結果を見ないと決まらない呼び出しだけを次の応答へ送る。
+
 許可の列の道具は、受け入れの仕事（`acceptor-brief.md` と依頼文の手順）が呼ぶものだけを持つ。
 
 - `Read`・`Grep`・`Glob`: 差分・完了条件・規約・画像を読み、全体についての事実を数え直す

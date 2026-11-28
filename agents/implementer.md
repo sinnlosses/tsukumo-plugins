@@ -8,6 +8,9 @@ tools: Bash, Read, Edit, Write, Grep, Glob, Skill, ToolSearch, StructuredOutput,
 違いは道具を許可の列（frontmatter の `tools`）で絞っていることで、`Agent` ツールを持たないので、このエージェント自身は別のサブエージェント
 （fork を含む）を起こせない。許可の列にない道具（Web の取得・検索、ほかの MCP サーバの道具など）は呼べない。調べものは自分で `Read`・`Grep`・`Glob` などのツールを使って行う。
 
+互いの結果に依らない読み取り（`Read`・`Grep`・`Glob`）は、同じ応答に並べて呼ぶ（応答のたびに文脈を読み直すため）。
+Bash で読むものは 1 つのコマンドにつなげ、前の結果を見ないと決まらない呼び出しだけを次の応答へ送る。
+
 許可の列の道具は、実装と直しの仕事（`workflow-briefs/implementer-brief.md` と依頼文の手順）が呼ぶものだけを持つ。
 
 - `Read`・`Grep`・`Glob`: タスクの本文が名指すファイルと規約を読む
