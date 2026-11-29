@@ -577,6 +577,89 @@ class ArchitectureMapTest(unittest.TestCase):
                 with self.assertRaises(am.DefinitionError):
                     am.parse_definition(definition(DEFINITION + "\n" + bad))
 
+    def test_acknowledged_signs_move_out_of_signs_until_the_evidence_grows(self):
+        commits = repeat(3, [API, DOM, DB])
+
+        def doc_with(*acks):
+            tables = "".join(
+                f'\n[[measures.acknowledged]]\nkind = "{k}"\nboxes = {json.dumps(b)}\ncount = {n}\nreason = "{r}"\n'
+                for k, b, n, r in acks
+            )
+            return measured_doc(commits, CYCLE_FILES, DEFINITION + CYCLE_EDGE, measures_table() + tables)
+
+        base = measured_doc(commits, CYCLE_FILES, DEFINITION + CYCLE_EDGE)
+        cycle = signs_of(base, "cycle")[0]
+        total = sum(e["count"] for e in cycle["edges"])
+        gap = signs_of(base, "reason-gap")[0]
+        doc = doc_with(("cycle", ["domain", "api"], total, "意図した輪"), ("reason-gap", ["api"], gap["commits"], "ADR は後で"))
+        moved = doc["measures"]["acknowledged"]
+        self.assertEqual([(s["kind"], s["boxes"]) for s in moved], [("cycle", ["api", "domain"]), ("reason-gap", ["api"])])
+        self.assertEqual(list(moved[0]), [*cycle, "reason", "acknowledgedCount"])
+        self.assertEqual((moved[0]["reason"], moved[0]["acknowledgedCount"]), ("意図した輪", total))
+        self.assertEqual(signs_of(doc, "cycle"), [])
+        self.assertEqual(signs_of(doc, "reason-gap"), [s for s in signs_of(base, "reason-gap") if s["boxes"] != ["api"]])
+        self.assertEqual(list(doc["measures"]), ["window", "measured", "signs", "acknowledged"])
+        gone = {("cycle", ("api", "domain")), ("reason-gap", ("api",))}
+        self.assertEqual(
+            [(s["kind"], s["boxes"]) for s in doc["measures"]["signs"]],
+            [(s["kind"], s["boxes"]) for s in base["measures"]["signs"] if (s["kind"], tuple(s["boxes"])) not in gone],
+        )
+
+        grown = doc_with(("cycle", ["api", "domain"], total - 1, "増えた"))
+        self.assertEqual(signs_of(grown, "cycle"), [cycle])
+        self.assertNotIn("acknowledged", grown["measures"])
+
+    def test_acknowledgement_without_a_match_is_reported_and_changes_no_bytes(self):
+        ack = '\n[[measures.acknowledged]]\nkind = "hidden-coupling"\nboxes = ["api", "domain"]\ncount = 9\nreason = "もう無い"\n'
+        bad = '\n[[measures.acknowledged]]\nkind = "cycle"\nboxes = ["api"]\ncount = -1\nreason = "x"\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = build_repo(tmp)
+            table = measures_table(days=60, max_boxes=3, cycle=1, co=1, dependents=1, base=1, gap=1)
+            files = {"plain.toml": DEFINITION + table, "ack.toml": DEFINITION + table + ack, "bad.toml": DEFINITION + table + bad}
+            for name, text in files.items():
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with open(os.path.join(tmp, "dep.json"), "w", encoding="utf-8") as handle:
+                json.dump(depcruise(FILES), handle)
+            plain_code, plain_err = run_cli(tmp, "plain.toml", "plain.json", repo)
+            code, err = run_cli(tmp, "ack.toml", "ack.json", repo)
+            self.assertEqual((code, plain_err), (plain_code, ""))
+            self.assertEqual(err.splitlines(), ["承知が兆候に引き当たらなかった: hidden-coupling api,domain"])
+            self.assertEqual(read_bytes(os.path.join(tmp, "ack.json")), read_bytes(os.path.join(tmp, "plain.json")))
+            code, _ = run_cli(tmp, "bad.toml", "bad.json", repo)
+            self.assertEqual(code, 2)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "bad.json")))
+
+    def test_broken_acknowledgements_stop_the_definition(self):
+        def table(**over):
+            fields = {"kind": '"cycle"', "boxes": '["api"]', "count": "1", "reason": '"理由"', **over}
+            return "\n[[measures.acknowledged]]\n" + "".join(f"{k} = {v}\n" for k, v in fields.items() if v is not None)
+
+        cases = [
+            table(reason='"' + "あ" * 81 + '"'),
+            table(reason='"a\\nb"'),
+            table(reason='""'),
+            table(kind='"ghost"'),
+            table(count=None),
+            table(reason=None),
+            table(boxes=None),
+            table(kind=None),
+            table(count="-1"),
+            table(count="true"),
+            table(count="1.5"),
+            table(boxes="[]"),
+            table(boxes='["api", 1]'),
+            table(weird="1"),
+            table() + table(),
+            table(boxes='["api", "db"]') + table(boxes='["db", "api"]'),
+        ]
+        for bad in cases:
+            with self.subTest(bad=bad):
+                with self.assertRaises(am.DefinitionError):
+                    am.parse_definition(definition(DEFINITION + bad))
+        with self.assertRaises(am.DefinitionError):
+            am.parse_definition(definition(DEFINITION + "\n[measures]\nacknowledged = 1\n"))
+
     def test_signs_stay_out_of_findings_and_follow_the_contract_order(self):
         doc = measured_doc(
             repeat(3, [API, DOM, DB], subject="T-1: 作った題"),

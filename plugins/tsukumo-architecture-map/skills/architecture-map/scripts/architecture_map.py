@@ -63,6 +63,15 @@ REMEDIES = {
     "reason-gap": ("link-adr",),
     "outcome": ("investigate-cause", "add-verification"),
 }
+ACK_KEYS = ("kind", "boxes", "count", "reason")
+
+
+def evidence_count(sign):
+    """承知の count と比べる、種類ごとの根拠の数"""
+    kind = sign["kind"]
+    if kind == "cycle":
+        return sum(e["count"] for e in sign["edges"])
+    return sign[{"hidden-coupling": "coChanges", "unstable-base": "dependents", "reason-gap": "commits", "outcome": "reworked"}[kind]]
 
 
 class DefinitionError(Exception):
@@ -198,7 +207,10 @@ def parse_box(raw, level, seen_ids, where):
 
 
 def edge_reason(value, src, dst):
-    where = f"edges: {src!r} → {dst!r} の reason"
+    return one_line_reason(value, f"edges: {src!r} → {dst!r} の reason")
+
+
+def one_line_reason(value, where):
     if not isinstance(value, str) or not value.strip():
         raise DefinitionError(f"{where} は空でない文字列")
     if "\n" in value or "\r" in value:
@@ -255,12 +267,63 @@ def positive_int(value, where):
     return value
 
 
+def parse_acknowledged(raw):
+    if not isinstance(raw, list):
+        raise DefinitionError("measures.acknowledged は [[measures.acknowledged]] のテーブルの並び")
+    parsed = []
+    seen = set()
+    for index, item in enumerate(raw, 1):
+        where = f"measures.acknowledged（{index} 件目）"
+        if not isinstance(item, dict):
+            raise DefinitionError(f"{where} はテーブル")
+        for key in item:
+            if key not in ACK_KEYS:
+                raise DefinitionError(f"{where}: 知らない鍵 {key!r}")
+        for key in ACK_KEYS:
+            if key not in item:
+                raise DefinitionError(f"{where}: {key} が要る")
+        if item["kind"] not in MEASURE_KINDS:
+            raise DefinitionError(f"{where}: kind は " + "・".join(MEASURE_KINDS) + " のどれか")
+        boxes = item["boxes"]
+        if not isinstance(boxes, list) or not boxes or not all(isinstance(b, str) and b for b in boxes):
+            raise DefinitionError(f"{where}: boxes は空でない文字列の配列")
+        count = item["count"]
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise DefinitionError(f"{where}: count は0以上の整数")
+        reason = one_line_reason(item["reason"], f"{where} の reason")
+        key = (item["kind"], tuple(sorted(boxes)))
+        if key in seen:
+            raise DefinitionError(f"{where}: 同じ kind と boxes の承知が重なっている")
+        seen.add(key)
+        parsed.append({"kind": item["kind"], "boxes": sorted(boxes), "count": count, "reason": reason})
+    return parsed
+
+
+def acknowledge(signs, acknowledged):
+    """承知を引き当て、増えていない兆候を承知した兆候へ移す。引き当たらなかった承知の (kind, boxes) も返す"""
+    table = {(a["kind"], tuple(a["boxes"])): a for a in acknowledged}
+    kept, quiet, used = [], [], set()
+    for sign in signs:
+        key = (sign["kind"], tuple(sign["boxes"]))
+        ack = table.get(key)
+        if ack is None:
+            kept.append(sign)
+            continue
+        used.add(key)
+        if evidence_count(sign) > ack["count"]:
+            kept.append(sign)
+        else:
+            quiet.append({**sign, "reason": ack["reason"], "acknowledgedCount": ack["count"]})
+    unmatched = [(a["kind"], a["boxes"]) for a in acknowledged if (a["kind"], tuple(a["boxes"])) not in used]
+    return kept, quiet, unmatched
+
+
 def parse_measures(raw):
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
         raise DefinitionError("measures はテーブル")
-    known = {"days", "max_commit_boxes", "kinds", "task_pattern", *MEASURE_KINDS}
+    known = {"days", "max_commit_boxes", "kinds", "task_pattern", "acknowledged", *MEASURE_KINDS}
     for key in raw:
         if key not in known:
             raise DefinitionError(f"measures: 知らない鍵 {key!r}")
@@ -287,6 +350,7 @@ def parse_measures(raw):
             raw.get("max_commit_boxes", MEASURE_DEFAULTS["max_commit_boxes"]), "measures.max_commit_boxes"
         ),
         "thresholds": {},
+        "acknowledged": parse_acknowledged(raw.get("acknowledged", [])),
     }
     for kind in MEASURE_KINDS:
         table = raw.get(kind, {})
@@ -517,7 +581,11 @@ def measure(settings, kinds, history, mediums, placed, actual, outcomes=None):
     }
     if counting and outcomes["since"] > start:
         window["outcomeSince"] = outcomes["since"].astimezone(end_at.tzinfo).isoformat()
-    return {"window": window, "measured": list(kinds), "signs": signs}
+    kept, quiet, unmatched = acknowledge(signs, settings["acknowledged"])
+    result = {"window": window, "measured": list(kinds), "signs": kept}
+    if quiet:
+        result["acknowledged"] = quiet
+    return result, unmatched
 
 
 def parse_lanes(raw_lanes, boxes):
@@ -834,9 +902,18 @@ def build(defn, dep, commit, tree=None, root=None, history=None, outcomes=None):
     doc["findings"] = findings
     counting = outcomes is not None and parsed["measures"]["task_pattern"] is not None
     kinds = [k for k in parsed["measures"]["kinds"] if k != "outcome" or counting]
+    unmatched = []
     if history is not None and kinds:
-        doc["measures"] = measure(parsed["measures"], kinds, history, mediums, placed, actual, outcomes)
-    stats = {"pairs": len(pairs), "closed": closed, "dropped": dropped, "actual": sum(actual.values())}
+        doc["measures"], unmatched = measure(parsed["measures"], kinds, history, mediums, placed, actual, outcomes)
+    else:
+        unmatched = [(a["kind"], a["boxes"]) for a in parsed["measures"]["acknowledged"]]
+    stats = {
+        "pairs": len(pairs),
+        "closed": closed,
+        "dropped": dropped,
+        "actual": sum(actual.values()),
+        "unmatched": unmatched,
+    }
     return doc, stats
 
 
@@ -938,6 +1015,8 @@ def main(argv=None):
         f"・同じ小のモジュールで閉じた {stats['closed']}・モジュールに属さず落とした {stats['dropped']}"
         f"・ずれ error {len(errors)} 件・warn {len(doc['findings']) - len(errors)} 件）"
     )
+    for kind, boxes in stats["unmatched"]:
+        print(f"承知が兆候に引き当たらなかった: {kind} {','.join(boxes)}", file=sys.stderr)
     for finding in doc["findings"]:
         print("  " + json.dumps(finding, ensure_ascii=False))
     return 1 if errors else 0
