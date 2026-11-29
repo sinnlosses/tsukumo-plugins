@@ -6,6 +6,7 @@
       [--output .architecture-map.json] [--tree <sha>] [--root <dir>] [--commit <sha>] [--outcomes <json>]
 
 変更履歴は --root の git から source.commit を起点に読み、物差しと兆候を measures に書く（読めなければ書かない）。
+定義の承知（[[measures.acknowledged]]）を読んで増えていない兆候を measures.acknowledged に分け、種類ごとの件数の傾向を measures.trend に書く。
 終了コード: 0（error のずれ無し）・1（error のずれあり。ファイルは書く）・2（定義が壊れている。書かない）。
 契約は版 1。正典は tsukumo の docs/architecture/architecture-map.md。
 Python 3.13 以降が要る（glob.translate）。標準ライブラリだけで動く。

@@ -92,6 +92,12 @@ min_commits = 50
 [measures.outcome]              # 成果（受け入れのやり直しが多いモジュール）
 min_tasks = 10
 min_rework_percent = 70         # 100 以下
+
+[[measures.acknowledged]]       # 任意。利用者が承知した兆候（1件ごとにテーブルを足す。4つの鍵はどれも必須）
+kind = "hidden-coupling"        # 種類
+boxes = ["api", "domain"]       # 兆候のモジュールの ID（順は問わない）
+count = 12                      # 承知した時点の根拠の数（種類ごとの数。0以上の整数）
+reason = "同じ画面の2層で、一緒に変わるのは意図どおり"   # 承知した理由。1行・80字以内
 ```
 
 小のモジュールは書かない（ディレクトリから抽出が作る）。段ごとに答える問いを決めて欄を書く。識別子や名前を並べず、地の文で書く。
@@ -115,6 +121,7 @@ min_rework_percent = 70         # 100 以下
 - `entrypoints`（任意）は読み始めるファイルのパスの配列（1件以上。`*` を含めず、頭に `./`・`/` を付けない）。大・中のモジュールに書け、外の世界のモジュールには書かない。書いたものが最優先で、そのモジュールの `paths` に当たる抽出したファイルでなければスクリプトは書き出さずに止める（終了コード 2）。書かなければスクリプトが、モジュールの `paths` の共通の頭のディレクトリの直下から `index.<拡張子>` → ディレクトリと同名のファイル → `main.<拡張子>` の順で最初の1つを選ぶ（小のモジュールも同じ。どれも無ければ欄を書かない）
 - `edges` の `reason`（任意）は、なぜその向きの依存を許すかを1行の文で書く。改行を含めず80字以内で、決定の記録のパスは書かない（モジュールの `links.adr` に書く）。スクリプトは字を作文せずそのまま地図のファイルの意図したエッジへ運び、改行を含む・80字を超える・空や文字列でない値は書き出さずに止める（終了コード 2）。`label` は図に添える短い語で、`reason` の代わりにならない。依存の規則から読んだエッジは `reason` を持たず、同じ `from`・`to` を定義にも書けば定義の1本にまとまって定義の `reason` が運ばれる。理由の無いエッジはずれにならない
 - `[measures]`（任意）は、上の見本の値が既定の値。表が無ければ全部の種類を既定の値で集計し、欠けた鍵は鍵ごとに既定の値を使い、`kinds = []` なら `measures` を書かない。数は1以上の整数で、`kinds` に知らない種類・重なりがある、知らない鍵や知らない種類の表がある、数が整数でないときは書き出さずに止める（終了コード 2）。閾値は地図のファイルに写らない。`task_pattern`（任意）は正規表現で、題への当たりに捕獲の組があれば1つ目の組、無ければ当たり全体をタスクの ID とする（`task_pattern` の既定は無く、書かなければ成果は数えない）。`min_rework_percent` は100以下で、100を超える・`task_pattern` が正規表現として読めない・文字列でないときも書き出さずに止める
+- `[[measures.acknowledged]]`（任意）は、利用者が承知した兆候で、書くのは人。エージェントは利用者が承知すると決めて頼んだときだけ足す。`kind`・`boxes`・`count`・`reason` はどれも必須で、`count` の根拠は `cycle` が輪の `edges` の `count` の和・`hidden-coupling` が `coChanges`・`unstable-base` が `dependents`・`reason-gap` が `commits`・`outcome` が `reworked`。種類と `boxes`（字の順に並べて比べる）で兆候を引き当て、根拠の数が `count` 以下なら `signs` から外して `measures.acknowledged` に書き、`count` を超えた兆候と引き当たらない新しい兆候は `signs` に書く。引き当たる兆候が無い承知（対処された・閾値を下回った・場所が変わった・`kinds` から外れた）は書き出さず、標準エラーに1行を出して続ける（終了コードは変わらない）。欠けた欄・型の違い・改行を含むか80字を超える `reason`・知らない `kind`・同じ種類と `boxes` の重なりは、書き出さずに止める（終了コード 2）
 
 ### 4. 地図のファイルを書く
 
@@ -127,7 +134,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/architecture_map.py \
 
 リポジトリの根を cwd にして打つ。`--tree <sha>` は、作業ツリーの木の SHA を `source.tree` に書きたいときだけ渡す。`--root` で根を、`--commit` で `source.commit`（既定は `git rev-parse HEAD`）を替えられる。
 
-物差しと兆候の集計のため、スクリプトは `--root` で `source.commit` から辿れるコミットを `git log --no-merges --no-renames --name-only` 相当で読む（日時・変えたパス・題で、題は `task_pattern` で ID を取り出すのに読むだけで書かず、作者は読まない。起こす側から履歴は渡さない）。git が打てない・`source.commit` のコミットが `--root` に無いときは `measures` を書かない。浅い履歴で集計期間の始まりまで遡れなければ、ある分で集計して `measures.window.complete` を `false` にする。兆候は `findings` に入らず、終了コードも変えない（1 は error のずれだけ）。
+物差しと兆候の集計のため、スクリプトは `--root` で `source.commit` から辿れるコミットを `git log --no-merges --no-renames --name-only` 相当で読む（日時・変えたパス・題で、題は `task_pattern` で ID を取り出すのに読むだけで書かず、作者は読まない。起こす側から履歴は渡さない）。git が打てない・`source.commit` のコミットが `--root` に無いときは `measures` を書かない。浅い履歴で集計期間の始まりまで遡れなければ、ある分で集計して `measures.window.complete` を `false` にする。兆候は `findings` に入らず、終了コードも変えない（1 は error のずれだけ）。承知した兆候は `measures.acknowledged` に、兆候の欄に `reason`（定義の字のまま）と `acknowledgedCount` を足して書く。傾向は `measures.trend` に、種類ごとに `{ kind, points: [{ end, count }] }` を書く。点は `window.end` から7日ずつ4回遡った最大5点で新しい順、`count` はその点で変更履歴だけを数え直した兆候の件数（承知した兆候も数える）。浅い履歴でその点の集計期間の始まりまで遡れない点と、`outcome` の `since` 以前の点は書かない。同じ入力から同じ字を書く。欄の形・判定は tsukumo の `docs/architecture/architecture-map-measure.md`（「承知した兆候」「傾向」）と `docs/architecture/adr/0101-architecture-map-acknowledgment-and-trend.md` に従う。
 
 成果（`outcome`）を数えるときだけ、任意の引数 `--outcomes <JSON のファイル>` を足す。形は `{"since": "<ISO 8601、時差つき>", "tasks": [{"id": "<タスクの ID>", "rounds": <受け入れの回数。1以上の整数>}]}`。タスクの台帳は作り手が読まず、入力は起こす側が作って渡す。`--outcomes` を渡さないとき、形が違うとき（JSON でない・欄が欠ける・型が違う・`id` が重なる）、定義に `task_pattern` が無いときは、`outcome` だけを `measures` に書かず、標準エラーに理由を1行出して続ける（地図のファイルは書き、終了コードも変わらない）。地図のファイルに書くのは数とモジュールの ID だけで、タスクの ID・題は書かない。欄の形・閾値の決まりは tsukumo の `docs/architecture/architecture-map-measure.md`（「成果の入力」）と `docs/architecture/adr/0099-architecture-map-outcome-measure.md` に従う。
 
