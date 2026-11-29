@@ -386,9 +386,9 @@ def task_id_of(pattern, subject):
     return found.group(1) if pattern.groups else found.group(0)
 
 
-def measure(settings, history, mediums, placed, actual, outcomes=None):
-    """変更履歴と中の段に束ねた実際のエッジから、物差しと兆候を集計する"""
-    counting = outcomes is not None and settings["task_pattern"] is not None and "outcome" in settings["kinds"]
+def measure(settings, kinds, history, mediums, placed, actual, outcomes=None):
+    """変更履歴と中の段に束ねた実際のエッジから、物差しと兆候を集計する。kinds は build が絞った数える物差し"""
+    counting = "outcome" in kinds
     end = history["end"]
     start = datetime.fromisoformat(window_start(end, settings["days"]))
     end_at = datetime.fromisoformat(end)
@@ -415,7 +415,6 @@ def measure(settings, history, mediums, placed, actual, outcomes=None):
                 task_boxes.setdefault(task_id, set()).update(touched)
     commit_count = {i: sum(1 for t in touched_by_commit if i in t) for i in ids}
 
-    kinds = [k for k in settings["kinds"] if k != "outcome" or counting]
     limits = settings["thresholds"]
     signs = []
     if "cycle" in kinds:
@@ -834,8 +833,9 @@ def build(defn, dep, commit, tree=None, root=None, history=None, outcomes=None):
     }
     doc["findings"] = findings
     counting = outcomes is not None and parsed["measures"]["task_pattern"] is not None
-    if history is not None and [k for k in parsed["measures"]["kinds"] if k != "outcome" or counting]:
-        doc["measures"] = measure(parsed["measures"], history, mediums, placed, actual, outcomes)
+    kinds = [k for k in parsed["measures"]["kinds"] if k != "outcome" or counting]
+    if history is not None and kinds:
+        doc["measures"] = measure(parsed["measures"], kinds, history, mediums, placed, actual, outcomes)
     stats = {"pairs": len(pairs), "closed": closed, "dropped": dropped, "actual": sum(actual.values())}
     return doc, stats
 
