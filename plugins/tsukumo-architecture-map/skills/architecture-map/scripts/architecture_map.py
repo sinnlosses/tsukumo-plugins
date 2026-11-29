@@ -3,7 +3,7 @@
 
 使い方:
   python3 architecture_map.py --definition <toml> --dependencies <depcruise の JSON か -> \
-      [--output .architecture-map.json] [--tree <sha>] [--root <dir>] [--commit <sha>]
+      [--output .architecture-map.json] [--tree <sha>] [--root <dir>] [--commit <sha>] [--outcomes <json>]
 
 変更履歴は --root の git から source.commit を起点に読み、物差しと兆候を measures に書く（読めなければ書かない）。
 終了コード: 0（error のずれ無し）・1（error のずれあり。ファイルは書く）・2（定義が壊れている。書かない）。
@@ -46,7 +46,7 @@ BOX_KEYS = (
 LANE_KINDS = ("runtime", "crosscut", "external")
 REASON_MAX = 80
 FINDING_FIELDS = ("from", "to", "path", "box", "boxes", "count")
-MEASURE_KINDS = ("cycle", "hidden-coupling", "unstable-base", "reason-gap")
+MEASURE_KINDS = ("cycle", "hidden-coupling", "unstable-base", "reason-gap", "outcome")
 MEASURE_DEFAULTS = {
     "days": 30,
     "max_commit_boxes": 10,
@@ -54,12 +54,14 @@ MEASURE_DEFAULTS = {
     "hidden-coupling": {"min_co_changes": 10},
     "unstable-base": {"min_dependents": 10, "min_commits": 60},
     "reason-gap": {"min_commits": 50},
+    "outcome": {"min_tasks": 10, "min_rework_percent": 70},
 }
 REMEDIES = {
     "cycle": ("split-boundary", "invert-dependency", "fix-definition"),
     "hidden-coupling": ("declare-contract", "merge-boxes"),
     "unstable-base": ("separate-stable-part",),
     "reason-gap": ("link-adr",),
+    "outcome": ("investigate-cause", "add-verification"),
 }
 
 
@@ -258,7 +260,7 @@ def parse_measures(raw):
         raw = {}
     if not isinstance(raw, dict):
         raise DefinitionError("measures はテーブル")
-    known = {"days", "max_commit_boxes", "kinds", *MEASURE_KINDS}
+    known = {"days", "max_commit_boxes", "kinds", "task_pattern", *MEASURE_KINDS}
     for key in raw:
         if key not in known:
             raise DefinitionError(f"measures: 知らない鍵 {key!r}")
@@ -269,7 +271,16 @@ def parse_measures(raw):
         or len(set(kinds)) != len(kinds)
     ):
         raise DefinitionError("measures.kinds は " + "・".join(MEASURE_KINDS) + " の重ならない配列")
+    task_pattern = raw.get("task_pattern")
+    if task_pattern is not None:
+        if not isinstance(task_pattern, str):
+            raise DefinitionError("measures.task_pattern は文字列")
+        try:
+            task_pattern = re.compile(task_pattern)
+        except re.error as error:
+            raise DefinitionError(f"measures.task_pattern が正規表現として読めない: {error}")
     settings = {
+        "task_pattern": task_pattern,
         "kinds": [k for k in MEASURE_KINDS if k in kinds],
         "days": positive_int(raw.get("days", MEASURE_DEFAULTS["days"]), "measures.days"),
         "max_commit_boxes": positive_int(
@@ -288,7 +299,47 @@ def parse_measures(raw):
             key: positive_int(table.get(key, default), f"measures.{kind}.{key}")
             for key, default in MEASURE_DEFAULTS[kind].items()
         }
+    if settings["thresholds"]["outcome"]["min_rework_percent"] > 100:
+        raise DefinitionError("measures.outcome.min_rework_percent は100以下")
     return settings
+
+
+def read_outcomes(path):
+    """成果の入力（--outcomes）を読む。形が違えば標準エラーに1行を出して None（タスクの ID と中身は出さない）"""
+
+    def refuse(reason):
+        print(f"成果の入力を読まなかった: {reason}", file=sys.stderr)
+        return None
+
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return refuse("ファイルを開けないか JSON でない")
+    if not isinstance(data, dict):
+        return refuse("上の段がオブジェクトでない")
+    try:
+        since = datetime.fromisoformat(data.get("since"))
+    except (TypeError, ValueError):
+        return refuse("since が ISO 8601 の文字列でない")
+    if since.tzinfo is None:
+        return refuse("since に時差が無い")
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        return refuse("tasks が配列でない")
+    rounds = {}
+    for task in tasks:
+        if not isinstance(task, dict):
+            return refuse("tasks の要素がオブジェクトでない")
+        ident, count = task.get("id"), task.get("rounds")
+        if not isinstance(ident, str) or not ident:
+            return refuse("tasks の id が空でない文字列でない")
+        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+            return refuse("tasks の rounds が1以上の整数でない")
+        if ident in rounds:
+            return refuse("tasks の id が重なる")
+        rounds[ident] = count
+    return {"since": since, "rounds": rounds}
 
 
 def window_start(end, days):
@@ -328,8 +379,16 @@ def strongly_connected(graph):
     return found
 
 
-def measure(settings, history, mediums, placed, actual):
+def task_id_of(pattern, subject):
+    found = pattern.search(subject)
+    if found is None:
+        return None
+    return found.group(1) if pattern.groups else found.group(0)
+
+
+def measure(settings, history, mediums, placed, actual, outcomes=None):
     """変更履歴と中の段に束ねた実際のエッジから、物差しと兆候を集計する"""
+    counting = outcomes is not None and settings["task_pattern"] is not None and "outcome" in settings["kinds"]
     end = history["end"]
     start = datetime.fromisoformat(window_start(end, settings["days"]))
     end_at = datetime.fromisoformat(end)
@@ -343,14 +402,20 @@ def measure(settings, history, mediums, placed, actual):
             edges[(a, b)] = edges.get((a, b), 0) + count
 
     touched_by_commit = []
-    for stamp, paths in history["commits"]:
+    task_boxes: dict[str, set[str]] = {}
+    for stamp, paths, subject in history["commits"]:
         when = datetime.fromisoformat(stamp)
         if not start < when <= end_at:
             continue
-        touched_by_commit.append({i for i in ids if any(glob_match(p, f) for f in paths for p in globs[i])})
+        touched = {i for i in ids if any(glob_match(p, f) for f in paths for p in globs[i])}
+        touched_by_commit.append(touched)
+        if counting:
+            task_id = task_id_of(settings["task_pattern"], subject)
+            if task_id in outcomes["rounds"]:
+                task_boxes.setdefault(task_id, set()).update(touched)
     commit_count = {i: sum(1 for t in touched_by_commit if i in t) for i in ids}
 
-    kinds = settings["kinds"]
+    kinds = [k for k in settings["kinds"] if k != "outcome" or counting]
     limits = settings["thresholds"]
     signs = []
     if "cycle" in kinds:
@@ -420,18 +485,40 @@ def measure(settings, history, mediums, placed, actual):
                         "commits": commit_count[m["id"]],
                     }
                 )
+    if counting:
+        tasks_in: dict[str, int] = {}
+        reworked: dict[str, int] = {}
+        for task_id, touched in task_boxes.items():
+            if len(touched) > settings["max_commit_boxes"]:
+                continue
+            for box_id in touched:
+                tasks_in[box_id] = tasks_in.get(box_id, 0) + 1
+                if outcomes["rounds"][task_id] >= 2:
+                    reworked[box_id] = reworked.get(box_id, 0) + 1
+        limit = limits["outcome"]
+        for box_id in sorted(tasks_in):
+            n, m = tasks_in[box_id], reworked.get(box_id, 0)
+            if n >= limit["min_tasks"] and m * 100 >= n * limit["min_rework_percent"]:
+                signs.append(
+                    {
+                        "kind": "outcome",
+                        "boxes": [box_id],
+                        "remedies": list(REMEDIES["outcome"]),
+                        "tasks": n,
+                        "reworked": m,
+                    }
+                )
     signs.sort(key=lambda s: (kinds.index(s["kind"]), s["boxes"]))
-    return {
-        "window": {
-            "days": settings["days"],
-            "start": start.isoformat(),
-            "end": end,
-            "commits": len(touched_by_commit),
-            "complete": history["complete"],
-        },
-        "measured": list(kinds),
-        "signs": signs,
+    window = {
+        "days": settings["days"],
+        "start": start.isoformat(),
+        "end": end,
+        "commits": len(touched_by_commit),
+        "complete": history["complete"],
     }
+    if counting and outcomes["since"] > start:
+        window["outcomeSince"] = outcomes["since"].astimezone(end_at.tzinfo).isoformat()
+    return {"window": window, "measured": list(kinds), "signs": signs}
 
 
 def parse_lanes(raw_lanes, boxes):
@@ -592,7 +679,7 @@ def resolve_entrypoints(box, files):
     box["entrypoints"] = [picked] if picked else None
 
 
-def build(defn, dep, commit, tree=None, root=None, history=None):
+def build(defn, dep, commit, tree=None, root=None, history=None, outcomes=None):
     parsed = parse_definition(defn)
     files, pairs = read_modules(dep)
     bigs = parsed["boxes"]
@@ -746,8 +833,9 @@ def build(defn, dep, commit, tree=None, root=None, history=None):
         "actual": [{"from": s, "to": d, "count": n} for (s, d), n in sorted(actual.items())],
     }
     doc["findings"] = findings
-    if history is not None and parsed["measures"]["kinds"]:
-        doc["measures"] = measure(parsed["measures"], history, mediums, placed, actual)
+    counting = outcomes is not None and parsed["measures"]["task_pattern"] is not None
+    if history is not None and [k for k in parsed["measures"]["kinds"] if k != "outcome" or counting]:
+        doc["measures"] = measure(parsed["measures"], history, mediums, placed, actual, outcomes)
     stats = {"pairs": len(pairs), "closed": closed, "dropped": dropped, "actual": sum(actual.values())}
     return doc, stats
 
@@ -797,11 +885,11 @@ def git_output(root, *args):
 
 
 def read_history(root, commit, days):
-    """commit から遡った変更履歴。git が打てない・commit が無いときは None（題と作者は読まない）"""
+    """commit から遡った変更履歴。git が打てない・commit が無いときは None（題は task_pattern で ID を取り出すのに読むだけで書かない。作者は読まない）"""
     if git_output(root, "cat-file", "-e", f"{commit}^{{commit}}") is None:
         return None
     end = git_output(root, "log", "-1", "--format=%cI", commit, "--")
-    log = git_output(root, "-c", "core.quotepath=false", "log", "--no-merges", "--no-renames", "--name-only", "--format=%x00%cI", commit, "--")
+    log = git_output(root, "-c", "core.quotepath=false", "log", "--no-merges", "--no-renames", "--name-only", "--format=%x00%cI%n%s", commit, "--")
     shallow = git_output(root, "rev-parse", "--is-shallow-repository")
     if end is None or log is None:
         return None
@@ -809,10 +897,10 @@ def read_history(root, commit, days):
     commits = []
     for chunk in log.split("\x00")[1:]:
         lines = chunk.split("\n")
-        commits.append((lines[0].strip(), [line for line in lines[1:] if line]))
+        commits.append((lines[0].strip(), [line for line in lines[2:] if line], lines[1] if len(lines) > 1 else ""))
     complete = True
     if shallow is not None and shallow.strip() == "true":
-        oldest = min((datetime.fromisoformat(stamp) for stamp, _ in commits), default=None)
+        oldest = min((datetime.fromisoformat(stamp) for stamp, _, _ in commits), default=None)
         complete = oldest is not None and not oldest > datetime.fromisoformat(window_start(end, days))
     return {"end": end, "complete": complete, "commits": commits}
 
@@ -825,6 +913,7 @@ def main(argv=None):
     parser.add_argument("--tree")
     parser.add_argument("--root", default=".")
     parser.add_argument("--commit")
+    parser.add_argument("--outcomes")
     args = parser.parse_args(argv)
     try:
         with open(args.definition, "rb") as handle:
@@ -834,7 +923,11 @@ def main(argv=None):
         commit = args.commit or head_commit(args.root)
         settings = parse_measures(defn.get("measures"))
         history = read_history(args.root, commit, settings["days"]) if settings["kinds"] else None
-        doc, stats = build(defn, dep, commit, args.tree, args.root, history)
+        outcomes = read_outcomes(args.outcomes) if args.outcomes else None
+        if outcomes is not None and settings["task_pattern"] is None:
+            print("成果の入力を読まなかった: measures.task_pattern が無い", file=sys.stderr)
+            outcomes = None
+        doc, stats = build(defn, dep, commit, args.tree, args.root, history, outcomes)
     except (DefinitionError, tomllib.TOMLDecodeError, json.JSONDecodeError, OSError) as error:
         print(f"定義か入力が壊れている: {error}", file=sys.stderr)
         return 2

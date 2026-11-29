@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
 import os
 import subprocess
@@ -144,8 +146,8 @@ def at(days_ago):
     return (datetime.fromisoformat(END) - timedelta(days=days_ago)).isoformat()
 
 
-def repeat(count, paths, days_ago=1):
-    return [(at(days_ago), list(paths)) for _ in range(count)]
+def repeat(count, paths, days_ago=1, subject=""):
+    return [(at(days_ago), list(paths), subject) for _ in range(count)]
 
 
 def history(commits, complete=True, end=END):
@@ -163,10 +165,41 @@ def measures_table(days=30, max_boxes=2, cycle=3, co=3, dependents=1, base=3, ga
     )
 
 
-def measured_doc(commits, files=FILES, text=DEFINITION, table=None, complete=True):
+def measured_doc(commits, files=FILES, text=DEFINITION, table=None, complete=True, outcomes=None):
     text += measures_table() if table is None else table
-    doc, _ = am.build(definition(text), depcruise(files), COMMIT, None, None, history(commits, complete))
+    doc, _ = am.build(definition(text), depcruise(files), COMMIT, None, None, history(commits, complete), outcomes)
     return doc
+
+
+TASK_PATTERN = r"^(T-\d+):"
+LONG_AGO = "2026-01-01T00:00:00+09:00"
+
+
+def outcome_table(min_tasks=1, percent=50, pattern=TASK_PATTERN, **kw):
+    table = measures_table(**kw).replace("[measures]\n", f"[measures]\ntask_pattern = '{pattern}'\n", 1)
+    return table + f"[measures.outcome]\nmin_tasks = {min_tasks}\nmin_rework_percent = {percent}\n"
+
+
+def task_commits(first, count, paths, days_ago=1):
+    return [(at(days_ago), list(paths), f"T-{first + i}: 作った題") for i in range(count)]
+
+
+def outcome_input(rounds, since=LONG_AGO):
+    return {"since": datetime.fromisoformat(since), "rounds": rounds}
+
+
+def outcome_signs(commits, rounds, since=LONG_AGO, **kw):
+    doc = measured_doc(commits, table=outcome_table(**kw), outcomes=outcome_input(rounds, since))
+    return doc, signs_of(doc, "outcome")
+
+
+def run_cli(tmp, definition_name, output, root, *extra):
+    done = subprocess.run(
+        [sys.executable, os.path.join(HERE, "architecture_map.py"), "--definition", os.path.join(tmp, definition_name),
+         "--dependencies", os.path.join(tmp, "dep.json"), "--output", os.path.join(tmp, output), "--root", root, *extra],
+        capture_output=True, text=True,
+    )
+    return done.returncode, done.stderr
 
 
 def signs_of(doc, kind):
@@ -503,7 +536,7 @@ class ArchitectureMapTest(unittest.TestCase):
 
     def test_measures_settings_fall_back_per_key_and_kinds_narrow_the_output(self):
         plain, _ = am.build(definition(), depcruise(FILES), COMMIT, None, None, history(repeat(3, [API, DB])))
-        self.assertEqual(plain["measures"]["measured"], list(am.MEASURE_KINDS))
+        self.assertEqual(plain["measures"]["measured"], [k for k in am.MEASURE_KINDS if k != "outcome"])
         self.assertEqual(plain["measures"]["window"]["days"], 30)
         self.assertEqual(plain["measures"]["signs"], [])
         partial = measured_doc(repeat(3, [API, DB]), table="\n[measures]\ndays = 7\n")
@@ -534,6 +567,11 @@ class ArchitectureMapTest(unittest.TestCase):
             "[measures.cycle]\nmin_co_changes = 1",
             "[measures.cycle]\nmin_commits = 0",
             "[measures.cycle]\nmin_commits = 1.5",
+            '[measures]\ntask_pattern = "("',
+            "[measures]\ntask_pattern = 1",
+            "[measures.outcome]\nmin_rework_percent = 101",
+            "[measures.outcome]\nmin_tasks = 0",
+            "[measures.outcome]\nweird = 1",
         ):
             with self.subTest(bad=bad):
                 with self.assertRaises(am.DefinitionError):
@@ -541,10 +579,11 @@ class ArchitectureMapTest(unittest.TestCase):
 
     def test_signs_stay_out_of_findings_and_follow_the_contract_order(self):
         doc = measured_doc(
-            repeat(3, [API, DOM, DB]),
+            repeat(3, [API, DOM, DB], subject="T-1: 作った題"),
             CYCLE_FILES,
             DEFINITION + CYCLE_EDGE,
-            measures_table(max_boxes=3),
+            outcome_table(max_boxes=3),
+            outcomes=outcome_input({"T-1": 2}),
         )
         self.assertEqual(doc["findings"], [])
         self.assertEqual(list(doc)[-2:], ["findings", "measures"])
@@ -561,6 +600,9 @@ class ArchitectureMapTest(unittest.TestCase):
                 ("reason-gap", ["api"]),
                 ("reason-gap", ["db"]),
                 ("reason-gap", ["domain"]),
+                ("outcome", ["api"]),
+                ("outcome", ["db"]),
+                ("outcome", ["domain"]),
             ],
         )
         keys = {s["kind"]: list(s) for s in doc["measures"]["signs"]}
@@ -568,8 +610,145 @@ class ArchitectureMapTest(unittest.TestCase):
         self.assertEqual(keys["hidden-coupling"], ["kind", "boxes", "remedies", "coChanges"])
         self.assertEqual(keys["unstable-base"], ["kind", "boxes", "remedies", "dependents", "commits"])
         self.assertEqual(keys["reason-gap"], ["kind", "boxes", "remedies", "commits"])
+        self.assertEqual(keys["outcome"], ["kind", "boxes", "remedies", "tasks", "reworked"])
         self.assertTrue(only_ints(doc["measures"]["signs"]))
         self.assertTrue(only_ints({k: v for k, v in doc["measures"]["window"].items() if k not in ("start", "end", "complete")}))
+
+    def test_outcome_counts_each_changed_box_and_writes_only_ids_and_counts(self):
+        commits = task_commits(1, 1, [API, DOM]) + task_commits(2, 1, [DOM])
+        doc, signs = outcome_signs(commits, {"T-1": 2, "T-2": 1})
+        self.assertEqual(
+            signs,
+            [
+                {"kind": "outcome", "boxes": ["api"], "remedies": ["investigate-cause", "add-verification"], "tasks": 1, "reworked": 1},
+                {"kind": "outcome", "boxes": ["domain"], "remedies": ["investigate-cause", "add-verification"], "tasks": 2, "reworked": 1},
+            ],
+        )
+        self.assertEqual(list(signs[0]), ["kind", "boxes", "remedies", "tasks", "reworked"])
+        self.assertTrue(only_ints(signs))
+        self.assertEqual(doc["measures"]["measured"], list(am.MEASURE_KINDS))
+        text = json.dumps(doc, ensure_ascii=False)
+        for leaked in ("T-1", "T-2", "作った題"):
+            self.assertNotIn(leaked, text)
+
+    def test_outcome_threshold_edges_are_at_least(self):
+        def sign_count(total, reworked_count):
+            commits = task_commits(1, total, [DOM])
+            rounds = {f"T-{i + 1}": 2 if i < reworked_count else 1 for i in range(total)}
+            return len(outcome_signs(commits, rounds, min_tasks=10, percent=70)[1])
+
+        self.assertEqual(sign_count(9, 9), 0)
+        self.assertEqual(sign_count(10, 10), 1)
+        self.assertEqual(sign_count(100, 69), 0)
+        self.assertEqual(sign_count(100, 70), 1)
+
+    def test_outcome_denominator_is_only_tasks_in_the_input_that_have_commits(self):
+        commits = (
+            task_commits(1, 2, [DOM])
+            + task_commits(99, 1, [DOM])
+            + [(at(1), [DOM], "題に ID が無い")]
+            + task_commits(7, 1, [DOM], days_ago=40)
+        )
+        _, signs = outcome_signs(commits, {"T-1": 2, "T-5": 2, "T-7": 2})
+        self.assertEqual([(s["boxes"], s["tasks"], s["reworked"]) for s in signs], [(["domain"], 1, 1)])
+
+    def test_outcome_skips_tasks_wider_than_max_commit_boxes(self):
+        commits = task_commits(1, 1, [API, DOM]) + task_commits(2, 1, [DOM])
+        _, signs = outcome_signs(commits, {"T-1": 2, "T-2": 2}, max_boxes=1)
+        self.assertEqual([(s["boxes"], s["tasks"]) for s in signs], [(["domain"], 1)])
+
+    def test_outcome_since_is_written_only_when_later_than_the_window_start(self):
+        commits = task_commits(1, 1, [DOM])
+        late, _ = outcome_signs(commits, {"T-1": 2}, since="2026-11-20T00:00:00+00:00")
+        self.assertEqual(late["measures"]["window"]["outcomeSince"], "2026-11-20T09:00:00+09:00")
+        self.assertEqual(list(late["measures"]["window"])[-2:], ["complete", "outcomeSince"])
+        self.assertIs(late["measures"]["window"]["complete"], True)
+        early, _ = outcome_signs(commits, {"T-1": 2}, since=at(31))
+        self.assertNotIn("outcomeSince", early["measures"]["window"])
+
+    def test_outcome_stays_out_without_an_input_and_does_not_change_other_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = build_repo(tmp)
+            plain = DEFINITION + measures_table(days=60)
+            with_pattern = DEFINITION + outcome_table(days=60)
+            for name, text in (("plain.toml", plain), ("pattern.toml", with_pattern)):
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with open(os.path.join(tmp, "dep.json"), "w", encoding="utf-8") as handle:
+                json.dump(depcruise(FILES), handle)
+            self.assertEqual(run_cli(tmp, "plain.toml", "a.json", repo)[0], 0)
+            self.assertEqual(run_cli(tmp, "pattern.toml", "b.json", repo)[0], 0)
+            self.assertEqual(read_bytes(os.path.join(tmp, "a.json")), read_bytes(os.path.join(tmp, "b.json")))
+            self.assertNotIn("outcome", json.loads(read_bytes(os.path.join(tmp, "b.json")))["measures"]["measured"])
+
+    def test_outcome_with_a_wrong_input_is_left_out_but_the_map_is_still_written(self):
+        good = {"since": LONG_AGO, "tasks": [{"id": "T-1", "rounds": 2}]}
+        inputs = {
+            "notjson.json": "not json",
+            "notasks.json": json.dumps({"since": LONG_AGO}),
+            "strrounds.json": json.dumps({"since": LONG_AGO, "tasks": [{"id": "T-1", "rounds": "2"}]}),
+            "good.json": json.dumps(good),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = build_repo(tmp)
+            for name, text in {
+                "pattern.toml": DEFINITION + outcome_table(days=60),
+                "nopattern.toml": DEFINITION + measures_table(days=60),
+                **inputs,
+            }.items():
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with open(os.path.join(tmp, "dep.json"), "w", encoding="utf-8") as handle:
+                json.dump(depcruise(FILES), handle)
+            baseline, _ = run_cli(tmp, "pattern.toml", "base.json", repo)
+            cases = [("pattern.toml", n) for n in ("notjson.json", "notasks.json", "strrounds.json")]
+            cases.append(("nopattern.toml", "good.json"))
+            for definition_name, input_name in cases:
+                with self.subTest(definition=definition_name, input=input_name):
+                    code, err = run_cli(tmp, definition_name, "out.json", repo, "--outcomes", os.path.join(tmp, input_name))
+                    self.assertEqual(code, baseline)
+                    self.assertEqual(len(err.splitlines()), 1)
+                    measures = json.loads(read_bytes(os.path.join(tmp, "out.json")))["measures"]
+                    self.assertNotIn("outcome", measures["measured"])
+                    self.assertNotIn("outcome", [s["kind"] for s in measures["signs"]])
+            code, err = run_cli(tmp, "pattern.toml", "ok.json", repo, "--outcomes", os.path.join(tmp, "good.json"))
+            self.assertEqual((code, err), (baseline, ""))
+            self.assertIn("outcome", json.loads(read_bytes(os.path.join(tmp, "ok.json")))["measures"]["measured"])
+
+    def test_read_outcomes_refuses_wrong_shapes_with_one_line_and_reads_a_right_one(self):
+        good = {"since": "2026-11-10T00:00:00+09:00", "tasks": [{"id": "T-1", "rounds": 1}, {"id": "T-2", "rounds": 3}]}
+        broken = [
+            "not json",
+            {"since": good["since"]},
+            {"since": good["since"], "tasks": [{"id": "T-1", "rounds": "2"}]},
+            {"since": good["since"], "tasks": [{"id": "T-1", "rounds": 0}]},
+            {"since": "2026-11-10T00:00:00", "tasks": good["tasks"]},
+            {"since": good["since"], "tasks": [{"id": "T-1", "rounds": 1}, {"id": "T-1", "rounds": 2}]},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "outcomes.json")
+
+            def read(payload):
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(payload if isinstance(payload, str) else json.dumps(payload))
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    got = am.read_outcomes(path)
+                return got, err.getvalue()
+
+            for payload in broken:
+                with self.subTest(payload=payload):
+                    got, err = read(payload)
+                    self.assertIsNone(got)
+                    self.assertEqual(len(err.splitlines()), 1)
+                    self.assertNotIn("T-1", err)
+            got, err = read(good)
+            self.assertEqual(err, "")
+            self.assertEqual(got, {"since": datetime.fromisoformat(good["since"]), "rounds": {"T-1": 1, "T-2": 3}})
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertIsNone(am.read_outcomes(os.path.join(tmp, "missing.json")))
+            self.assertEqual(len(err.getvalue().splitlines()), 1)
 
     def test_read_history_reads_dates_and_changed_paths_without_merges(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -577,7 +756,8 @@ class ArchitectureMapTest(unittest.TestCase):
             got = am.read_history(repo, git(repo, "rev-parse", "HEAD").strip(), 30)
             self.assertEqual(got["end"], "2026-11-24T10:00:00+09:00")
             self.assertTrue(got["complete"])
-            by_stamp = {stamp: sorted(paths) for stamp, paths in got["commits"]}
+            by_stamp = {stamp: sorted(paths) for stamp, paths, _ in got["commits"]}
+            self.assertEqual({subject for _, _, subject in got["commits"]}, {"c"})
             self.assertEqual(
                 by_stamp,
                 {

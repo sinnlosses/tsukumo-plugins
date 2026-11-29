@@ -77,7 +77,8 @@ reason = "報告の組み立ては共通の型を読むだけで、逆向きは�
 [measures]                      # 任意。物差しと兆候の集計の入力。書くのは閾値と日数で、地図のファイルには写らない
 days = 30                       # 集計期間の日数（以下、数はどれも1以上の整数）
 max_commit_boxes = 10           # これより多くの中のモジュールに及ぶコミットは、隠れた結合の数から除く
-kinds = ["cycle", "hidden-coupling", "unstable-base", "reason-gap"]   # 集計する種類。[] なら measures を書かない
+kinds = ["cycle", "hidden-coupling", "unstable-base", "reason-gap", "outcome"]   # 集計する種類。[] なら measures を書かない
+task_pattern = "^(T-\\d+):"       # 任意。コミットの題からタスクの ID を取り出す正規表現。成果を数えるときだけ要る
 
 [measures.cycle]                # 循環依存
 min_commits = 20
@@ -88,6 +89,9 @@ min_dependents = 10
 min_commits = 60
 [measures.reason-gap]           # 理由の網羅
 min_commits = 50
+[measures.outcome]              # 成果（受け入れのやり直しが多いモジュール）
+min_tasks = 10
+min_rework_percent = 70         # 100 以下
 ```
 
 小のモジュールは書かない（ディレクトリから抽出が作る）。段ごとに答える問いを決めて欄を書く。識別子や名前を並べず、地の文で書く。
@@ -110,7 +114,7 @@ min_commits = 50
 - 大のモジュールの `paths` は書かない（子の和をスクリプトが書く）。外の世界のモジュールは `paths` も `children` も無い
 - `entrypoints`（任意）は読み始めるファイルのパスの配列（1件以上。`*` を含めず、頭に `./`・`/` を付けない）。大・中のモジュールに書け、外の世界のモジュールには書かない。書いたものが最優先で、そのモジュールの `paths` に当たる抽出したファイルでなければスクリプトは書き出さずに止める（終了コード 2）。書かなければスクリプトが、モジュールの `paths` の共通の頭のディレクトリの直下から `index.<拡張子>` → ディレクトリと同名のファイル → `main.<拡張子>` の順で最初の1つを選ぶ（小のモジュールも同じ。どれも無ければ欄を書かない）
 - `edges` の `reason`（任意）は、なぜその向きの依存を許すかを1行の文で書く。改行を含めず80字以内で、決定の記録のパスは書かない（モジュールの `links.adr` に書く）。スクリプトは字を作文せずそのまま地図のファイルの意図したエッジへ運び、改行を含む・80字を超える・空や文字列でない値は書き出さずに止める（終了コード 2）。`label` は図に添える短い語で、`reason` の代わりにならない。依存の規則から読んだエッジは `reason` を持たず、同じ `from`・`to` を定義にも書けば定義の1本にまとまって定義の `reason` が運ばれる。理由の無いエッジはずれにならない
-- `[measures]`（任意）は、上の見本の値が既定の値。表が無ければ全部の種類を既定の値で集計し、欠けた鍵は鍵ごとに既定の値を使い、`kinds = []` なら `measures` を書かない。数は1以上の整数で、`kinds` に知らない種類・重なりがある、知らない鍵や知らない種類の表がある、数が整数でないときは書き出さずに止める（終了コード 2）。閾値は地図のファイルに写らない
+- `[measures]`（任意）は、上の見本の値が既定の値。表が無ければ全部の種類を既定の値で集計し、欠けた鍵は鍵ごとに既定の値を使い、`kinds = []` なら `measures` を書かない。数は1以上の整数で、`kinds` に知らない種類・重なりがある、知らない鍵や知らない種類の表がある、数が整数でないときは書き出さずに止める（終了コード 2）。閾値は地図のファイルに写らない。`task_pattern`（任意）は正規表現で、題への当たりに捕獲の組があれば1つ目の組、無ければ当たり全体をタスクの ID とする（`task_pattern` の既定は無く、書かなければ成果は数えない）。`min_rework_percent` は100以下で、100を超える・`task_pattern` が正規表現として読めない・文字列でないときも書き出さずに止める
 
 ### 4. 地図のファイルを書く
 
@@ -123,7 +127,9 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/architecture_map.py \
 
 リポジトリの根を cwd にして打つ。`--tree <sha>` は、作業ツリーの木の SHA を `source.tree` に書きたいときだけ渡す。`--root` で根を、`--commit` で `source.commit`（既定は `git rev-parse HEAD`）を替えられる。
 
-物差しと兆候の集計のため、スクリプトは `--root` で `source.commit` から辿れるコミットを `git log --no-merges --no-renames --name-only` 相当で読む（日時と変えたパスだけで、題・作者は読まない。起こす側から履歴は渡さない）。git が打てない・`source.commit` のコミットが `--root` に無いときは `measures` を書かない。浅い履歴で集計期間の始まりまで遡れなければ、ある分で集計して `measures.window.complete` を `false` にする。兆候は `findings` に入らず、終了コードも変えない（1 は error のずれだけ）。
+物差しと兆候の集計のため、スクリプトは `--root` で `source.commit` から辿れるコミットを `git log --no-merges --no-renames --name-only` 相当で読む（日時・変えたパス・題で、題は `task_pattern` で ID を取り出すのに読むだけで書かず、作者は読まない。起こす側から履歴は渡さない）。git が打てない・`source.commit` のコミットが `--root` に無いときは `measures` を書かない。浅い履歴で集計期間の始まりまで遡れなければ、ある分で集計して `measures.window.complete` を `false` にする。兆候は `findings` に入らず、終了コードも変えない（1 は error のずれだけ）。
+
+成果（`outcome`）を数えるときだけ、任意の引数 `--outcomes <JSON のファイル>` を足す。形は `{"since": "<ISO 8601、時差つき>", "tasks": [{"id": "<タスクの ID>", "rounds": <受け入れの回数。1以上の整数>}]}`。タスクの台帳は作り手が読まず、入力は起こす側が作って渡す。`--outcomes` を渡さないとき、形が違うとき（JSON でない・欄が欠ける・型が違う・`id` が重なる）、定義に `task_pattern` が無いときは、`outcome` だけを `measures` に書かず、標準エラーに理由を1行出して続ける（地図のファイルは書き、終了コードも変わらない）。地図のファイルに書くのは数とモジュールの ID だけで、タスクの ID・題は書かない。欄の形・閾値の決まりは tsukumo の `docs/architecture/architecture-map-measure.md`（「成果の入力」）と `docs/architecture/adr/0099-architecture-map-outcome-measure.md` に従う。
 
 終了コードは次のとおり。
 
