@@ -585,7 +585,32 @@ def measure(settings, kinds, history, mediums, placed, actual, outcomes=None):
     result = {"window": window, "measured": list(kinds), "signs": kept}
     if quiet:
         result["acknowledged"] = quiet
-    return result, unmatched
+    return result, unmatched, signs
+
+
+TREND_POINTS = 5
+TREND_STEP_DAYS = 7
+
+
+def trend(settings, kinds, history, mediums, placed, actual, outcomes, current):
+    """種類ごとの件数の推移。点は history["end"] から7日ずつ遡った最大5点で、構造は今のまま変更履歴だけをその点までで数え直す。current は今の点の承知で分ける前の兆候"""
+    oldest = min((datetime.fromisoformat(stamp) for stamp, _, _ in history["commits"]), default=None)
+    points: dict[str, list[dict]] = {kind: [] for kind in kinds}
+    for i in range(TREND_POINTS):
+        end = history["end"] if i == 0 else window_start(history["end"], TREND_STEP_DAYS * i)
+        if i == 0:
+            if not history["complete"]:
+                continue
+            signs = current
+        else:
+            if history["shallow"] and (oldest is None or oldest > datetime.fromisoformat(window_start(end, settings["days"]))):
+                continue
+            signs = measure(settings, kinds, {**history, "end": end}, mediums, placed, actual, outcomes)[2]
+        for kind in kinds:
+            if kind == "outcome" and outcomes["since"] >= datetime.fromisoformat(end):
+                continue
+            points[kind].append({"end": end, "count": sum(1 for s in signs if s["kind"] == kind)})
+    return [{"kind": kind, "points": points[kind]} for kind in kinds if points[kind]]
 
 
 def parse_lanes(raw_lanes, boxes):
@@ -904,7 +929,10 @@ def build(defn, dep, commit, tree=None, root=None, history=None, outcomes=None):
     kinds = [k for k in parsed["measures"]["kinds"] if k != "outcome" or counting]
     unmatched = []
     if history is not None and kinds:
-        doc["measures"], unmatched = measure(parsed["measures"], kinds, history, mediums, placed, actual, outcomes)
+        doc["measures"], unmatched, current = measure(parsed["measures"], kinds, history, mediums, placed, actual, outcomes)
+        series = trend(parsed["measures"], kinds, history, mediums, placed, actual, outcomes, current)
+        if series:
+            doc["measures"]["trend"] = series
     else:
         unmatched = [(a["kind"], a["boxes"]) for a in parsed["measures"]["acknowledged"]]
     stats = {
@@ -976,10 +1004,11 @@ def read_history(root, commit, days):
         lines = chunk.split("\n")
         commits.append((lines[0].strip(), [line for line in lines[2:] if line], lines[1] if len(lines) > 1 else ""))
     complete = True
-    if shallow is not None and shallow.strip() == "true":
+    is_shallow = shallow is not None and shallow.strip() == "true"
+    if is_shallow:
         oldest = min((datetime.fromisoformat(stamp) for stamp, _, _ in commits), default=None)
         complete = oldest is not None and not oldest > datetime.fromisoformat(window_start(end, days))
-    return {"end": end, "complete": complete, "commits": commits}
+    return {"end": end, "complete": complete, "shallow": is_shallow, "commits": commits}
 
 
 def main(argv=None):

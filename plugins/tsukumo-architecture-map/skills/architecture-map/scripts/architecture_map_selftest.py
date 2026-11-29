@@ -150,8 +150,8 @@ def repeat(count, paths, days_ago=1, subject=""):
     return [(at(days_ago), list(paths), subject) for _ in range(count)]
 
 
-def history(commits, complete=True, end=END):
-    return {"end": end, "complete": complete, "commits": list(commits)}
+def history(commits, complete=True, end=END, shallow=False):
+    return {"end": end, "complete": complete, "shallow": shallow, "commits": list(commits)}
 
 
 def measures_table(days=30, max_boxes=2, cycle=3, co=3, dependents=1, base=3, gap=3, kinds=None):
@@ -165,9 +165,9 @@ def measures_table(days=30, max_boxes=2, cycle=3, co=3, dependents=1, base=3, ga
     )
 
 
-def measured_doc(commits, files=FILES, text=DEFINITION, table=None, complete=True, outcomes=None):
+def measured_doc(commits, files=FILES, text=DEFINITION, table=None, complete=True, outcomes=None, shallow=False):
     text += measures_table() if table is None else table
-    doc, _ = am.build(definition(text), depcruise(files), COMMIT, None, None, history(commits, complete), outcomes)
+    doc, _ = am.build(definition(text), depcruise(files), COMMIT, None, None, history(commits, complete, shallow=shallow), outcomes)
     return doc
 
 
@@ -598,7 +598,7 @@ class ArchitectureMapTest(unittest.TestCase):
         self.assertEqual((moved[0]["reason"], moved[0]["acknowledgedCount"]), ("意図した輪", total))
         self.assertEqual(signs_of(doc, "cycle"), [])
         self.assertEqual(signs_of(doc, "reason-gap"), [s for s in signs_of(base, "reason-gap") if s["boxes"] != ["api"]])
-        self.assertEqual(list(doc["measures"]), ["window", "measured", "signs", "acknowledged"])
+        self.assertEqual(list(doc["measures"]), ["window", "measured", "signs", "acknowledged", "trend"])
         gone = {("cycle", ("api", "domain")), ("reason-gap", ("api",))}
         self.assertEqual(
             [(s["kind"], s["boxes"]) for s in doc["measures"]["signs"]],
@@ -629,6 +629,55 @@ class ArchitectureMapTest(unittest.TestCase):
             code, _ = run_cli(tmp, "bad.toml", "bad.json", repo)
             self.assertEqual(code, 2)
             self.assertFalse(os.path.exists(os.path.join(tmp, "bad.json")))
+
+    def test_trend_recounts_each_point_with_the_commits_up_to_it(self):
+        commits = [(at(d), [API], "") for d in (1, 8, 15, 22)]
+        doc = measured_doc(commits)
+        trend = doc["measures"]["trend"]
+        self.assertEqual([t["kind"] for t in trend], doc["measures"]["measured"])
+        ends = [at(0), at(7), at(14), at(21), at(28)]
+        self.assertEqual(ends[0], END)
+        for entry in trend:
+            self.assertEqual([p["end"] for p in entry["points"]], ends)
+            self.assertEqual(list(entry["points"][0]), ["end", "count"])
+        by_kind = {t["kind"]: [p["count"] for p in t["points"]] for t in trend}
+        self.assertEqual(by_kind["reason-gap"], [1, 1, 0, 0, 0])
+        self.assertEqual(by_kind["cycle"], [0, 0, 0, 0, 0])
+        self.assertEqual(json.dumps(doc), json.dumps(measured_doc(commits)))
+
+        acked = measured_doc(
+            commits,
+            table=measures_table() + '\n[[measures.acknowledged]]\nkind = "reason-gap"\nboxes = ["api"]\ncount = 9\nreason = "承知"\n',
+        )
+        self.assertEqual(signs_of(acked, "reason-gap"), [])
+        self.assertEqual([t for t in acked["measures"]["trend"] if t["kind"] == "reason-gap"][0]["points"][0]["count"], 1)
+
+        only = measured_doc(commits, table=measures_table(kinds=["cycle"]))
+        self.assertEqual([t["kind"] for t in only["measures"]["trend"]], ["cycle"])
+
+    def test_trend_skips_points_the_shallow_history_cannot_reach(self):
+        commits = [(at(22), [API], ""), (at(1), [API], "")]
+        deep = measured_doc(commits, table=measures_table(days=10))
+        self.assertEqual(len(deep["measures"]["trend"][0]["points"]), 5)
+        shallow = measured_doc(commits, table=measures_table(days=10), shallow=True)
+        for entry in shallow["measures"]["trend"]:
+            self.assertEqual([p["end"] for p in entry["points"]], [at(0), at(7)])
+        none = measured_doc(commits, table=measures_table(days=10), shallow=True, complete=False)
+        self.assertEqual([p["end"] for p in none["measures"]["trend"][0]["points"]], [at(7)])
+        empty = measured_doc([], table=measures_table(days=10), shallow=True, complete=False)
+        self.assertNotIn("trend", empty["measures"])
+
+    def test_trend_of_outcome_skips_points_at_or_before_since(self):
+        doc = measured_doc(
+            task_commits(1, 1, [API]), table=outcome_table(), outcomes=outcome_input({"T-1": 2}, since=at(10))
+        )
+        by_kind = {t["kind"]: [p["end"] for p in t["points"]] for t in doc["measures"]["trend"]}
+        self.assertEqual(by_kind["outcome"], [at(0), at(7)])
+        self.assertEqual(by_kind["cycle"], [at(0), at(7), at(14), at(21), at(28)])
+        edge = measured_doc(
+            task_commits(1, 1, [API]), table=outcome_table(), outcomes=outcome_input({"T-1": 2}, since=at(7))
+        )
+        self.assertEqual({t["kind"]: [p["end"] for p in t["points"]] for t in edge["measures"]["trend"]}["outcome"], [at(0)])
 
     def test_broken_acknowledgements_stop_the_definition(self):
         def table(**over):
@@ -670,7 +719,7 @@ class ArchitectureMapTest(unittest.TestCase):
         )
         self.assertEqual(doc["findings"], [])
         self.assertEqual(list(doc)[-2:], ["findings", "measures"])
-        self.assertEqual(list(doc["measures"]), ["window", "measured", "signs"])
+        self.assertEqual(list(doc["measures"]), ["window", "measured", "signs", "trend"])
         self.assertEqual(list(doc["measures"]["window"]), ["days", "start", "end", "commits", "complete"])
         self.assertEqual(
             [(s["kind"], s["boxes"]) for s in doc["measures"]["signs"]],
@@ -872,6 +921,8 @@ class ArchitectureMapTest(unittest.TestCase):
             self.assertEqual(len(shallow["commits"]), 1)
             self.assertIs(shallow["complete"], False)
             self.assertIs(am.read_history(repo, head, 30)["complete"], True)
+            self.assertIs(shallow["shallow"], True)
+            self.assertIs(am.read_history(repo, head, 30)["shallow"], False)
             doc, _ = am.build(definition(), depcruise(FILES), COMMIT, None, None, shallow)
             self.assertIs(doc["measures"]["window"]["complete"], False)
 
