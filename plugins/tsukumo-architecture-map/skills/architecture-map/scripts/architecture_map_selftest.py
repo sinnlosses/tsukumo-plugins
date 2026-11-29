@@ -14,6 +14,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -131,6 +132,55 @@ def conserved(doc, files):
     pairs = {(s, t) for s, targets in files.items() for t in targets if t in files}
     closed = sum(1 for s, t in pairs if owner[s] == owner[t])
     return sum(e["count"] for e in doc["edges"]["actual"]) + closed == len(pairs)
+
+
+END = "2026-11-29T12:00:00+09:00"
+API, DOM, DB = "src/api/routes/a.ts", "src/domain/order/o.ts", "src/infra/db/d.ts"
+CYCLE_EDGE = '\n[[edges]]\nfrom = "domain"\nto = "api"\n'
+CYCLE_FILES = {**FILES, "src/domain/order/p.ts": ["src/api/routes/b.ts"]}
+
+
+def at(days_ago):
+    return (datetime.fromisoformat(END) - timedelta(days=days_ago)).isoformat()
+
+
+def repeat(count, paths, days_ago=1):
+    return [(at(days_ago), list(paths)) for _ in range(count)]
+
+
+def history(commits, complete=True, end=END):
+    return {"end": end, "complete": complete, "commits": list(commits)}
+
+
+def measures_table(days=30, max_boxes=2, cycle=3, co=3, dependents=1, base=3, gap=3, kinds=None):
+    kinds_line = "" if kinds is None else f"kinds = {json.dumps(kinds)}\n"
+    return (
+        f"\n[measures]\ndays = {days}\nmax_commit_boxes = {max_boxes}\n{kinds_line}"
+        f"[measures.cycle]\nmin_commits = {cycle}\n"
+        f"[measures.hidden-coupling]\nmin_co_changes = {co}\n"
+        f"[measures.unstable-base]\nmin_dependents = {dependents}\nmin_commits = {base}\n"
+        f"[measures.reason-gap]\nmin_commits = {gap}\n"
+    )
+
+
+def measured_doc(commits, files=FILES, text=DEFINITION, table=None, complete=True):
+    text += measures_table() if table is None else table
+    doc, _ = am.build(definition(text), depcruise(files), COMMIT, None, None, history(commits, complete))
+    return doc
+
+
+def signs_of(doc, kind):
+    return [s for s in doc["measures"]["signs"] if s["kind"] == kind]
+
+
+def only_ints(value):
+    if isinstance(value, bool) or isinstance(value, float):
+        return False
+    if isinstance(value, dict):
+        return all(only_ints(v) for v in value.values())
+    if isinstance(value, list):
+        return all(only_ints(v) for v in value)
+    return True
 
 
 class ArchitectureMapTest(unittest.TestCase):
@@ -381,6 +431,277 @@ class ArchitectureMapTest(unittest.TestCase):
         ):
             with self.assertRaises(am.DefinitionError):
                 run(FILES, bad)
+
+    def test_cycle_sign_appears_at_the_threshold_and_carries_its_edges(self):
+        doc = measured_doc(repeat(3, [API]), CYCLE_FILES, DEFINITION + CYCLE_EDGE)
+        self.assertEqual(
+            signs_of(doc, "cycle"),
+            [
+                {
+                    "kind": "cycle",
+                    "boxes": ["api", "domain"],
+                    "remedies": ["split-boundary", "invert-dependency", "fix-definition"],
+                    "edges": [{"from": "api", "to": "domain", "count": 1}, {"from": "domain", "to": "api", "count": 1}],
+                    "commits": 3,
+                }
+            ],
+        )
+        below = measured_doc(repeat(2, [API]), CYCLE_FILES, DEFINITION + CYCLE_EDGE)
+        self.assertEqual(signs_of(below, "cycle"), [])
+        acyclic = measured_doc(repeat(5, [API]))
+        self.assertEqual(signs_of(acyclic, "cycle"), [])
+
+    def test_hidden_coupling_ignores_wide_commits_but_counts_them_elsewhere(self):
+        pair = [API, DB]
+        wide = [API, DOM, DB]
+        doc = measured_doc(repeat(3, pair) + repeat(4, wide))
+        coupling = signs_of(doc, "hidden-coupling")
+        self.assertEqual(
+            coupling,
+            [{"kind": "hidden-coupling", "boxes": ["api", "db"], "remedies": ["declare-contract", "merge-boxes"], "coChanges": 3}],
+        )
+        self.assertEqual(signs_of(measured_doc(repeat(2, pair) + repeat(4, wide)), "hidden-coupling"), [])
+        base = signs_of(measured_doc(repeat(3, pair) + repeat(4, wide), table=measures_table(dependents=1, base=7)), "unstable-base")
+        self.assertEqual([(s["boxes"], s["commits"]) for s in base], [(["db"], 7)])
+
+    def test_hidden_coupling_needs_no_edge_in_either_direction(self):
+        doc = measured_doc(repeat(5, [API, DOM]))
+        self.assertEqual(signs_of(doc, "hidden-coupling"), [])
+
+    def test_unstable_base_needs_both_thresholds(self):
+        text = DEFINITION + '\n[[edges]]\nfrom = "api"\nto = "db"\n'
+        files = {**FILES, "src/api/routes/b.ts": ["src/infra/db/e.ts"]}
+        doc = measured_doc(repeat(3, [DB]), files, text, measures_table(dependents=2))
+        self.assertEqual(
+            signs_of(doc, "unstable-base"),
+            [{"kind": "unstable-base", "boxes": ["db"], "remedies": ["separate-stable-part"], "dependents": 2, "commits": 3}],
+        )
+        self.assertEqual(signs_of(measured_doc(repeat(2, [DB]), files, text, measures_table(dependents=2)), "unstable-base"), [])
+        self.assertEqual(signs_of(measured_doc(repeat(3, [DB]), files, text, measures_table(dependents=3)), "unstable-base"), [])
+
+    def test_reason_gap_skips_boxes_with_an_adr_link(self):
+        doc = measured_doc(repeat(3, [DOM]))
+        self.assertEqual(
+            signs_of(doc, "reason-gap"),
+            [{"kind": "reason-gap", "boxes": ["domain"], "remedies": ["link-adr"], "commits": 3}],
+        )
+        linked = DEFINITION.replace('summary = "注文を扱う"', 'summary = "注文を扱う"\nlinks = { adr = ["docs/a.md"] }')
+        self.assertEqual(signs_of(measured_doc(repeat(3, [DOM]), text=linked), "reason-gap"), [])
+        self.assertEqual(signs_of(measured_doc(repeat(2, [DOM])), "reason-gap"), [])
+
+    def test_window_excludes_start_and_includes_end(self):
+        commits = repeat(1, [API], 0) + repeat(1, [API], 29) + repeat(1, [API], 30) + repeat(1, [API], 31)
+        doc = measured_doc(commits)
+        self.assertEqual(doc["measures"]["window"]["commits"], 2)
+        self.assertEqual(doc["measures"]["window"]["start"], at(30))
+        self.assertEqual(doc["measures"]["window"]["end"], END)
+        self.assertEqual(doc["measures"]["window"]["days"], 30)
+
+    def test_window_complete_mirrors_the_history(self):
+        self.assertIs(measured_doc([], complete=False)["measures"]["window"]["complete"], False)
+        self.assertIs(measured_doc([], complete=True)["measures"]["window"]["complete"], True)
+
+    def test_measures_settings_fall_back_per_key_and_kinds_narrow_the_output(self):
+        plain, _ = am.build(definition(), depcruise(FILES), COMMIT, None, None, history(repeat(3, [API, DB])))
+        self.assertEqual(plain["measures"]["measured"], list(am.MEASURE_KINDS))
+        self.assertEqual(plain["measures"]["window"]["days"], 30)
+        self.assertEqual(plain["measures"]["signs"], [])
+        partial = measured_doc(repeat(3, [API, DB]), table="\n[measures]\ndays = 7\n")
+        self.assertEqual(partial["measures"]["window"]["days"], 7)
+        self.assertEqual(partial["measures"]["signs"], [])
+        narrow = measured_doc(repeat(3, [DOM]), table=measures_table(kinds=["reason-gap", "cycle"]))
+        self.assertEqual(narrow["measures"]["measured"], ["cycle", "reason-gap"])
+        self.assertEqual([s["kind"] for s in narrow["measures"]["signs"]], ["reason-gap"])
+
+    def test_measures_are_not_written_without_kinds_or_history(self):
+        off = measured_doc(repeat(3, [DOM]), table=measures_table(kinds=[]))
+        self.assertNotIn("measures", off)
+        doc, _ = am.build(definition(), depcruise(FILES), COMMIT, None, None, None)
+        self.assertNotIn("measures", doc)
+
+    def test_broken_measures_stop_the_definition(self):
+        for bad in (
+            "[measures]\ndays = -1",
+            "[measures]\ndays = 0",
+            '[measures]\ndays = "30"',
+            "[measures]\ndays = true",
+            "[measures]\nmax_commit_boxes = 0",
+            '[measures]\nkinds = ["ghost"]',
+            '[measures]\nkinds = ["cycle", "cycle"]',
+            '[measures]\nkinds = "cycle"',
+            "[measures]\nweird = 1",
+            "[measures.ghost]\nmin_commits = 1",
+            "[measures.cycle]\nmin_co_changes = 1",
+            "[measures.cycle]\nmin_commits = 0",
+            "[measures.cycle]\nmin_commits = 1.5",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(am.DefinitionError):
+                    am.parse_definition(definition(DEFINITION + "\n" + bad))
+
+    def test_signs_stay_out_of_findings_and_follow_the_contract_order(self):
+        doc = measured_doc(
+            repeat(3, [API, DOM, DB]),
+            CYCLE_FILES,
+            DEFINITION + CYCLE_EDGE,
+            measures_table(max_boxes=3),
+        )
+        self.assertEqual(doc["findings"], [])
+        self.assertEqual(list(doc)[-2:], ["findings", "measures"])
+        self.assertEqual(list(doc["measures"]), ["window", "measured", "signs"])
+        self.assertEqual(list(doc["measures"]["window"]), ["days", "start", "end", "commits", "complete"])
+        self.assertEqual(
+            [(s["kind"], s["boxes"]) for s in doc["measures"]["signs"]],
+            [
+                ("cycle", ["api", "domain"]),
+                ("hidden-coupling", ["api", "db"]),
+                ("unstable-base", ["api"]),
+                ("unstable-base", ["db"]),
+                ("unstable-base", ["domain"]),
+                ("reason-gap", ["api"]),
+                ("reason-gap", ["db"]),
+                ("reason-gap", ["domain"]),
+            ],
+        )
+        keys = {s["kind"]: list(s) for s in doc["measures"]["signs"]}
+        self.assertEqual(keys["cycle"], ["kind", "boxes", "remedies", "edges", "commits"])
+        self.assertEqual(keys["hidden-coupling"], ["kind", "boxes", "remedies", "coChanges"])
+        self.assertEqual(keys["unstable-base"], ["kind", "boxes", "remedies", "dependents", "commits"])
+        self.assertEqual(keys["reason-gap"], ["kind", "boxes", "remedies", "commits"])
+        self.assertTrue(only_ints(doc["measures"]["signs"]))
+        self.assertTrue(only_ints({k: v for k, v in doc["measures"]["window"].items() if k not in ("start", "end", "complete")}))
+
+    def test_read_history_reads_dates_and_changed_paths_without_merges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = build_repo(tmp)
+            got = am.read_history(repo, git(repo, "rev-parse", "HEAD").strip(), 30)
+            self.assertEqual(got["end"], "2026-11-24T10:00:00+09:00")
+            self.assertTrue(got["complete"])
+            by_stamp = {stamp: sorted(paths) for stamp, paths in got["commits"]}
+            self.assertEqual(
+                by_stamp,
+                {
+                    "2026-11-01T10:00:00+09:00": [API, DOM],
+                    "2026-11-10T10:00:00+09:00": [API, "src/domain/order/p.ts"],
+                    "2026-11-15T10:00:00+09:00": ["src/domain/order/p.ts"],
+                    "2026-11-20T10:00:00+09:00": [DOM, "src/domain/order/o2.ts"],
+                    "2026-11-21T10:00:00+09:00": [DB],
+                    "2026-11-22T10:00:00+09:00": ["src/api/routes/b.ts"],
+                    "2026-11-24T10:00:00+09:00": ["src/api/routes/c.ts"],
+                },
+            )
+            self.assertEqual(len(got["commits"]), 7)
+
+    def test_read_history_is_none_without_git_or_without_the_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(am.read_history(tmp, COMMIT, 30))
+            repo = build_repo(tmp)
+            self.assertIsNone(am.read_history(repo, COMMIT, 30))
+            self.assertIsNone(am.read_history(repo, "no-such-ref", 30))
+
+    def test_shallow_history_is_marked_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = build_repo(tmp)
+            clone = os.path.join(tmp, "clone")
+            git(tmp, "clone", "--quiet", "--depth", "1", "file://" + repo, clone)
+            head = git(repo, "rev-parse", "HEAD").strip()
+            shallow = am.read_history(clone, head, 30)
+            self.assertEqual(len(shallow["commits"]), 1)
+            self.assertIs(shallow["complete"], False)
+            self.assertIs(am.read_history(repo, head, 30)["complete"], True)
+            doc, _ = am.build(definition(), depcruise(FILES), COMMIT, None, None, shallow)
+            self.assertIs(doc["measures"]["window"]["complete"], False)
+
+    def test_cli_writes_measures_from_git_with_identical_bytes_and_keeps_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = build_repo(tmp)
+            table = measures_table(days=60, max_boxes=3, cycle=1, co=1, dependents=1, base=1, gap=1)
+            files = {
+                "def.toml": DEFINITION + table,
+                "plain.toml": DEFINITION,
+                "off.toml": DEFINITION + measures_table(kinds=[]),
+            }
+            for name, text in files.items():
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            with open(os.path.join(tmp, "dep.json"), "w", encoding="utf-8") as handle:
+                json.dump(depcruise(FILES), handle)
+
+            def cli(name, out, root, commit=None):
+                extra = ["--commit", commit] if commit else []
+                done = subprocess.run(
+                    [sys.executable, os.path.join(HERE, "architecture_map.py"), "--definition", os.path.join(tmp, name),
+                     "--dependencies", os.path.join(tmp, "dep.json"), "--output", os.path.join(tmp, out), "--root", root, *extra],
+                    capture_output=True, text=True,
+                )
+                return done.returncode
+
+            self.assertEqual(cli("def.toml", "one.json", repo), 0)
+            self.assertEqual(cli("def.toml", "two.json", repo), 0)
+            first = read_bytes(os.path.join(tmp, "one.json"))
+            self.assertEqual(first, read_bytes(os.path.join(tmp, "two.json")))
+            written = json.loads(first)
+            self.assertEqual(written["findings"], [])
+            self.assertGreater(len(written["measures"]["signs"]), 0)
+            self.assertEqual(cli("plain.toml", "plain.json", tmp, commit=COMMIT), 0)
+            self.assertNotIn("measures", json.loads(read_bytes(os.path.join(tmp, "plain.json"))))
+            self.assertEqual(cli("plain.toml", "plain.json", repo), 0)
+            self.assertIn("measures", json.loads(read_bytes(os.path.join(tmp, "plain.json"))))
+            self.assertEqual(cli("off.toml", "off.json", repo), 0)
+            self.assertNotIn("measures", json.loads(read_bytes(os.path.join(tmp, "off.json"))))
+
+
+def git(cwd, *args, date=None):
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+    }
+    if date:
+        env["GIT_COMMITTER_DATE"] = env["GIT_AUTHOR_DATE"] = date
+    done = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, env=env, check=True)
+    return done.stdout
+
+
+def build_repo(parent):
+    repo = os.path.join(parent, "repo")
+    os.makedirs(repo)
+    git(repo, "init", "--quiet", "-b", "main")
+
+    def write(name, text="x\n"):
+        path = os.path.join(repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def commit(day, message="c"):
+        git(repo, "add", "-A")
+        git(repo, "commit", "--quiet", "-m", message, date=f"2026-11-{day:02d}T10:00:00+09:00")
+
+    write(API)
+    write(DOM, "export const a = 1\n" * 40)
+    commit(1)
+    write(API, "y\n")
+    write("src/domain/order/p.ts")
+    commit(10)
+    git(repo, "rm", "--quiet", "src/domain/order/p.ts")
+    commit(15)
+    git(repo, "mv", DOM, "src/domain/order/o2.ts")
+    commit(20)
+    git(repo, "checkout", "--quiet", "-b", "side")
+    write(DB)
+    commit(21)
+    git(repo, "checkout", "--quiet", "main")
+    write("src/api/routes/b.ts")
+    commit(22)
+    git(repo, "merge", "--quiet", "--no-ff", "-m", "merge", "side", date="2026-11-23T10:00:00+09:00")
+    write("src/api/routes/c.ts")
+    commit(24)
+    return repo
 
 
 if __name__ == "__main__":

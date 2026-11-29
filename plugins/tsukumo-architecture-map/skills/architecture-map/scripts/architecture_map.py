@@ -5,6 +5,7 @@
   python3 architecture_map.py --definition <toml> --dependencies <depcruise の JSON か -> \
       [--output .architecture-map.json] [--tree <sha>] [--root <dir>] [--commit <sha>]
 
+変更履歴は --root の git から source.commit を起点に読み、物差しと兆候を measures に書く（読めなければ書かない）。
 終了コード: 0（error のずれ無し）・1（error のずれあり。ファイルは書く）・2（定義が壊れている。書かない）。
 契約は版 1。正典は tsukumo の docs/architecture/architecture-map.md。
 Python 3.13 以降が要る（glob.translate）。標準ライブラリだけで動く。
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from datetime import datetime, timedelta
 
 PRODUCER = "tsukumo-architecture-map 0.1.0"
 VERSION = 1
@@ -44,6 +46,21 @@ BOX_KEYS = (
 LANE_KINDS = ("runtime", "crosscut", "external")
 REASON_MAX = 80
 FINDING_FIELDS = ("from", "to", "path", "box", "boxes", "count")
+MEASURE_KINDS = ("cycle", "hidden-coupling", "unstable-base", "reason-gap")
+MEASURE_DEFAULTS = {
+    "days": 30,
+    "max_commit_boxes": 10,
+    "cycle": {"min_commits": 20},
+    "hidden-coupling": {"min_co_changes": 10},
+    "unstable-base": {"min_dependents": 10, "min_commits": 60},
+    "reason-gap": {"min_commits": 50},
+}
+REMEDIES = {
+    "cycle": ("split-boundary", "invert-dependency", "fix-definition"),
+    "hidden-coupling": ("declare-contract", "merge-boxes"),
+    "unstable-base": ("separate-stable-part",),
+    "reason-gap": ("link-adr",),
+}
 
 
 class DefinitionError(Exception):
@@ -218,7 +235,203 @@ def parse_definition(defn):
         raise DefinitionError("forbidden_prefixes は文字列の配列")
     overview = text_field(defn, "overview", "頭")
     lanes = parse_lanes(defn.get("lanes"), boxes)
-    return {"boxes": boxes, "edges": edges, "prefixes": prefixes, "overview": overview, "ids": ids, "lanes": lanes}
+    measures = parse_measures(defn.get("measures"))
+    return {
+        "boxes": boxes,
+        "edges": edges,
+        "prefixes": prefixes,
+        "overview": overview,
+        "ids": ids,
+        "lanes": lanes,
+        "measures": measures,
+    }
+
+
+def positive_int(value, where):
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise DefinitionError(f"{where} は1以上の整数")
+    return value
+
+
+def parse_measures(raw):
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise DefinitionError("measures はテーブル")
+    known = {"days", "max_commit_boxes", "kinds", *MEASURE_KINDS}
+    for key in raw:
+        if key not in known:
+            raise DefinitionError(f"measures: 知らない鍵 {key!r}")
+    kinds = raw.get("kinds", list(MEASURE_KINDS))
+    if (
+        not isinstance(kinds, list)
+        or not all(isinstance(k, str) and k in MEASURE_KINDS for k in kinds)
+        or len(set(kinds)) != len(kinds)
+    ):
+        raise DefinitionError("measures.kinds は " + "・".join(MEASURE_KINDS) + " の重ならない配列")
+    settings = {
+        "kinds": [k for k in MEASURE_KINDS if k in kinds],
+        "days": positive_int(raw.get("days", MEASURE_DEFAULTS["days"]), "measures.days"),
+        "max_commit_boxes": positive_int(
+            raw.get("max_commit_boxes", MEASURE_DEFAULTS["max_commit_boxes"]), "measures.max_commit_boxes"
+        ),
+        "thresholds": {},
+    }
+    for kind in MEASURE_KINDS:
+        table = raw.get(kind, {})
+        if not isinstance(table, dict):
+            raise DefinitionError(f"measures.{kind} はテーブル")
+        for key in table:
+            if key not in MEASURE_DEFAULTS[kind]:
+                raise DefinitionError(f"measures.{kind}: 知らない鍵 {key!r}")
+        settings["thresholds"][kind] = {
+            key: positive_int(table.get(key, default), f"measures.{kind}.{key}")
+            for key, default in MEASURE_DEFAULTS[kind].items()
+        }
+    return settings
+
+
+def window_start(end, days):
+    return (datetime.fromisoformat(end) - timedelta(days=days)).isoformat()
+
+
+def strongly_connected(graph):
+    index = {}
+    low = {}
+    stack = []
+    on_stack = set()
+    found = []
+
+    def visit(node):
+        index[node] = low[node] = len(index)
+        stack.append(node)
+        on_stack.add(node)
+        for nxt in sorted(graph.get(node, ())):
+            if nxt not in index:
+                visit(nxt)
+                low[node] = min(low[node], low[nxt])
+            elif nxt in on_stack:
+                low[node] = min(low[node], index[nxt])
+        if low[node] == index[node]:
+            part = []
+            while True:
+                top = stack.pop()
+                on_stack.discard(top)
+                part.append(top)
+                if top == node:
+                    break
+            found.append(sorted(part))
+
+    for node in sorted(graph):
+        if node not in index:
+            visit(node)
+    return found
+
+
+def measure(settings, history, mediums, placed, actual):
+    """変更履歴と中の段に束ねた実際のエッジから、物差しと兆候を集計する"""
+    end = history["end"]
+    start = datetime.fromisoformat(window_start(end, settings["days"]))
+    end_at = datetime.fromisoformat(end)
+    ids = [m["id"] for m in mediums]
+    globs = {m["id"]: m["globs"] for m in mediums}
+
+    edges: dict[tuple[str, str], int] = {}
+    for (src, dst), count in actual.items():
+        a, b = placed[src], placed[dst]
+        if a != b:
+            edges[(a, b)] = edges.get((a, b), 0) + count
+
+    touched_by_commit = []
+    for stamp, paths in history["commits"]:
+        when = datetime.fromisoformat(stamp)
+        if not start < when <= end_at:
+            continue
+        touched_by_commit.append({i for i in ids if any(glob_match(p, f) for f in paths for p in globs[i])})
+    commit_count = {i: sum(1 for t in touched_by_commit if i in t) for i in ids}
+
+    kinds = settings["kinds"]
+    limits = settings["thresholds"]
+    signs = []
+    if "cycle" in kinds:
+        graph: dict[str, set[str]] = {}
+        for a, b in edges:
+            graph.setdefault(a, set()).add(b)
+            graph.setdefault(b, set())
+        for part in strongly_connected(graph):
+            if len(part) < 2:
+                continue
+            members = set(part)
+            commits = sum(1 for t in touched_by_commit if t & members)
+            if commits < limits["cycle"]["min_commits"]:
+                continue
+            inner = sorted((a, b, n) for (a, b), n in edges.items() if a in members and b in members)
+            signs.append(
+                {
+                    "kind": "cycle",
+                    "boxes": part,
+                    "remedies": list(REMEDIES["cycle"]),
+                    "edges": [{"from": a, "to": b, "count": n} for a, b, n in inner],
+                    "commits": commits,
+                }
+            )
+    if "hidden-coupling" in kinds:
+        together: dict[tuple[str, str], int] = {}
+        for touched in touched_by_commit:
+            if len(touched) > settings["max_commit_boxes"]:
+                continue
+            members = sorted(touched)
+            for i, a in enumerate(members):
+                for b in members[i + 1 :]:
+                    together[(a, b)] = together.get((a, b), 0) + 1
+        for (a, b), count in sorted(together.items()):
+            if count >= limits["hidden-coupling"]["min_co_changes"] and (a, b) not in edges and (b, a) not in edges:
+                signs.append(
+                    {
+                        "kind": "hidden-coupling",
+                        "boxes": [a, b],
+                        "remedies": list(REMEDIES["hidden-coupling"]),
+                        "coChanges": count,
+                    }
+                )
+    if "unstable-base" in kinds:
+        for box_id in sorted(ids):
+            dependents = len({a for a, b in edges if b == box_id})
+            limit = limits["unstable-base"]
+            if dependents >= limit["min_dependents"] and commit_count[box_id] >= limit["min_commits"]:
+                signs.append(
+                    {
+                        "kind": "unstable-base",
+                        "boxes": [box_id],
+                        "remedies": list(REMEDIES["unstable-base"]),
+                        "dependents": dependents,
+                        "commits": commit_count[box_id],
+                    }
+                )
+    if "reason-gap" in kinds:
+        for m in sorted(mediums, key=lambda m: m["id"]):
+            has_adr = bool((m.get("links") or {}).get("adr"))
+            if not has_adr and commit_count[m["id"]] >= limits["reason-gap"]["min_commits"]:
+                signs.append(
+                    {
+                        "kind": "reason-gap",
+                        "boxes": [m["id"]],
+                        "remedies": list(REMEDIES["reason-gap"]),
+                        "commits": commit_count[m["id"]],
+                    }
+                )
+    signs.sort(key=lambda s: (kinds.index(s["kind"]), s["boxes"]))
+    return {
+        "window": {
+            "days": settings["days"],
+            "start": start.isoformat(),
+            "end": end,
+            "commits": len(touched_by_commit),
+            "complete": history["complete"],
+        },
+        "measured": list(kinds),
+        "signs": signs,
+    }
 
 
 def parse_lanes(raw_lanes, boxes):
@@ -379,7 +592,7 @@ def resolve_entrypoints(box, files):
     box["entrypoints"] = [picked] if picked else None
 
 
-def build(defn, dep, commit, tree=None, root=None):
+def build(defn, dep, commit, tree=None, root=None, history=None):
     parsed = parse_definition(defn)
     files, pairs = read_modules(dep)
     bigs = parsed["boxes"]
@@ -533,6 +746,8 @@ def build(defn, dep, commit, tree=None, root=None):
         "actual": [{"from": s, "to": d, "count": n} for (s, d), n in sorted(actual.items())],
     }
     doc["findings"] = findings
+    if history is not None and parsed["measures"]["kinds"]:
+        doc["measures"] = measure(parsed["measures"], history, mediums, placed, actual)
     stats = {"pairs": len(pairs), "closed": closed, "dropped": dropped, "actual": sum(actual.values())}
     return doc, stats
 
@@ -573,6 +788,35 @@ def head_commit(root):
     return result.stdout.strip()
 
 
+def git_output(root, *args):
+    try:
+        result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8")
+    except OSError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def read_history(root, commit, days):
+    """commit から遡った変更履歴。git が打てない・commit が無いときは None（題と作者は読まない）"""
+    if git_output(root, "cat-file", "-e", f"{commit}^{{commit}}") is None:
+        return None
+    end = git_output(root, "log", "-1", "--format=%cI", commit, "--")
+    log = git_output(root, "-c", "core.quotepath=false", "log", "--no-merges", "--no-renames", "--name-only", "--format=%x00%cI", commit, "--")
+    shallow = git_output(root, "rev-parse", "--is-shallow-repository")
+    if end is None or log is None:
+        return None
+    end = end.strip()
+    commits = []
+    for chunk in log.split("\x00")[1:]:
+        lines = chunk.split("\n")
+        commits.append((lines[0].strip(), [line for line in lines[1:] if line]))
+    complete = True
+    if shallow is not None and shallow.strip() == "true":
+        oldest = min((datetime.fromisoformat(stamp) for stamp, _ in commits), default=None)
+        complete = oldest is not None and not oldest > datetime.fromisoformat(window_start(end, days))
+    return {"end": end, "complete": complete, "commits": commits}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--definition", required=True)
@@ -588,7 +832,9 @@ def main(argv=None):
         raw = sys.stdin.read() if args.dependencies == "-" else open(args.dependencies, encoding="utf-8").read()
         dep = json.loads(raw)
         commit = args.commit or head_commit(args.root)
-        doc, stats = build(defn, dep, commit, args.tree, args.root)
+        settings = parse_measures(defn.get("measures"))
+        history = read_history(args.root, commit, settings["days"]) if settings["kinds"] else None
+        doc, stats = build(defn, dep, commit, args.tree, args.root, history)
     except (DefinitionError, tomllib.TOMLDecodeError, json.JSONDecodeError, OSError) as error:
         print(f"定義か入力が壊れている: {error}", file=sys.stderr)
         return 2
