@@ -104,6 +104,25 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
   `Workflow` は着手した作業ツリーを cwd にしたセッションから呼ぶ（別のディレクトリ、たとえば vendor の plugin の中から呼ぶと、`lap` が欠けて `review` が開いたまま残る）
 - ワークフロースクリプトの中で `Date.now()`・`Math.random()`・引数なしの `new Date()` は使えない。`isolation: 'worktree'` は使わない
 
+## ワークフロースクリプト `workflows/pstack-flow.js`
+
+`tw config` の `flow` が `pstack` のとき、着手の印が立ったタスク1件を 設計（`architect`）→ 実装（`impl-<n>`）→ 検証（`verify`）の段で進めるワークフロースクリプト。
+`task-flow.js` とは別のファイルで、`flow` を `script` に戻せば今の流れに戻る。送り出し（`tw finish`）は段にせず呼んだ側が打ち、PR は作らない。受け入れ役と1件ごとの振り返りは走らせない。
+`agent()` はすべて `agentType: "pstack:poteto-agent"` で起こし、`model: "opus"`・`effort: "xhigh"` を毎回渡す。同じ依頼で opus が2回 `null` を返したときだけ `model: "fable"`・`effort: "high"` で起こし直す。
+依頼文の1行目は `Read <pstackRoot>/skills/poteto-mode/worker.md before anything else.` で、続けて `poteto-mode` の `SKILL.md`・プレイブック・`docs/harness/claude-code.md` の絶対パスを書き、tsukumo の口（`phase_result` の `step`・`tw step`・`tw verify`・`tw relay`・`SendMessage({ to: "main" })`・`StructuredOutput`）と「Agent で別の agent を起こさない」を依頼文の「基準」に書く。
+
+- 呼び方（メインのセッションから）: 名前 `tsukumo-workflow:pstack-flow` か、`scriptPath` にこのファイルの絶対パスを渡す
+- `args`: `taskId`・`phaseIds`（`flow=pstack` の `tw plan-phases` の `phases`。題はこの id からだけ作る）・`pstackRoot`（pstack の置き場の絶対パス。メインが `~/.claude/plugins/installed_plugins.json` の `pstack@cursor-plugins` の `installPath` から解く。版つきのパスをスクリプトに書かない）が要る。
+  任意で `kind`（`tw show` の種類）と `from`（呼び直すときに始める段。`architect`・`implement`・`verify`）
+- プレイブック: `kind` が `bug` → `bug-fix.md`、`feature` → `feature.md`、`refactor` → `refactoring.md`、`docs` → `feature.md`（`technical-writing` も読ませる）、無し → `feature.md`
+- 設計: 設計の agent が筋を辿り `architect` で形を2つ描いて1つ選び、`tw relay <ID> 設計` に書く。`## やること` は中身を詰めてよいが段の数と並びは変えない
+- 実装: 1体が段を順に進め、最後より前の段ごとに `tw step` の `STEPPED` を `stepLines` に返す。足りない・`tw verify` が通っていないなら `stopped`（`phase: "implement"`）。`bug` は落ちた・通った出力を `tw relay <ID> 実装` に写し、判断の記録は申し送りの鍵 `判断` に TSV で積む
+- 検証: 書き手と別の新しい agent が `## 完了条件` を実物の面で確かめ、`verdict` に `PASS`・`PASS+NOTES`・`FAIL` を返す。`FAIL` なら新しい agent に元の依頼・検証役の理由・前の報告を渡して直させ（`tw verify` を通して返す）、また新しい検証役を起こす。
+  直しは2回までで、2回目の直しは `fable`（`effort: "high"`）。3回目の `FAIL` で `{ stopped: true, phase: "verify", reason }` を返す
+- 戻り値: 通れば `{ stopped: false, playbook, architect?, implement?, verify: { rounds, verdict, notes, reports }, fixes }`。`notes` は `PASS+NOTES` の注で、直さずに写す。
+  止まれば `{ stopped: true, phase, reason, ... }`（`phase` は `architect`・`implement`・`verify`）。`pstackRoot` が無い・空なら agent を1つも起こさず `{ stopped: true, phase: "architect", reason }` を返す
+- 自己テスト: `scripts/selftest_pstack_flow.mjs`（`agent()`・`phase()` を偽物に替えて走らせる。`check.sh` のリポジトリの整合の段が流す）
+
 ## もう1つのプラグイン `tsukumo-figure`
 
 タスク運用とは関係なく、図を載せるためのプラグイン（`plugins/tsukumo-figure/`）。同じマーケットプレイスから入れる。
