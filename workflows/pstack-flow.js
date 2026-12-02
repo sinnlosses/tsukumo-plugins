@@ -24,7 +24,6 @@ const VERDICTS = ["PASS", "PASS+NOTES", "FAIL"]
 const OPUS = { model: "opus", effort: "xhigh" }
 const FABLE = { model: "fable", effort: "high" }
 const AGENT_TYPE = "pstack:poteto-agent"
-// tw show の種類 → poteto-mode のプレイブック。種類が無い・表に無いときは feature.md
 const PLAYBOOK_BY_KIND = { bug: "bug-fix.md", feature: "feature.md", refactor: "refactoring.md", docs: "feature.md" }
 
 const ARCHITECT = {
@@ -257,7 +256,6 @@ const runVerify = async () => {
     }
     verdicts.push(judged)
     if (judged.verdict !== "FAIL") {
-      // PASS+NOTES の注は直さず、戻り値に写す
       result.verify = { rounds: round, verdict: judged.verdict, notes: judged.notes, reports: verdicts }
       result.fixes = fixes
       return null

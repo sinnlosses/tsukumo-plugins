@@ -12,7 +12,7 @@
 # 自己テストは一時ディレクトリを RAM ディスクに置く（作れなければ今の場所）。
 # 低優先度（taskpolicy -c utility / nice）で流すのは `CHECK_LOWPRI=1` のときだけ。
 #
-# 1. リポジトリ全体の整合（frontmatter・README の索引・参照先の実在・殻 bin/tw-hook の自己テスト・公式の claude plugin validate）（いつも）
+# 1. リポジトリ全体の整合（frontmatter・README の索引・参照先の実在・殻 bin/tw-hook の自己テスト・workflows/pstack-flow.js の自己テスト・公式の claude plugin validate）（いつも）
 # 2. story-capture の自己テスト（plugins/tsukumo-figure/skills/story-capture/ に当たるとき）
 # 2b. architecture-map の自己テスト（plugins/tsukumo-architecture-map/ に当たるとき）
 # 3. task-model のスクリプトの自己テスト（review_needed.py・review_snapshot.py を含む。台帳と Beads 方式は並べて走らせ、出力は流し終えてから順に出す）
@@ -127,6 +127,11 @@ if [ "$mode" != plan ]; then
   $LOWPRI python3 "$here/scripts/selftest_check_repo.py"
   $LOWPRI python3 "$here/scripts/selftest_tw_hook.py"
   python3 "$here/scripts/check_repo.py"
+  if command -v node >/dev/null 2>&1; then
+    node "$here/scripts/selftest_pstack_flow.mjs"
+  else
+    echo "node コマンドが無いので pstack-flow の自己テストを飛ばす"
+  fi
   if command -v claude >/dev/null 2>&1; then
     claude plugin validate "$here"
     claude plugin validate "$here/plugins/tsukumo-figure"
