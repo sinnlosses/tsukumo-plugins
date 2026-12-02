@@ -828,11 +828,12 @@ def hardcoded_phase_titles(text: str) -> list[str]:
 
 def check_workflow_phase_titles() -> None:
     """ワークフロースクリプトが `phase()` の題・`agent()` の `phase` を文字列で直書きしていないか。"""
-    path = os.path.join(ROOT, "workflows", "task-flow.js")
-    if not os.path.exists(path):
-        return
-    for line in hardcoded_phase_titles(read(path)):
-        fail(f"workflows/task-flow.js: 段の題を直書きしている（args.phaseIds から作る）: {line}")
+    for name in ("task-flow.js", "pstack-flow.js"):
+        path = os.path.join(ROOT, "workflows", name)
+        if not os.path.exists(path):
+            continue
+        for line in hardcoded_phase_titles(read(path)):
+            fail(f"workflows/{name}: 段の題を直書きしている（args.phaseIds から作る）: {line}")
 
 
 def check_workflow_effort() -> None:
