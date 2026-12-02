@@ -223,6 +223,27 @@ const verifyRequest = (round) =>
     '- verdict が PASS か PASS+NOTES なら、返す前に phase_result を { step: "verify", outcome: "finished", summary: <判定と根拠を1〜2文> } で1回呼ぶ。FAIL なら phase_result を呼ばない。',
   ].join("\n")
 
+const fixRequest = (fixNo, judged, previous) =>
+  [
+    kickoff(`検証の FAIL の直し（${fixNo} 回目。前の実装・直しとは別の新しい agent）`),
+    ...BAR_COMMON,
+    "- 下の「元の依頼」の目的を、検証役の理由が挙げた点を直して満たす。理由が挙げていない点は広げない。",
+    "- 直したら `tw verify` を打ち、通してから返す。打ったコマンド・結果の要点・通ったか（verifyPassed）を返す。stepLines は空配列でよい。",
+    "- phase_result も `tw step` も打たない（検証の段の申告は通した検証役がする）。元の依頼のうち phase_result・`tw step` の行はこの直しには当てない。",
+    "",
+    "## 検証役の理由",
+    `verdict: ${judged.verdict}`,
+    `reason: ${judged.reason}`,
+    `notes: ${JSON.stringify(judged.notes)}`,
+    `checked: ${JSON.stringify(judged.checked)}`,
+    "",
+    "## 前の報告",
+    previous ? JSON.stringify(previous) : "（この呼び直しでは前の報告が無い。`tw relay " + taskId + " 実装` を読む）",
+    "",
+    "## 元の依頼",
+    implementRequest(),
+  ].join("\n")
+
 const runVerify = async () => {
   phase(verifyTitle)
   const verdicts = []
@@ -236,11 +257,44 @@ const runVerify = async () => {
     }
     verdicts.push(judged)
     if (judged.verdict !== "FAIL") {
+      // PASS+NOTES の注は直さず、戻り値に写す
       result.verify = { rounds: round, verdict: judged.verdict, notes: judged.notes, reports: verdicts }
       result.fixes = fixes
       return null
     }
-    return { stopped: true, phase: "verify", reason: `検証役が FAIL を返した: ${judged.reason}`, verify: verdicts }
+    if (fixes.length >= FIX_LIMIT) {
+      return {
+        stopped: true,
+        phase: "verify",
+        reason: `検証役の FAIL が ${round} 回目（直しは上限 ${FIX_LIMIT} 回）: ${judged.reason}`,
+        verify: verdicts,
+        fixes,
+      }
+    }
+    // 直しは毎回新しい agent。2回目の直しは、同じ依頼で opus（実装と1回目の直し）が2回落ちたあとなので fable
+    const fixNo = fixes.length + 1
+    const tier = fixNo >= FIX_LIMIT ? FABLE : OPUS
+    const previous = fixes[fixes.length - 1] ?? result.implement
+    const fix = await agent(fixRequest(fixNo, judged, previous), {
+      agentType: AGENT_TYPE,
+      schema: IMPLEMENT,
+      label: `直し ${fixNo}`,
+      phase: verifyTitle,
+      ...tier,
+    })
+    if (fix === null) {
+      return { stopped: true, phase: "verify", reason: `直しの agent（${fixNo} 回目）が null を返した`, verify: verdicts, fixes }
+    }
+    fixes.push(fix)
+    if (fix.stopped || !fix.verifyPassed) {
+      return {
+        stopped: true,
+        phase: "verify",
+        reason: fix.reason ?? `直し（${fixNo} 回目）のあとの tw verify が通っていない`,
+        verify: verdicts,
+        fixes,
+      }
+    }
   }
 }
 
