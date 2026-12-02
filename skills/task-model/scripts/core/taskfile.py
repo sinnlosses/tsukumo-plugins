@@ -561,7 +561,11 @@ PHASE_IMPLEMENT = "実装"
 PHASE_ACCEPT = "受け入れ"
 PHASE_RETRO = "振り返り"
 PHASE_SHIP = "送り出し"
+PHASE_ARCHITECT = "設計"
+PHASE_VERIFY = "検証"
 
+ID_ARCHITECT = "architect"
+ID_VERIFY = "verify"
 ID_PLAN = "plan"
 ID_IMPLEMENT = "impl"
 ID_IMPLEMENT_STEP = "impl-"
@@ -573,6 +577,10 @@ STEP_IMPLEMENT = "implement"
 STEP_ACCEPT = "accept"
 STEP_RETRO = "retrospect"
 STEP_SHIP = "ship"
+STEP_ARCHITECT = "architect"
+STEP_VERIFY = "verify"
+# pstack 流（設定の flow = pstack）の段の並び。受け入れ・振り返りは出さない
+PSTACK_STEP_NAMES = (STEP_ARCHITECT, STEP_IMPLEMENT, STEP_VERIFY, STEP_SHIP)
 # ワークフロースクリプトの段の名前。この4つのほかは名前がそのままプログレスバーの段の名前になる
 DEFAULT_STEP_NAMES = (STEP_IMPLEMENT, STEP_ACCEPT, STEP_RETRO, STEP_SHIP)
 
@@ -609,6 +617,7 @@ def work_plan_phases(
     skipped: tuple[str, ...] = (),
     widen_range: bool = False,
     titles: dict[str, str] | None = None,
+    task_flow: str = layout.FLOW_SCRIPT,
 ) -> tuple[dict | None, str | None]:
     """`work_plan` の引数（`phases`＝段の id と名前の `{id, name}`〔並列は配列〕・`current`・`finishedInGroup`・あれば `delegatedRange`・`skippedPhases`）。形が決まらなければ `(None, 理由)`。
 
@@ -616,6 +625,9 @@ def work_plan_phases(
     `also` は並列のまとまりの中で、`through` の後ろにあるが先に済んだ段の番号。
     `steps` は段の名前（旧いスキルの全名も短い名前に読む）で、空なら `DEFAULT_STEP_NAMES` の順。`skipped` は済んだ段のうち飛ばした段の名前。
     `widen_range` が真なら、範囲が確定しているとき、実装の直後に続く受け入れ・振り返りの段も `delegatedRange` の `count` に数える。
+    `task_flow`（設定の `flow`。`flow` の `delegate`／`main` とは別）が `pstack` なら `steps`・`titles`・`widen_range` を読まず、
+    `architect`・`impl-<n>`・`verify`・`ship` の並び（計画が要るときは `plan` を設計の前）にし、`delegatedRange` は設計から検証まで
+    （`first` は設計の位置、`count` は実装の段の数 + 2）。受け入れ・振り返りの段は出さない。
     `titles` は独自の段（`workflow-step` の印のあるスキル）の全名 → 段の名前。`steps` の値が `titles` にあれば id が全名・名前が
     `titles[値]`・`through` で指す名前が全名の1段にし、`delegatedRange` には数えない。`titles` に無く組み込みの段でも送り出しでもない値は段にしない。
     """
@@ -625,7 +637,28 @@ def work_plan_phases(
     ids: list[list[str]] = []
     range_out: dict | None = None
     widening = False
-    for raw in steps or DEFAULT_STEP_NAMES:
+    pstack = task_flow == layout.FLOW_PSTACK
+    if pstack:
+        custom = {}
+        widen_range = False
+    for raw in PSTACK_STEP_NAMES if pstack else (steps or DEFAULT_STEP_NAMES):
+        if pstack and raw == STEP_ARCHITECT:
+            if plan_state != PLAN_REGISTERED_STATE:
+                entries.append(PHASE_PLAN)
+                keys.append([PHASE_PLAN])
+                ids.append([ID_PLAN])
+            range_out = {"first": len(entries)}
+            entries.append(PHASE_ARCHITECT)
+            keys.append([PHASE_ARCHITECT])
+            ids.append([ID_ARCHITECT])
+            continue
+        if pstack and raw == STEP_VERIFY:
+            entries.append(PHASE_VERIFY)
+            keys.append([PHASE_VERIFY])
+            ids.append([ID_VERIFY])
+            if range_out is not None and "count" in range_out:
+                range_out["count"] += 1
+            continue
         if raw in custom:
             widening = False
             entries.append(custom[raw])
@@ -634,7 +667,7 @@ def work_plan_phases(
             continue
         step = layout.step_short_name(raw)
         if step == STEP_IMPLEMENT:
-            if plan_state != PLAN_REGISTERED_STATE:
+            if plan_state != PLAN_REGISTERED_STATE and not pstack:
                 entries.append(PHASE_PLAN)
                 keys.append([PHASE_PLAN])
                 ids.append([ID_PLAN])
@@ -643,14 +676,18 @@ def work_plan_phases(
                 entries.append(PHASE_IMPLEMENT)
                 keys.append([PHASE_IMPLEMENT])
                 ids.append([ID_IMPLEMENT])
-                range_out = {"first": first}
+                if not pstack:
+                    range_out = {"first": first}
             else:
                 for group in _step_groups(specs):
                     names = [specs[n - 1].name for n in group]
                     entries.append(names if len(group) > 1 else names[0])
                     keys.append([f"#{n}" for n in group])
                     ids.append([f"{ID_IMPLEMENT_STEP}{n}" for n in group])
-                range_out = {"first": first, "count": len(specs)}
+                if pstack and range_out is not None:
+                    range_out["count"] = len(specs) + 1
+                else:
+                    range_out = {"first": first, "count": len(specs)}
                 widening = widen_range
         elif step == STEP_ACCEPT:
             entries.append(PHASE_ACCEPT)

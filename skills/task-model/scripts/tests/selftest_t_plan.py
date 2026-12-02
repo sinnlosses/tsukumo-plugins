@@ -393,6 +393,37 @@ def test_plan_phases_ids() -> None:
 
 
 @weight(1)
+def test_plan_phases_pstack() -> None:
+    say("taskfile.work_plan_phases: flow=pstack は設計・実装・検証・送り出しで、範囲は設計から検証まで")
+    one = (taskfile.PlanStep("a", (), ("x",)),)
+    three = (
+        taskfile.PlanStep("a", (), ("x",)),
+        taskfile.PlanStep("b", (), ("y",)),
+        taskfile.PlanStep("c", (1, 2), ("z",)),
+    )
+    registered = taskfile.PLAN_REGISTERED_STATE
+    delegate = taskfile.FLOW_DELEGATE
+
+    def flat_ids(result):
+        return [p["id"] for entry in result["phases"] for p in (entry if isinstance(entry, list) else [entry])]
+
+    for specs, count in ((one, 3), (three, 5)):
+        result, error = taskfile.work_plan_phases(specs, delegate, registered, None, (), ("x:lint",), task_flow="pstack")
+        check(f"実装の段が{len(specs)}つ: 受け入れ・振り返りが無く、steps は読まない",
+              result is not None and flat_ids(result)[0] == "architect" and flat_ids(result)[-2:] == ["verify", "ship"]
+              and "accept" not in flat_ids(result) and "retrospect" not in flat_ids(result), f"{result} {error}")
+        check(f"実装の段が{len(specs)}つ: delegatedRange は first 0・count {count}",
+              result is not None and result["delegatedRange"] == {"first": 0, "count": count}, str(result))
+    written, _ = taskfile.work_plan_phases(one, delegate, taskfile.PLAN_WRITTEN_STATE, None, (), task_flow="pstack")
+    check("計画が要るときは plan が設計の前で、first は設計の位置",
+          written is not None and flat_ids(written) == ["plan", "architect", "impl-1", "verify", "ship"]
+          and written["delegatedRange"] == {"first": 1, "count": 3}, str(written))
+    plain, _ = taskfile.work_plan_phases(one, delegate, registered, None, (), widen_range=True)
+    check("flow=script の出力は今のまま", plain is not None and flat_ids(plain) == ["impl-1", "accept", "retrospect", "ship"]
+          and plain["delegatedRange"] == {"first": 0, "count": 3}, str(plain))
+
+
+@weight(1)
 def test_plan_phases_widen_range() -> None:
     say("taskfile.work_plan_phases: widen_range で実装の直後に続く受け入れ・振り返りも delegatedRange の count に数える")
     serial = (

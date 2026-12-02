@@ -126,6 +126,12 @@ def test_config_flow_is_script_only() -> None:
         done = run_task(repo, "config", "set", "flow", "script")
         check("flow を script にできる", done.returncode == 0 and done.stdout.strip() == "SET\tflow\tscript",
               done.stdout + done.stderr)
+        pstack = run_task(repo, "config", "set", "flow", "pstack")
+        check("flow を pstack にできる", pstack.returncode == 0 and pstack.stdout.strip() == "SET\tflow\tpstack",
+              pstack.stdout + pstack.stderr)
+        check("tw config --schema の flow の候補に pstack が出る",
+              [v["value"] for v in _schema_key(repo, "flow")["values"]] == ["script", "pstack"])
+        run_task(repo, "config", "set", "flow", "script")
         set_steps = run_task(repo, "config", "set", "steps", '["implement","accept"]')
         check("steps にワークフロースクリプトの段の名前を書ける", set_steps.returncode == 0, set_steps.stdout + set_steps.stderr)
         check("tw config の steps の行はワークフロースクリプトの段の名前の配列", _config_rows(repo)["steps"][1] == '["implement","accept"]')

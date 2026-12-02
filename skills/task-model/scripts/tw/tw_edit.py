@@ -226,6 +226,7 @@ def cmd_plan_phases(
         skipped_names,
         widen_range=True,
         titles=titles,
+        task_flow=config.flow,
     )
     if result is None:
         print(f"NO_PHASE\t{shown}\t{error}")

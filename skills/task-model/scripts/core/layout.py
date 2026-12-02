@@ -56,7 +56,8 @@ SHELL_WRITE_GUARD_KEY = "shell_write_guard"
 FLOW_KEY = "flow"
 FLOW_SKILLS = "skills"  # 旧い値。読むときは `FLOW_SCRIPT` として扱う
 FLOW_SCRIPT = "script"
-FLOW_VALUES = (FLOW_SCRIPT,)
+FLOW_PSTACK = "pstack"
+FLOW_VALUES = (FLOW_SCRIPT, FLOW_PSTACK)
 SHELL_WRITE_GUARD_TW = "tw"
 SHELL_WRITE_GUARD_PROJECT = "project"
 SHELL_WRITE_GUARD_VALUES = (SHELL_WRITE_GUARD_TW, SHELL_WRITE_GUARD_PROJECT)
@@ -695,6 +696,7 @@ def config_schema(project_root: str | None, home: str | None = None, plugin: tup
                 "default": FLOW_SCRIPT,
                 "values": [
                     {"value": FLOW_SCRIPT, "label": "ワークフロースクリプト", "description": "plugin の workflows/task-flow.js を Workflow で呼ぶ"},
+                    {"value": FLOW_PSTACK, "label": "pstack 流", "description": "設計 → 実装 → 検証 → 送り出し。1件ごとの振り返りが無い"},
                 ],
             },
             {
