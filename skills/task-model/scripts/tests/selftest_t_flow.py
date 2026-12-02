@@ -110,8 +110,8 @@ def _config_rows(repo: str) -> dict[str, list[str]]:
     return {r.split("\t")[0]: r.split("\t") for r in run_task(repo, "config").stdout.splitlines() if "\t" in r}
 
 
-def test_config_flow_is_script_only() -> None:
-    say("自己テスト: 設定の欄 flow の既定と値は script だけで、skills は script として読み、set は拒む。steps の候補は常にワークフロースクリプトの段")
+def test_config_flow_values() -> None:
+    say("自己テスト: 設定の欄 flow の既定は script・値は script と pstack で、skills は script として読み、set は拒む。steps の候補は常にワークフロースクリプトの段")
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "flow")
         flow = _schema_key(repo, "flow")
@@ -714,7 +714,7 @@ def test_metrics_escapes_lists_candidates() -> None:
 TESTS = (
     test_unregistered_tests_named,
     test_all_tests_registered,
-    test_config_flow_is_script_only,
+    test_config_flow_values,
     test_config_schema_step_candidates,
     test_config_set_steps_custom_order,
     test_config_doctor_unknown_step,
