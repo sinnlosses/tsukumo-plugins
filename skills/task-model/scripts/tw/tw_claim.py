@@ -99,7 +99,7 @@ def cmd_claim(toplevel: str, task_id: str) -> None:
     ledger.mark_open_claim(shown, cwd=toplevel)
     _snapshot_work_main_dirty(toplevel, shown, plan_body)
     _install_ref_guard(toplevel)
-    tw_base.record(toplevel, "claim", shown, issue)
+    tw_base.record(toplevel, "claim", shown, issue, flow=layout.read_config(toplevel).flow)
     _claim_branch_out(
         toplevel, shown, branch_setting, base, branch_after_sync, f"beads:{bd_id}",
     )

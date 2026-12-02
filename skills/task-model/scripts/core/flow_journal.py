@@ -15,7 +15,8 @@ from datetime import datetime
 
 JOURNAL_NAME = "journal.jsonl"
 VERDICTS = ("accept", "reject")
-FINDING_KINDS = ("完了条件", "正しさ", "規約", "簡素化")
+_PSTACK_VERDICTS = {"PASS": "accept", "PASS+NOTES": "accept", "FAIL": "reject"}
+FINDING_KINDS =("完了条件", "正しさ", "規約", "簡素化")
 UNKNOWN_KIND = "不明"
 _TAIL_BYTES = 65536
 
@@ -33,9 +34,9 @@ class Stage:
 
 
 def stage_of(label: str) -> str | None:
-    if label in ("implement", "実装") or re.fullmatch(r"fix-\d+|直し \d+", label):
+    if label in ("implement", "実装", "設計") or re.fullmatch(r"fix-\d+|直し \d+", label):
         return "delegate"
-    if re.fullmatch(r"acceptor-\d+|受け入れ \d+", label):
+    if re.fullmatch(r"acceptor-\d+|受け入れ \d+|検証 \d+", label):
         return "review"
     if label in ("retrospect", "振り返り"):
         return "retro"
@@ -95,6 +96,8 @@ def parse_time(value: object) -> datetime | None:
 
 def _verdict(result: object) -> str:
     value = result.get("verdict") if isinstance(result, dict) else None
+    if isinstance(value, str):
+        value = _PSTACK_VERDICTS.get(value, value)  # pstack の検証役の判定を accept・reject に写す
     return value if value in VERDICTS else "other"
 
 

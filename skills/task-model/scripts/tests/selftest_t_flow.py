@@ -569,6 +569,127 @@ def test_flow_result_writes_journal_stages() -> None:
               == [("implement", None), ("acceptor-2", "other")], r.stdout + r.stderr + repr(stages_of("T-113")))
 
 
+def test_flow_journal_pstack_labels() -> None:
+    say("tw flow-result: pstack のラベル 設計 は delegate、検証 <n> は review に写り、PASS は accept・FAIL は reject、壊れた結果は other")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp)
+        commit_task(main_path, taskfile.Task("T-130", "既存タスク130", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-130")
+        run = _write_run(os.path.join(tmp, "run-pstack"), [
+            ("p1", "設計", {"stopped": False}, (0, 100)),
+            ("p2", "検証 1", {"verdict": "PASS"}, (110, 150)),
+            ("p3", "検証 2", {"verdict": "FAIL"}, (160, 200)),
+            ("p4", "直し 1", {"stopped": False}, (210, 240)),
+            ("p5", "検証 3", "壊れた文字列の戻り値", (250, 270)),
+        ])
+        r = run_task(wt1, "flow-result", "T-130", "--json-file", "-", "--transcript-dir", run,
+                     stdin=json.dumps({"stopped": False}))
+        rows = [x for x in flow_rows(wt1) if x.get("event") == "flow_stage" and x.get("task") == "T-130"]
+        check("flow-result が通る", r.returncode == 0, r.stdout + r.stderr)
+        check("設計は delegate、検証 n は review、直し n は今のまま delegate",
+              [(x["stage"], x["label"]) for x in rows]
+              == [("delegate", "設計"), ("review", "検証 1"), ("review", "検証 2"), ("delegate", "直し 1"),
+                  ("review", "検証 3")], repr(rows))
+        check("verdict は PASS が accept・FAIL が reject・壊れた結果は other（落ちない）",
+              [x.get("verdict") for x in rows] == [None, "accept", "reject", None, "other"], repr(rows))
+        run_task(wt1, "release", "T-130")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    fail = metrics.Event(now - timedelta(days=1), "flow_stage", "T-130", {"stage": "review", "verdict": "reject"})
+    lines = metrics.finding_kind_lines([fail], now - timedelta(days=28), now + timedelta(seconds=1))
+    check("FAIL 由来の reject は REJECTED_RUNS が差し戻しの着手 1 を数える",
+          lines and lines[0] == "REJECTED_RUNS\t1\t1", repr(lines))
+
+
+def test_claim_records_flow_and_old_claim_reads_script() -> None:
+    say("tw claim: 着手の出来事に設定の flow を欄 flow で残し、欄の無い旧い claim は metrics.flow_of が script と読む")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp)
+        for n in (120, 121):
+            commit_task(main_path, taskfile.Task(f"T-{n}", f"既存タスク{n}", "todo", "sonnet", "Y", (), BODY))
+
+        def claims_of(task_id: str) -> list[dict]:
+            return [r for r in flow_rows(wt1) if r.get("event") == "claim" and r.get("task") == task_id]
+
+        def set_flow(value: str) -> None:
+            run_task(main_path, "config", "set", "flow", value)
+            git(main_path, "add", "-A")
+            git(main_path, "commit", "-q", "-m", f"flow={value}")
+            git(wt1, "merge", "-q", "--ff-only", "main")
+
+        set_flow("pstack")
+        run_task(wt1, "claim", "T-120")
+        check("flow = pstack の設定で claim の行に flow が pstack",
+              [r.get("flow") for r in claims_of("T-120")] == ["pstack"], repr(claims_of("T-120")))
+        run_task(wt1, "release", "T-120")
+        set_flow("script")
+        run_task(wt1, "claim", "T-120")
+        check("同じタスクの2回目の claim は script（flow の違う2回）",
+              [r.get("flow") for r in claims_of("T-120")] == ["pstack", "script"], repr(claims_of("T-120")))
+        run_task(wt1, "release", "T-120")
+        run_task(wt1, "claim", "T-121")
+        check("flow = script の設定で別のタスクを claim しても行は flow が script",
+              [r.get("flow") for r in claims_of("T-121")] == ["script"], repr(claims_of("T-121")))
+        run_task(wt1, "release", "T-121")
+
+    base = datetime.now(timezone.utc).replace(microsecond=0)
+
+    def _event(offset: float, kind: str, task: str, **fields: object) -> metrics.Event:
+        return metrics.Event(base + timedelta(seconds=offset), kind, task, fields)
+
+    old = [_event(0, "claim", "T-1")]
+    check("欄 flow の無い旧い claim は script", metrics.flow_of(old, "T-1") == "script")
+    check("claim の無いタスクも script", metrics.flow_of(old, "T-9") == "script")
+    check("値が範囲外の claim は script", metrics.flow_of([_event(0, "claim", "T-1", flow="x")], "T-1") == "script")
+    twice = [_event(0, "claim", "T-2", flow="script"), _event(5, "release", "T-2"), _event(10, "claim", "T-2", flow="pstack")]
+    check("flow の違う2回の claim は最後の値", metrics.flow_of(twice, "T-2") == "pstack")
+
+
+def test_metrics_flow_filter() -> None:
+    say("tw metrics --flow: その流れで着手した件だけで同じ形の数を出し、付けなければ絞らず、値が外なら終了コード2")
+    base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
+
+    def _event(offset: float, kind: str, task: str, **fields: object) -> metrics.Event:
+        return metrics.Event(base + timedelta(seconds=offset), kind, task, {"difficulty": "opus", **fields})
+
+    events = [
+        _event(0, "claim", "T-1"),
+        _event(10, "lap", "T-1", stage="delegate", edge="start"),
+        _event(70, "lap", "T-1", stage="delegate", edge="end"),
+        _event(200, "ship", "T-1", result="SHIPPED"),
+        _event(300, "claim", "T-2", flow="pstack"),
+        _event(310, "lap", "T-2", stage="delegate", edge="start"),
+        _event(910, "lap", "T-2", stage="delegate", edge="end"),
+        _event(1000, "ship", "T-2", result="SHIPPED"),
+        _event(1100, "verify", "T-3", result="VERIFIED"),
+    ]
+    script_only = metrics.filter_by_flow(events, "script")
+    pstack_only = metrics.filter_by_flow(events, "pstack")
+    check("旧い claim の T-1 と claim の無い T-3 は script、flow=pstack の T-2 は pstack",
+          {e.task for e in script_only} == {"T-1", "T-3"} and {e.task for e in pstack_only} == {"T-2"})
+    now = datetime.now(timezone.utc)
+    end = now + timedelta(seconds=1)
+    check("--flow script は T-1 だけ（shipped 1）",
+          metrics.column_between(script_only, now - timedelta(days=7), end)["shipped"] == "1")
+    check("--flow pstack は T-2 だけ（shipped 1）",
+          metrics.column_between(pstack_only, now - timedelta(days=7), end)["shipped"] == "1")
+    check("flow を付けない（None）は絞らず、全体の数と同じ",
+          metrics.filter_by_flow(events, None) is events
+          and metrics.column_between(events, now - timedelta(days=7), end)["shipped"] == "2")
+    lines = metrics.stage_lines(pstack_only, 7)
+    check("--stages --flow pstack の STAGE の行は T-2 の区間だけ（委譲 1件・中央値 600 秒）",
+          any(row.startswith("STAGE\t委譲\topus\tnormal\t1\t600\t") for row in lines), repr(lines))
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, _wt2 = make_repo(tmp)
+        bogus = run_task(wt1, "metrics", "--flow", "bogus")
+        check("--flow bogus は終了コード2", bogus.returncode == 2, bogus.stdout + bogus.stderr)
+        both = run_task(wt1, "metrics", "--escapes", "--flow", "pstack")
+        check("--escapes と --flow の同時指定は終了コード2", both.returncode == 2, both.stdout + both.stderr)
+        plain = run_task(wt1, "metrics")
+        flowed = run_task(wt1, "metrics", "--flow", "script")
+        check("flow を付けない metrics は通る", plain.returncode == 0, plain.stdout + plain.stderr)
+        check("--flow script も通る", flowed.returncode == 0, flowed.stdout + flowed.stderr)
+
+
 def test_metrics_counts_flow_stage_once() -> None:
     say("tw metrics --stages: flow_stage のある着手は委譲・レビューを flow_stage だけから1回ずつ数え、旧い着手は lap から数える")
     base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
@@ -723,6 +844,9 @@ TESTS = (
     test_config_repos_table,
     test_flow_result_writes_relays_and_releases,
     test_flow_result_writes_journal_stages,
+    test_flow_journal_pstack_labels,
+    test_claim_records_flow_and_old_claim_reads_script,
+    test_metrics_flow_filter,
     test_metrics_counts_flow_stage_once,
     test_metrics_counts_finding_kinds,
     test_metrics_counts_reverts,

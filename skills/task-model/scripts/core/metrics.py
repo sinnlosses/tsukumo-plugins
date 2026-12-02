@@ -18,6 +18,7 @@ import beads
 import flow_journal
 import gitcmd
 import gitinfo
+import layout
 import ledger
 
 DAYS_DEFAULT = 7
@@ -378,6 +379,13 @@ def _since_last_claim(events: list[Event], task_id: str) -> list[Event]:
     return own[claims[-1] :] if claims else []
 
 
+def flow_of(events: list[Event], task_id: str) -> str:
+    """そのタスクの最後の `claim` の欄 `flow`。欄が無い・値が外の旧い出来事は `script`。"""
+    claims = [e for e in events if e.task == task_id and e.kind == "claim"]
+    value = claims[-1].fields.get("flow") if claims else None
+    return value if value in layout.FLOW_VALUES else layout.FLOW_SCRIPT
+
+
 def last_lap_stage(events: list[Event], task_id: str) -> str | None:
     """そのタスクの最後の `claim` 以降の最後の `lap` の段。`lap` が無ければ `None`。"""
     stages = [e.fields.get("stage") for e in _since_last_claim(events, task_id) if e.kind == "lap"]
@@ -583,8 +591,18 @@ def _read_for_days(toplevel: str, days: int) -> tuple[list[Event], int]:
     return read_events(ledger.ledger_root(cwd=toplevel))
 
 
-def cmd_metrics(toplevel: str, days: int) -> None:
+def filter_by_flow(events: list[Event], flow: str | None) -> list[Event]:
+    """`flow` が `None` なら `events` そのまま。そうでなければ、`flow_of` がその値のタスクの出来事だけ。"""
+    if flow is None:
+        return events
+    tasks = {e.task for e in events}
+    wanted = {t for t in tasks if flow_of(events, t) == flow}
+    return [e for e in events if e.task in wanted]
+
+
+def cmd_metrics(toplevel: str, days: int, flow: str | None = None) -> None:
     events, skipped = _read_for_days(toplevel, days)
+    events = filter_by_flow(events, flow)
     if not events:
         print("EMPTY")
         if skipped:
@@ -598,8 +616,9 @@ def cmd_metrics(toplevel: str, days: int) -> None:
         print(f"SKIPPED\t{skipped}")
 
 
-def cmd_metrics_stages(toplevel: str, days: int) -> None:
+def cmd_metrics_stages(toplevel: str, days: int, flow: str | None = None) -> None:
     events, skipped = _read_for_days(toplevel, days)
+    events = filter_by_flow(events, flow)
     print("\n".join(stage_lines(events, days)) or "EMPTY")
     if skipped:
         print(f"SKIPPED\t{skipped}")
