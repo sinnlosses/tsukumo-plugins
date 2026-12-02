@@ -751,6 +751,7 @@ TESTS = (
     test_warn_main_only_tool,
     test_plan_phases_ids,
     test_plan_phases_widen_range,
+    test_plan_phases_pstack,
     test_edit_and_plan_check,
     test_edit_deps,
     test_edit_section,

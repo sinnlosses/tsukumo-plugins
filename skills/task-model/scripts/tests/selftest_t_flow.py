@@ -115,8 +115,8 @@ def test_config_flow_is_script_only() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "flow")
         flow = _schema_key(repo, "flow")
-        check("flow の既定は script で、選択肢は script だけ",
-              flow["default"] == "script" and [v["value"] for v in flow["values"]] == ["script"], repr(flow))
+        check("flow の既定は script で、選択肢は script・pstack",
+              flow["default"] == "script" and [v["value"] for v in flow["values"]] == ["script", "pstack"], repr(flow))
         steps = _schema_key(repo, "steps")
         check("steps の候補と既定は implement・accept・retrospect",
               [v["value"] for v in steps["values"]] == ["implement", "accept", "retrospect"]
