@@ -1,12 +1,12 @@
 ---
 name: next-task
-description: "Beads に置いた未着手タスクを1件選び、tw コマンドで着手の印を立て、ワークフロースクリプト task-flow（difficulty に応じたモデルに委譲し、受け入れてから main へ送る流れ）に渡す。ユーザーが「次のタスクを進めて」「タスクをやって」と言ったとき、または /loop と組み合わせて全タスク完了までの自動進行に使う。ID を名指して「タスク GH-123 を進めて（bd show GH-123 で読める）」「T-001 をやって」のように頼まれたときも使う（選ばずにその ID で着手する）。「不具合修正のどれか」「表示まわりを1つ」のように、ID は無いが対象の種類・範囲を言って頼まれたときも使う（`READY` を頼み文の語と種類で `tw find` に絞らせて1件に決める）。タスクの一覧を見たいだけのとき・対象の種類を言わない雑談には使わない（一覧は list-tasks）。"
+description: "Beads に置いた未着手タスクを1件選び、tw コマンドで着手の印を立て、ワークフロースクリプト（`flow` の設定が決める。script なら task-flow で difficulty に応じたモデルに委譲し受け入れてから main へ送る流れ、pstack なら pstack-flow で設計・実装・検証を進めて main へ送る流れ）に渡す。ユーザーが「次のタスクを進めて」「タスクをやって」と言ったとき、または /loop と組み合わせて全タスク完了までの自動進行に使う。ID を名指して「タスク GH-123 を進めて（bd show GH-123 で読める）」「T-001 をやって」のように頼まれたときも使う（選ばずにその ID で着手する）。「不具合修正のどれか」「表示まわりを1つ」のように、ID は無いが対象の種類・範囲を言って頼まれたときも使う（`READY` を頼み文の語と種類で `tw find` に絞らせて1件に決める）。タスクの一覧を見たいだけのとき・対象の種類を言わない雑談には使わない（一覧は list-tasks）。"
 metadata:
   workflow-entry: "true"
   workflow-entry-title: "タスクの実行"
 ---
 
-タスクを1件に決めて着手の印を立て、ワークフロースクリプト `task-flow` に渡して1サイクルぶん前に進める（全件進めたいときは
+タスクを1件に決めて着手の印を立て、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件進めたいときは
 `/loop /next-task`。続行/停止は `/loop` が決める）。ルールは `task-model` スキルの `WORKFLOW.md`（以下「正典」）。`tw` は
 `task-model` のタスク運用のコマンド（`tw-reference.md`「`tw` コマンドの参照」）。
 **`tw` の代わりに `bd` や台帳を手で操作しない。**
@@ -68,7 +68,7 @@ metadata:
    | `TAKEN`・`NOT_READY` | 先を越された・状態が変わった。手順1から別の1件を選び直す（3回続いたら止まる） |
    | `DIRTY`・`UNSHIPPED`・`INVALID`・`GIT_READ_ONLY` | `${CLAUDE_SKILL_DIR}/start-stopped.md` の「手順4の表の残り」に従って終了する |
 
-5. **流れを選ぶ**: `HOLD` を選んだなら `${CLAUDE_SKILL_DIR}/hold.md`。ほかはすべて `${CLAUDE_SKILL_DIR}/script-flow.md` に従う。
+5. **流れを選ぶ**: `HOLD` を選んだなら `${CLAUDE_SKILL_DIR}/hold.md`。ほかは上の `tw config` の `flow` の値で分ける。`script` なら `${CLAUDE_SKILL_DIR}/script-flow.md`、`pstack` なら `${CLAUDE_SKILL_DIR}/pstack-flow.md` に従う。
 
 ## 送り出し
 
