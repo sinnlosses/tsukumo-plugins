@@ -76,7 +76,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     "依頼文の1行目は worker.md を読ませる行",
     calls.every((c) => c.prompt.split("\n")[0] === `Read ${ROOT}/skills/poteto-mode/worker.md before anything else.`),
   )
-  check("依頼文の基準で入れ子の agent を禁じる", calls.every((c) => c.prompt.includes("Agent ツールで別の agent を起こさない")))
+  check("依頼文の基準で入れ子の agent を禁じる", calls.every((c) => c.prompt.includes("Agent ツールで別の agent を起動しない")))
   check("通れば stopped: false と PASS", out.stopped === false && out.verify.verdict === "PASS" && out.verify.rounds === 1)
 }
 

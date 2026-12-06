@@ -73,8 +73,8 @@ if (pstackRoot === "") {
     stopped: true,
     phase: "architect",
     reason:
-      "args.pstackRoot が無い（pstack の置き場が解けていない）。agent は起こしていない。" +
-      "installed_plugins.json の pstack@cursor-plugins を確かめて pstack を入れ直すか、tw config の flow を script に戻す",
+      "args.pstackRoot が無い（pstack の置き場が解けていない）。agent は起動していない。" +
+      "installed_plugins.json の pstack@cursor-plugins を確認して pstack を入れ直すか、tw config の flow を script に戻す",
   }
 }
 
@@ -123,35 +123,35 @@ const kickoff = (role) =>
 const BAR_COMMON = [
   "## 基準",
   `- タスク ${taskId} は着手の印が立っている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行い、シェルで書かない。コミットしない（送り出しはメインの tw finish がする）。`,
-  "- Agent ツールで別の agent を起こさない（入れ子の agent は起こさない。調べも自分の Read・Grep・Bash で行う）。",
-  "- tsukumo の phase_result がツール一覧に無いときは ToolSearch で select:mcp__tsukumo__phase_result を引いてから呼ぶ。返そうとして phase_result の関門に残りの段の申告を求めて止められても、自分の段の phase_result 以外は呼ばず、同じ返却を返し直す。",
-  "- 段の区切りと長いコマンドの前に、SendMessage({ to: \"main\" }) で `状況 | 何をした・何が分かった` の1行を送る。",
+  "- Agent ツールで別の agent を起動しない（入れ子の agent は起動しない。調査も自分の Read・Grep・Bash で行う）。",
+  "- tsukumo の phase_result がツール一覧に無いときは ToolSearch で select:mcp__tsukumo__phase_result を引いてから呼ぶ。返そうとして phase_result の関門に残りの段の申告を求めて拒否されても、自分の段の phase_result 以外は呼ばず、同じ返却を返し直す。",
+  "- 段の区切りと長いコマンドの前に、SendMessage({ to: \"main\" }) で `状況 | 何をした・何が分かった` の1行を送信する。",
   "- `vendor/tsukumo-plugins` は読み込み元なので、`git submodule update`・`git checkout` などで動かさない。",
-  `- 判断の記録は \`tw relay ${taskId} 判断\` の最後の版を読み、列 ts・phase・decision・why・evidence・result の TSV に行を足して、全体を \`tw relay ${taskId} 判断 --body-file -\` の標準入力へ書き戻す。会話の文面は写さない。`,
-  "- 終わったら StructuredOutput で schema の形を返す。",
+  `- 判断の記録は \`tw relay ${taskId} 判断\` の最後の版を読み、列 ts・phase・decision・why・evidence・result の TSV に行を追加して、全体を \`tw relay ${taskId} 判断 --body-file -\` の標準入力へ書き戻す。会話の文面は写さない。`,
+  "- 完了したら StructuredOutput で schema の形を返す。",
 ]
 
 const ARCHITECT_BAR = [
-  "- プレイブックの「筋を辿る」と `architect` を行い、データの形を2つ描いて1つ選ぶ。" +
-    `決めた形（データの形・候補2つと選んだわけ・Feature なら throughput checkpoint の4項目）を \`tw relay ${taskId} 設計 --body-file -\` の標準入力へ書く。`,
-  `- \`## やること\` は段の中身を詰めるために \`tw edit ${taskId} --section 'やること' --body-file -\` で直してよいが、段（\`### <n>.\`）の数と並びは変えない。`,
-  "  変えないと形が通らないと分かったら、直さずに stopped を true、reason にわけを入れて返す。",
+  "- プレイブックの「筋を辿る」と `architect` を行い、データの形を2つ描いて1つ選択する。" +
+    `決定した形（データの形・候補2つと選択したわけ・Feature なら throughput checkpoint の4項目）を \`tw relay ${taskId} 設計 --body-file -\` の標準入力へ書く。`,
+  `- \`## やること\` は段の中身を詰めるために \`tw edit ${taskId} --section 'やること' --body-file -\` で修正してよいが、段（\`### <n>.\`）の数と並びは変更しない。`,
+  "  変更しないと形が成立しないと判明したら、修正せずに stopped を true、reason にわけを入れて返す。",
   "- 作業ツリーのファイルは書き換えない。",
-  '- 返す前に phase_result を { step: "architect", outcome: "finished", summary: <決めた形を1〜2文> } で1回呼ぶ（止めるなら outcome: "stopped" と reason）。',
+  '- 返す前に phase_result を { step: "architect", outcome: "finished", summary: <決定した形を1〜2文> } で1回呼ぶ（停止するなら outcome: "stopped" と reason）。',
 ]
 
 const implementBar = () => [
   `- \`tw show ${taskId}\` の ## やること の段 1 から ${implCount} までを番号の順に1段ずつ実装する。先に \`tw relay ${taskId} 設計\` の形を読む。`,
-  `- 最後の段より前の段を済ませるたびに \`tw step ${taskId} <段の番号>\` を打ち、\`STEPPED\` の行が出るまで次の段へ進まない。出た行は stepLines に1段1行で入れる（行数は ${implCount - 1}）。`,
+  `- 最後の段より前の段を完了するたびに \`tw step ${taskId} <段の番号>\` を実行し、\`STEPPED\` の行が出るまで次の段へ進まない。出た行は stepLines に1段1行で入れる（行数は ${implCount - 1}）。`,
   `- 段の番号と段の id の対応は ${implIds.map((id, i) => `段 ${i + 1} は ${id}`).join("、")}。` +
-    '段ごとに phase_result を { step: <段の id>, outcome: "finished", summary: <1〜2文> } で呼ぶ（飛ばすなら outcome: "skipped"、止めるなら outcome: "stopped" と reason）。',
+    '段ごとに phase_result を { step: <段の id>, outcome: "finished", summary: <1〜2文> } で呼ぶ（飛ばすなら outcome: "skipped"、停止するなら outcome: "stopped" と reason）。',
   `- コメントは ${pstackRoot}/skills/no-comments/SKILL.md に従う。`,
   kind === "bug"
-    ? `- 直す前に落ちる再現のテストを書いて落ちることを確かめ、落ちた出力と直したあとに通った出力を \`tw relay ${taskId} 実装 --body-file -\` の標準入力へ写す（再現はコミットにしない）。`
+    ? `- 修正の前に失敗する再現のテストを書いて失敗することを確認し、失敗した出力と修正のあとに成功した出力を \`tw relay ${taskId} 実装 --body-file -\` の標準入力へ写す（再現はコミットにしない）。`
     : "",
-  "- 最後の段のあと `tw verify` を打ち、打ったコマンド・結果の要点・通ったか（verifyPassed）を返す。",
-  "- `## 完了条件` のうち、打ったコマンドの出力か撮った画で確かめていない行の番号を unverifiedCriteria に入れる。画面を撮ったら画像の絶対パスを images に入れる。",
-  "- 判断が想定より要ると分かったら押し切らず、stopped を true、reason に理由を入れて返す。",
+  "- 最後の段のあと `tw verify` を実行し、実行したコマンド・結果の要点・成功したか（verifyPassed）を返す。",
+  "- `## 完了条件` のうち、実行したコマンドの出力か撮影したスクリーンショットで確認していない行の番号を unverifiedCriteria に入れる。画面を撮影したら画像の絶対パスを images に入れる。",
+  "- 判断が想定より要ると判明したら押し切らず、stopped を true、reason に理由を入れて返す。",
 ]
 
 // 同じ依頼で opus が2回落ちた（null を返した）ときだけ fable で起こす
@@ -179,7 +179,7 @@ const runArchitect = async () => {
   }
   result.architect = out
   if (out.stopped) {
-    return { stopped: true, phase: "architect", reason: out.reason ?? "設計の agent が止めた", architect: out }
+    return { stopped: true, phase: "architect", reason: out.reason ?? "設計の agent が停止した", architect: out }
   }
   return null
 }
@@ -195,10 +195,10 @@ const runImplement = async () => {
   }
   result.implement = out
   if (out.stopped) {
-    return { stopped: true, phase: "implement", reason: out.reason ?? "実装の agent が止めた", implement: out }
+    return { stopped: true, phase: "implement", reason: out.reason ?? "実装の agent が停止した", implement: out }
   }
   if (!out.verifyPassed) {
-    return { stopped: true, phase: "implement", reason: "tw verify が通っていない", implement: out }
+    return { stopped: true, phase: "implement", reason: "tw verify が成功していない", implement: out }
   }
   const stepped = out.stepLines.filter((line) => line.startsWith("STEPPED")).length
   if (stepped < implCount - 1) {
@@ -216,9 +216,9 @@ const verifyRequest = (round) =>
   [
     kickoff(`検証の段（${round} 人目の検証役。実装も直しもしていない）`),
     ...BAR_COMMON,
-    "- 書き手と別の検証役として、`## 完了条件` を基準に、変えたものを使う人と同じ面で確かめる（画面は tsukumo の capture-view で撮る、CLI は打つ、文書は本文を読む）。",
+    "- 書き手と別の検証役として、`## 完了条件` を基準に、変更したものを使用する人と同じ面で確認する（画面は tsukumo の capture-view で撮影する、CLI は実行する、文書は本文を読む）。",
     `- 判定の前に \`tw relay ${taskId} 判断\`・\`tw relay ${taskId} 設計\`・\`tw relay ${taskId} 実装\` を読む。作業ツリーのファイルは書き換えない。`,
-    "- verdict は PASS・PASS+NOTES・FAIL のどれか。FAIL は完了条件を満たさない行か、使う人が当たる不具合があるときだけ。reason に根拠、notes に注、checked に確かめた行ごとの1行を入れる。",
+    "- verdict は PASS・PASS+NOTES・FAIL のどれか。FAIL は完了条件を満たさない行か、使用する人が遭遇する不具合があるときだけ。reason に根拠、notes に注、checked に確認した行ごとの1行を入れる。",
     '- verdict が PASS か PASS+NOTES なら、返す前に phase_result を { step: "verify", outcome: "finished", summary: <判定と根拠を1〜2文> } で1回呼ぶ。FAIL なら phase_result を呼ばない。',
   ].join("\n")
 
@@ -226,9 +226,9 @@ const fixRequest = (fixNo, judged, previous) =>
   [
     kickoff(`検証の FAIL の直し（${fixNo} 回目。前の実装・直しとは別の新しい agent）`),
     ...BAR_COMMON,
-    "- 下の「元の依頼」の目的を、検証役の理由が挙げた点を直して満たす。理由が挙げていない点は広げない。",
-    "- 直したら `tw verify` を打ち、通してから返す。打ったコマンド・結果の要点・通ったか（verifyPassed）を返す。stepLines は空配列でよい。",
-    "- phase_result も `tw step` も打たない（検証の段の申告は通した検証役がする）。元の依頼のうち phase_result・`tw step` の行はこの直しには当てない。",
+    "- 下の「元の依頼」の目的を、検証役の理由が挙げた点を修正して満たす。理由が挙げていない点は広げない。",
+    "- 修正したら `tw verify` を実行し、成功させてから返す。実行したコマンド・結果の要点・成功したか（verifyPassed）を返す。stepLines は空配列でよい。",
+    "- phase_result も `tw step` も実行しない（検証の段の申告は合格と判定した検証役がする）。元の依頼のうち phase_result・`tw step` の行はこの直しには当てない。",
     "",
     "## 検証役の理由",
     `verdict: ${judged.verdict}`,
@@ -288,7 +288,7 @@ const runVerify = async () => {
       return {
         stopped: true,
         phase: "verify",
-        reason: fix.reason ?? `直し（${fixNo} 回目）のあとの tw verify が通っていない`,
+        reason: fix.reason ?? `直し（${fixNo} 回目）のあとの tw verify が成功していない`,
         verify: verdicts,
         fixes,
       }
