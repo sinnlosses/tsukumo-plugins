@@ -218,6 +218,24 @@ def test_config_commit_task_id() -> None:
         check("語彙の外の値を書く set は終了コード2", bad.returncode == 2, bad.stdout + bad.stderr)
 
 
+def test_config_weekly_material() -> None:
+    say("自己テスト: 設定の欄 weekly_material はコマンド型で、未設定は なし。set で書いたコマンドが tw config に出て、--schema に欄がある")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _make_config_doctor_repo(tmp, "weekly-material")
+        check("未設定の tw config の weekly_material の行は なし・default",
+              _config_rows(repo).get("weekly_material", [])[1:] == ["なし", "default"], repr(_config_rows(repo).get("weekly_material")))
+        command = "sh scripts/weekly-tally.sh --days 7"
+        done = run_task(repo, "config", "set", "weekly_material", command)
+        check("weekly_material にコマンドを書ける", done.returncode == 0 and done.stdout.strip() == f"SET\tweekly_material\t{command}",
+              done.stdout + done.stderr)
+        check("tw config の weekly_material の行は書いたコマンド・config",
+              _config_rows(repo).get("weekly_material", [])[1:] == [command, "config"], repr(_config_rows(repo).get("weekly_material")))
+        keys = json.loads(run_task(repo, "config", "--schema").stdout)["keys"]
+        field = next((k for k in keys if k["key"] == "weekly_material"), {})
+        check("--schema の weekly_material はコマンド型・既定は なし・名前は プロジェクトの集計",
+              (field.get("kind"), field.get("default"), field.get("label")) == ("command", "なし", "プロジェクトの集計"), repr(field))
+
+
 def _land_schema_problem(schema: dict) -> str | None:
     """`repos.keys` の `land` の値が `layout.LAND_VALUES` と同じ並びで、どれも説明を持つか。欠けがあれば理由。"""
     field = next((k for k in schema.get("repos", {}).get("keys", []) if k.get("key") == "land"), None)
@@ -840,6 +858,7 @@ TESTS = (
     test_config_set_steps_custom_order,
     test_config_doctor_unknown_step,
     test_config_commit_task_id,
+    test_config_weekly_material,
     test_config_schema_repos_land,
     test_config_repos_table,
     test_flow_result_writes_relays_and_releases,

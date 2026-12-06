@@ -17,6 +17,8 @@
   `FLAKY\t<名前>\t<回数>`（上位5件）と、3回以上の `候補\t<名前>\t<回数>`。無ければ `EMPTY`
 - **規則の棚卸し**: 設定の `hook_tally` のコマンドをリポジトリの根で `sh -c` で打った標準出力を
   そのまま。無い・落ちた・60秒で終わらないときは `-\t<理由>`
+- **プロジェクトの集計**: 設定の `weekly_material` のコマンドを同じ形で打った標準出力をそのまま（先頭語 `CANDIDATE` の行が当たり。
+  行は解かない）。無い・落ちた・60秒で終わらないときは `-\t<理由>`
 - **差し戻しの指摘の種類**: 直近28日の受け入れ役の `flow_stage` から
   `REJECTED_RUNS\t<差し戻しのあった着手の数>\t<受け入れまで届いた着手の数>` と、
   `FINDING_KIND\t<完了条件|正しさ|規約|簡素化|不明>\t<件数>`（0 の行も出す）。無ければ `EMPTY`
@@ -57,7 +59,7 @@ import metrics  # noqa: E402
 
 MIN_DAYS = 7
 MAX_DAYS = 28
-HOOK_TALLY_TIMEOUT_SECONDS = 60
+CONFIG_COMMAND_TIMEOUT_SECONDS = 60
 CHANGE_LIMIT = 20
 FLAKY_TOP = 5
 FLAKY_THRESHOLD = 3
@@ -86,7 +88,10 @@ def main() -> None:
     print_flaky_tests(root, now)
 
     section("規則の棚卸し")
-    print_hook_tally(root)
+    print_config_command(root, "hook_tally")
+
+    section("プロジェクトの集計")
+    print_config_command(root, "weekly_material")
 
     section("差し戻しの指摘の種類（直近28日）")
     print_finding_kinds(root, now)
@@ -189,21 +194,21 @@ def print_changes(root: str, start: datetime) -> None:
             print(f"CHANGE\tskills\t{line}")
 
 
-def print_hook_tally(root: str) -> None:
+def print_config_command(root: str, key: str) -> None:
     try:
-        command = layout.read_config(root).hook_tally
+        command = getattr(layout.read_config(root), key)
     except (layout.ConfigError, OSError, UnicodeDecodeError) as e:
         print(f"-\t設定ファイルが読めない（{e}）")
         return
     if command is None:
-        print("-\t設定に hook_tally が無い（この観点は飛ばす）")
+        print(f"-\t設定に {key} が無い（この観点は飛ばす）")
         return
     try:
         r = subprocess.run(
-            ["sh", "-c", command], cwd=root, capture_output=True, text=True, timeout=HOOK_TALLY_TIMEOUT_SECONDS
+            ["sh", "-c", command], cwd=root, capture_output=True, text=True, timeout=CONFIG_COMMAND_TIMEOUT_SECONDS
         )
     except subprocess.TimeoutExpired:
-        print(f"-\t{HOOK_TALLY_TIMEOUT_SECONDS}秒で打ち切った")
+        print(f"-\t{CONFIG_COMMAND_TIMEOUT_SECONDS}秒で打ち切った")
         return
     except OSError as e:
         print(f"-\t打てない（{e}）")

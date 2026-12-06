@@ -80,6 +80,7 @@ COMMAND_FIELDS = {
     "verify_before_ship": ("送る前の検証", "主ブランチへ入れる直前に打つ検証コマンド（1行）。なし は打たない"),
     "format": ("整形", "検証の前に打つ整形コマンド（1行）。なし は打たない"),
     "hook_tally": ("hook の集計", "直近30日の hook ごとの拒否の回数を出すコマンド（1行）。なし は集計の観点を飛ばす"),
+    "weekly_material": ("プロジェクトの集計", "週ごとの振り返りが材料に読む集計のコマンド（1行）。先頭語 CANDIDATE の行が当たり。出力に会話の文面を含めないのはプロジェクトの責任。なし はこの観点を飛ばす"),
     "size_budget": ("大きさの残り", "名指すファイルの上限までの残りを出すコマンド（1行）。引数にファイルを足して打ち、1行に パス<TAB>残り<TAB>上限 を出す。なし は打たない"),
 }
 COMMAND_SETTABLE_KEYS = tuple(COMMAND_FIELDS)
@@ -105,6 +106,7 @@ CONFIG_KEYS = (
     "github_project",
     "backup",
     "hook_tally",
+    "weekly_material",
     "size_budget",
     "steps",
     "review_code_globs",
@@ -163,6 +165,7 @@ class Config:
     github_project: str | None = None
     backup: str | None = None
     hook_tally: str | None = None
+    weekly_material: str | None = None
     size_budget: str | None = None
     steps: tuple[str, ...] | None = None
     review_code_globs: tuple[str, ...] = ()
@@ -395,6 +398,7 @@ def build_config(source: str | None, values: dict[str, str | None], repos: tuple
         github_project=values.get("github_project"),
         backup=values.get("backup"),
         hook_tally=values.get("hook_tally"),
+        weekly_material=values.get("weekly_material"),
         size_budget=values.get("size_budget"),
         steps=tuple(json.loads(values["steps"])) if values.get("steps") else None,
         review_code_globs=tuple(json.loads(values.get(REVIEW_CODE_GLOBS_KEY) or "[]")),

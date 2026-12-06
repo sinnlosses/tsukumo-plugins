@@ -504,6 +504,10 @@ def test_draft_register_and_refuse_claim() -> None:
             check(f"{label} は終了コード2", r.returncode == 2 and r.stdout == "", r.stdout + r.stderr)
         check("拒んだ登録は課題を作らない", issue_count(wt1) == before)
 
+        r = new_draft("--draft", body=candidate_body("", "プロジェクトの集計"))
+        check("色なしの観点 プロジェクトの集計 の --draft は CREATED", r.returncode == 0 and r.stdout.startswith("CREATED\t"),
+              r.stdout + r.stderr)
+
 
 def candidate_body(color: str, viewpoint: str = "道案内") -> str:
     return f"## 目的・背景\n\n- 出どころ: 振り返り: T-001\n- 観点: {color} {viewpoint}\n\n## 介入\n\n{INTERVENTION}\n"
