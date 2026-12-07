@@ -19,4 +19,4 @@ Bash で読むものは 1 つのコマンドにつなげ、前の結果を見な
 - `Bash`: `tw show` で本文を読み、`tw relay <ID> 確かめ方 --body-file -` で記録を書く。ほかの `tw` と検証コマンドは打たない（確かめるのは実装のあとのレビュー役）
 - `StructuredOutput`: ワークフロースクリプトの schema で返す。`ToolSearch` は遅延して読み込まれる道具を引く
 
-`Edit`・`Write` は持たない（作業ツリーを書き換えない）。実装の段の帯は実装役が進めるので `mcp__tsukumo__phase_result` も持たず、メインへ進みを送る仕事も無いので `SendMessage` も持たない。別のサブエージェントを起こさない。
+`Edit`・`Write` は持たない（作業ツリーを書き換えない）。実装のフェーズの帯は実装役が進めるので `mcp__tsukumo__phase_result` も持たず、メインへ進みを送る仕事も無いので `SendMessage` も持たない。別のサブエージェントを起こさない。

@@ -31,7 +31,7 @@ import tw_verify
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core")
 STOP_WORDS = ("NOT_CLAIMED", "NOT_OWNER")
 FORMAT_TAIL_LINES = 40
-ACCEPTED_EVENT = "accepted"  # レビューの終わりの (HEAD, 木)。`tw finish` がレビューより後ろの独自の段の変更を見つけるのに読む
+ACCEPTED_EVENT = "accepted"  # レビューの終わりの (HEAD, 木)。`tw finish` がレビューより後ろの独自のフェーズの変更を見つけるのに読む
 
 
 @dataclass(frozen=True)
@@ -74,9 +74,9 @@ def snapshot(tree_root: str) -> tuple[str, str]:
 
 
 def _check_last_step(toplevel: str, shown: str, issue: beads.Issue | None) -> None:
-    """段が2つ以上の計画で、着手側の段の記録（`step`・`pause`）が `1..N-1` のどれかを欠けば `NOT_LAST_STEP` で終了コード4。
+    """フェーズが2つ以上の計画で、着手側のフェーズの記録（`step`・`pause`）が `1..N-1` のどれかを欠けば `NOT_LAST_STEP` で終了コード4。
 
-    着手していない・`loopable: N`（メインで行う流れ）・段が読めないか1つの計画は見ない。
+    着手していない・`loopable: N`（メインで行う流れ）・フェーズが読めないか1つの計画は見ない。
     """
     if issue is None or shown not in tw_base.claimed_here(toplevel):
         return

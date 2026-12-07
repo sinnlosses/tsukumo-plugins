@@ -32,7 +32,7 @@ disable-model-invocation: true
    そのセッションのコミット（`git log`）、タスクの `## 結果`（task-model の運用なら `tw show`）、
    プロジェクトに集計の道具があればそれ（`tw config` の `hook_tally` の行など）、
    サブエージェントの手数（タスクに紐付くセッションなら
-   `tsukumo-workflow:retrospect` を Skill ツールで呼び、その置き場の `python3 <Base directory>/scripts/material.py . <タスクID> --signals`）。
+   `tsukumo-workflow:retrospect` を Skill ツールで呼び、その配置先の `python3 <Base directory>/scripts/material.py . <タスクID> --signals`）。
    セッションのログ（jsonl）の本文は材料にしない（守ること1）。
    _済んだ印_: 材料にするセッションと、そこから取った記録の一覧が決まっている
 
@@ -47,7 +47,7 @@ disable-model-invocation: true
    _済んだ印_: 上の3種のそれぞれについて、あるか・どこにあるかが言える
 
 4. **改善の候補を7つの観点で探す。** 観点は `tsukumo-workflow:retrospect` スキル（Skill ツールで呼ぶ）の副ファイル
-   `detail.md`（`retrospect` の置き場にある）の節「改善の7観点」にある。読んで、各観点の
+   `detail.md`（`retrospect` の配置先にある）の節「改善の7観点」にある。読んで、各観点の
    「使うとき」に当たるものを見る。
    _済んだ印_: 「使うとき」に当たった観点のすべてに、候補か「候補なし」が付いている
 
@@ -68,7 +68,7 @@ disable-model-invocation: true
 
 ### 実装とレビュー
 
-作業はすべて実装とレビューの2段を通る。実装のエージェントが最も**文脈の圧迫**を受ける。
+作業はすべて実装とレビューの2フェーズを通る。実装のエージェントが最も**文脈の圧迫**を受ける。
 探索・コードを書くこと・失敗のデバッグを受け持つからだ。
 
 レビューのエージェントの文脈の圧迫は最も小さい。差分を受け取るので探索が要らず、多くの場合

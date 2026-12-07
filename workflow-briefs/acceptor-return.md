@@ -27,7 +27,7 @@
 
 材料の2つの値（`material.py --gate` は値が外れると終了コード2で止まる）:
 
-- `friction`: 依頼文が渡す値（`none`・`some`・`missing`）をそのまま返す。`tw brief acceptor` が引き継ぎ `実装` から決める（すべて `なし` なら `none`、行が1つでもあれば `some`、書いていない返却があれば `missing`。数える行は task-model の WORKFLOW.md「段の引き継ぎ」の「鍵 `実装` の書き方と読み方」）
+- `friction`: 依頼文が渡す値（`none`・`some`・`missing`）をそのまま返す。`tw brief acceptor` が引き継ぎ `実装` から決める（すべて `なし` なら `none`、行が1つでもあれば `some`、書いていない返却があれば `missing`。数える行は task-model の WORKFLOW.md「フェーズの引き継ぎ」の「鍵 `実装` の書き方と読み方」）
 - `human`: 依頼に添えられた人の差し戻しの数をそのまま返す
 
 検証の打ち直し（`reverify`）・差し戻し（`fixes`）・レビューの指摘（`review`）は返さない。`material.py --gate` が台帳から数える

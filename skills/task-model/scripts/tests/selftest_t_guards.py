@@ -161,7 +161,7 @@ def test_accept_hook_prepare() -> None:
               and _accept_rounds(wt1) == [],
               context + repr(_accept_rounds(wt1)))
 
-        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 実装 段1: friction log: なし\n- 画像: /abs/shot.png\n")
+        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 実装 フェーズ1: friction log: なし\n- 画像: /abs/shot.png\n")
         write(os.path.join(wt1, "code.py"), "x = 1\n")
         context = _accept_context(run_accept_hook(tmp, wt1, start))
         rounds = _accept_rounds(wt1)
@@ -290,7 +290,7 @@ def test_ask_guard() -> None:
             run_task(wt1, "lap", "T-100", *lap)
             check(f"主のセッションは最後の lap が {' '.join(lap)} なら{'拒む' if refused else '通す'}",
                   (run_ask_guard(tmp, wt1) is not None) == refused)
-        check("作業の段の後でもサブエージェントは拒む", run_ask_guard(tmp, wt1, extra=subagent) is not None)
+        check("作業のフェーズの後でもサブエージェントは拒む", run_ask_guard(tmp, wt1, extra=subagent) is not None)
         run_task(wt1, "release", "T-100")
         check("release のあとは通す", run_ask_guard(tmp, wt1) is None)
         run_task(wt1, "claim", "T-100")
@@ -911,30 +911,30 @@ def test_handback_guard() -> None:
 
 @weight(11)
 def test_handback_guard_step() -> None:
-    say("task.py step・handback-guard: 途中の段の返却は tw step で通し、最後の段は検証を求める")
+    say("task.py step・handback-guard: 途中のフェーズの返却は tw step で通し、最後のフェーズは検証を求める")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`true`")
-        commit_task(main_path, taskfile.Task("T-100", "段ごと", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-100", "フェーズごと", "todo", "sonnet", "Y", (), BODY))
         commit_task(main_path, taskfile.Task("T-101", "後から書く", "todo", "sonnet", "Y", (), BODY))
         run_task(wt1, "claim", "T-100")
         run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n\n### 2. 試す\n")
 
         write(os.path.join(wt1, "work.txt"), "x\n")
-        check("段の印も検証も無ければ block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+        check("フェーズの印も検証も無ければ block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "step", "T-100", "1")
-        check("途中の段は STEPPED（n/N）を出し、いまの中身なら返却を通す", r.returncode == 0
+        check("途中のフェーズは STEPPED（n/N）を出し、いまの中身なら返却を通す", r.returncode == 0
               and r.stdout.startswith("STEPPED\tT-100\t1/2\t") and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         write(os.path.join(wt1, "work.txt"), "y\n")
-        check("段の印のあとに中身を変えると block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+        check("フェーズの印のあとに中身を変えると block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "step", "T-100", "2")
-        check("最後の段は LAST_STEP（終了コード4）で印を残さず、返却は検証が無ければ block", r.returncode == 4
+        check("最後のフェーズは LAST_STEP（終了コード4）で印を残さず、返却は検証が無ければ block", r.returncode == 4
               and r.stdout.startswith("LAST_STEP\tT-100\t2/2\t")
               and "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)), r.stdout + r.stderr)
         r = run_task(wt1, "verify")
-        check("最後の段は tw verify が通れば通す", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
+        check("最後のフェーズは tw verify が通れば通す", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
-        for label, args in (("段の外の番号", ("T-100", "3")), ("数でない番号", ("T-100", "x"))):
+        for label, args in (("フェーズの外の番号", ("T-100", "3")), ("数でない番号", ("T-100", "x"))):
             r = run_task(wt1, "step", *args)
             check(f"{label}は終了コード2", r.returncode == 2 and "usage:" in r.stderr, r.stdout + r.stderr)
         r = run_task(wt1, "step", "T-101", "1")
@@ -946,7 +946,7 @@ def test_handback_guard_step() -> None:
         run_task(wt2, "edit", "T-101", "--section", "やること", "--after-work", "--body-file", "-",
                  stdin="### 1. 書く\n\n### 2. 試す\n")
         r = run_task(wt2, "step", "T-101", "1")
-        check("段の印があっても計画を作業の後に書いたなら block（PLAN_NOT_FIRST after-work）", r.returncode == 0
+        check("フェーズの印があっても計画を作業の後に書いたなら block（PLAN_NOT_FIRST after-work）", r.returncode == 0
               and "PLAN_NOT_FIRST\tT-101\tafter-work" in _block_reason(run_handback_guard(tmp, wt2)), r.stdout + r.stderr)
 
 
@@ -959,10 +959,10 @@ def _commit_files(repo: str, **files: str) -> None:
 
 @weight(15)
 def test_handback_guard_skipped_steps() -> None:
-    say("task.py handback-guard: 段が2つ以上の計画で tw step の記録が無いまま verify を通した返却は拒む")
+    say("task.py handback-guard: フェーズが2つ以上の計画で tw step の記録が無いまま verify を通した返却は拒む")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`true`")
-        commit_task(main_path, taskfile.Task("T-100", "三段", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-100", "三フェーズ", "todo", "sonnet", "Y", (), BODY))
         commit_task(main_path, taskfile.Task("T-101", "一段", "todo", "sonnet", "Y", (), BODY))
         run_task(wt1, "claim", "T-100")
         run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-",
@@ -971,7 +971,7 @@ def test_handback_guard_skipped_steps() -> None:
         r = run_task(wt1, "verify")
         reason = _block_reason(run_handback_guard(tmp, wt1))
         check("step の記録が無いまま verify を通すと、tw step を打って返す旨で block",
-              r.returncode == 0 and "段の記録が無い" in reason and "tw step T-100" in reason, r.stdout + r.stderr + reason)
+              r.returncode == 0 and "フェーズの記録が無い" in reason and "tw step T-100" in reason, r.stdout + r.stderr + reason)
         r = run_task(wt1, "step", "T-100", "1")
         run_task(wt1, "verify")
         check("step の記録が1つあれば通る", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
@@ -981,15 +981,15 @@ def test_handback_guard_skipped_steps() -> None:
         run_task(wt2, "edit", "T-101", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n")
         write(os.path.join(wt2, "work.txt"), "x\n")
         run_task(wt2, "verify")
-        check("段が1つの計画は記録無しで通る", run_handback_guard(tmp, wt2) is None)
+        check("フェーズが1つの計画は記録無しで通る", run_handback_guard(tmp, wt2) is None)
 
 
 @weight(15)
 def test_handback_guard_parallel_steps() -> None:
-    say("task.py step・pause・handback-guard: 同じ作業ツリーで並列の段の担当どうしが互いの記録を崩さない")
+    say("task.py step・pause・handback-guard: 同じ作業ツリーで並列のフェーズの担当どうしが互いの記録を崩さない")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, verify="`true`")
-        commit_task(main_path, taskfile.Task("T-100", "並列の段", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-100", "並列のフェーズ", "todo", "sonnet", "Y", (), BODY))
         run_task(wt1, "claim", "T-100")
         plan = (
             "### 1. 書く\n- 触るファイル: `a.txt`\n"
@@ -1000,33 +1000,33 @@ def test_handback_guard_parallel_steps() -> None:
         write(os.path.join(wt1, "a.txt"), "1\n")
         write(os.path.join(wt1, "b.txt"), "1\n")
         r = run_task(wt1, "step", "T-100", "1")
-        check("段1の担当の tw step は通る", r.returncode == 0 and r.stdout.startswith("STEPPED\tT-100\t1/3\t"),
+        check("フェーズ1の担当の tw step は通る", r.returncode == 0 and r.stdout.startswith("STEPPED\tT-100\t1/3\t"),
               r.stdout + r.stderr)
         write(os.path.join(wt1, "b.txt"), "2\n")
-        check("段2の担当が段2の触るファイルを書き換えても、段1の返却は通る", run_handback_guard(tmp, wt1) is None)
+        check("フェーズ2の担当がフェーズ2の触るファイルを書き換えても、フェーズ1の返却は通る", run_handback_guard(tmp, wt1) is None)
         write(os.path.join(wt1, "a.txt"), "2\n")
-        check("段1の触るファイルを書き換えれば段1の記録は崩れる",
+        check("フェーズ1の触るファイルを書き換えればフェーズ1の記録は崩れる",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         run_task(wt1, "step", "T-100", "1")
         r = run_task(wt1, "step", "T-100", "2")
         steps = sorted(s.step for s in stamps.read_step_stamps(cwd=wt1) if s.task_id == "T-100")
-        check("段2の担当の tw step は段1の記録を上書きせず、段ごとに残る", r.returncode == 0 and steps == [1, 2]
+        check("フェーズ2の担当の tw step はフェーズ1の記録を上書きせず、フェーズごとに残る", r.returncode == 0 and steps == [1, 2]
               and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr + repr(steps))
         write(os.path.join(wt1, "c.txt"), "1\n")
-        check("どの並列の段の触るファイルでもない書き換えは、どちらの記録も崩す",
+        check("どの並列のフェーズの触るファイルでもない書き換えは、どちらの記録も崩す",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause", "T-100", "2")
         write(os.path.join(wt1, "a.txt"), "3\n")
-        check("tw pause <ID> 2 は段1の触るファイルの書き換えで崩れない", r.returncode == 0
+        check("tw pause <ID> 2 はフェーズ1の触るファイルの書き換えで崩れない", r.returncode == 0
               and r.stdout.startswith("PAUSED\t") and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
         write(os.path.join(wt1, "b.txt"), "3\n")
-        check("tw pause <ID> 2 は段2の触るファイルの書き換えで崩れる",
+        check("tw pause <ID> 2 はフェーズ2の触るファイルの書き換えで崩れる",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause", "T-100", "3")
-        check("最後の段も tw pause <ID> <n> で記録できる",r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
+        check("最後のフェーズも tw pause <ID> <n> で記録できる",r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         r = run_task(wt1, "pause", "T-100", "4")
-        check("tw pause の段の外の番号は終了コード2", r.returncode == 2 and "usage:" in r.stderr, r.stdout + r.stderr)
+        check("tw pause のフェーズの外の番号は終了コード2", r.returncode == 2 and "usage:" in r.stderr, r.stdout + r.stderr)
         r = run_task(wt1, "pause", "T-100")
         check("tw pause <ID>（着手中）は引数なしと同じに PAUSED を出して記録する",r.returncode == 0
               and r.stdout.startswith("PAUSED\t") and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
@@ -1035,7 +1035,7 @@ def test_handback_guard_parallel_steps() -> None:
               and r.stdout.strip() == "NOT_OWNER\tT-999", r.stdout + r.stderr)
         stamps.write_step_stamp(stamps.StepStamp(stamps.content_key("", cwd=wt1), "T-999", 1), cwd=wt1)
         run_task(wt1, "step", "T-100", "1")
-        check("着手中でないタスクの段の記録は tw step が消す",
+        check("着手中でないタスクのフェーズの記録は tw step が消す",
               all(s.task_id == "T-100" for s in stamps.read_step_stamps(cwd=wt1)))
 
 
@@ -1089,15 +1089,15 @@ def test_handback_guard_other_repo() -> None:
         git(work_tree, "add", "work.txt")
         git(work_tree, "commit", "-q", "-m", "作業先で直す")
         reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("作業先の作業ツリーにコミットがあり検証が無ければ、最後の段の返却を block し、理由に作業ツリーのパス",
+        check("作業先の作業ツリーにコミットがあり検証が無ければ、最後のフェーズの返却を block し、理由に作業ツリーのパス",
               "NOT_VERIFIED\tnone" in reason and work_tree in reason, reason)
 
         r = run_task(wt1, "step", "T-100", "1")
-        check("着手した作業ツリーで tw step を打てば、途中の段の返却を通す",
+        check("着手した作業ツリーで tw step を打てば、途中のフェーズの返却を通す",
               r.returncode == 0 and r.stdout.startswith("STEPPED\tT-100\t1/2\t") and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         write(os.path.join(work_tree, "work.txt"), "y\n")
-        check("段の印のあとに作業先の中身を変えると block",
+        check("フェーズの印のあとに作業先の中身を変えると block",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
 
         r = run_task(wt1, "pause")
@@ -1108,7 +1108,7 @@ def test_handback_guard_other_repo() -> None:
         check("pause のあとに作業先の中身を変えると block", _block_reason(run_handback_guard(tmp, wt1)) != "")
 
         r = run_task(work_tree, "verify")
-        check("作業先の作業ツリーで tw verify が通れば（VERIFIED_SAME）最後の段の返却を通す",
+        check("作業先の作業ツリーで tw verify が通れば（VERIFIED_SAME）最後のフェーズの返却を通す",
               r.returncode == 0 and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
 
         bare_repo = os.path.join(tmp, "bare")
@@ -1129,7 +1129,7 @@ def test_handback_guard_other_repo() -> None:
         run_task(wt2, "edit", "T-101", "--section", "やること", "--body-file", "-",
                  stdin=f"### 1. 書く\n\n### 作業先\n- `{bare_repo}`\n")
         r = run_task(bare_tree, "verify")
-        check(".tw/config.toml が無い作業先では、tw verify が MISSING で、最後の段の返却を通す",
+        check(".tw/config.toml が無い作業先では、tw verify が MISSING で、最後のフェーズの返却を通す",
               r.returncode == 6 and r.stdout.strip() == "MISSING" and run_handback_guard(tmp, wt2) is None,
               r.stdout + r.stderr)
 
@@ -1154,10 +1154,10 @@ def test_handback_guard_other_repo() -> None:
         run_task(main_wt3, "edit", "T-102", "--section", "やること", "--body-file", "-",
                  stdin=f"### 1. 書く\n\n### 作業先\n- `{ledgerless}`\n")
         reason = _block_reason(run_handback_guard(tmp, main_wt3))
-        check(".tw/config.toml が在る作業先では、記録が無ければ最後の段の返却を block し、理由に作業ツリーのパス",
+        check(".tw/config.toml が在る作業先では、記録が無ければ最後のフェーズの返却を block し、理由に作業ツリーのパス",
               "NOT_VERIFIED\tnone" in reason and ledgerless_tree in reason, reason)
         r = run_task(ledgerless_tree, "verify")
-        check(".beads の無い作業先でも tw verify が通れば最後の段の返却を通す",
+        check(".beads の無い作業先でも tw verify が通れば最後のフェーズの返却を通す",
               r.returncode == 0 and r.stdout.startswith("VERIFIED\t") and run_handback_guard(tmp, main_wt3) is None,
               r.stdout + r.stderr)
         write(os.path.join(ledgerless_tree, "work.txt"), "y\n")

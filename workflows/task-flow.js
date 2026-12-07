@@ -1,25 +1,25 @@
 export const meta = {
   name: "task-flow",
-  description: "着手が登録されたタスク1件を、実装 → レビュー → 振り返りの段で進める（マージは呼んだ側が tw finish で行う）",
+  description: "着手が登録されたタスク1件を、実装 → レビュー → 振り返りのフェーズで進める（マージは呼んだ側が tw finish で行う）",
   whenToUse: "tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直しは呼ぶ側が済ませてから）",
   phases: [
-    { title: "Implement", detail: "model が opus なら先に contract-writer が完了条件の行ごとの確かめ方を引き継ぎに置き、implementer が ## やること の段を順に実装し、段ごとに phase_result を呼ぶ" },
-    { title: "Accept", detail: "acceptor の起動と停止で hook（tw accept-hook）が tw accept の準備と締めを打ち、acceptor が判定する。差し戻しは上限2回。レビューより後ろで最初に走る agent（独自の段か振り返り）がレビューの phase_result も呼ぶ" },
+    { title: "Implement", detail: "model が opus なら先に contract-writer が完了条件の行ごとの確かめ方を引き継ぎに置き、implementer が ## やること のフェーズを順に実装し、フェーズごとに phase_result を呼ぶ" },
+    { title: "Accept", detail: "acceptor の起動と停止で hook（tw accept-hook）が tw accept の準備と締めを打ち、acceptor が判定する。差し戻しは上限2回。レビューより後ろで最初に走る agent（独自のフェーズか振り返り）がレビューの phase_result も呼ぶ" },
     { title: "Retrospect", detail: "retrospector が retrospect スキルで兆候を判定し、phase_result を呼ぶ" },
-    { title: "Custom step", detail: "並びの独自の段（workflow-step の印のあるスキル）ごとに step-runner を1体起こし、スキルを呼ばせる。stopped なら並びを止める" },
+    { title: "Custom step", detail: "並びの独自のフェーズ（workflow-step の印のあるスキル）ごとに step-runner を1体起こし、スキルを呼ばせる。stopped なら並びを止める" },
   ],
 }
 
 // args: { taskId, phaseIds, steps?, model?, from? }
 //   taskId     着手したタスクの ID（GH-123 など）
 //   phaseIds   tw plan-phases の JSON の phases（{ id, name } の並び。並列は配列）。phase() の題と agent() の phase は、この id からだけ作る
-//   steps      走らせる段の並び（tw config の steps）。この順に走らせる。既定は ["implement", "accept", "retrospect"]。
-//              ほかの値は独自の段（スキルの全名）で、phaseIds に同じ id が要る
+//   steps      走らせるフェーズの並び（tw config の steps）。この順に走らせる。既定は ["implement", "accept", "retrospect"]。
+//              ほかの値は独自のフェーズ（スキルの全名）で、phaseIds に同じ id が要る
 //   model      実装・直しの agent の model（haiku・sonnet・opus。省くとメインの model）
-//   from       呼び直すときに始める段（steps の値。並びに無ければ先頭から）
+//   from       呼び直すときに始めるフェーズ（steps の値。並びに無ければ先頭から）
 //   計画の判定と書き直しは呼ぶ側（メイン）が起こす前に済ませる。phaseIds に impl- の id が無く impl だけなら、計画が未確定なので起動を拒む
 // 戻り値: { stopped: false, conventionLines?, implement, accept, retrospect, steps? } か { stopped: true, phase, reason }
-//   steps は独自の段の値 → step-runner の返した { outcome, reason?, summary? }
+//   steps は独自のフェーズの値 → step-runner の返した { outcome, reason?, summary? }
 
 const REJECT_LIMIT = 2
 const ALL_STEPS = ["implement", "accept", "retrospect"]
@@ -133,7 +133,7 @@ const EFFORT_BY_MODEL = { haiku: "medium" }
 const effortOpt = Object.hasOwn(EFFORT_BY_MODEL, args.model) ? { effort: EFFORT_BY_MODEL[args.model] } : {}
 
 const STOP_GATE =
-  "返そうとして phase_result の関門に残りの段の申告を求めて止められても、自分の段の phase_result 以外は呼ばず、同じ返却を返し直す。"
+  "返そうとして phase_result の関門に残りのフェーズの申告を求めて止められても、自分のフェーズの phase_result 以外は呼ばず、同じ返却を返し直す。"
 
 const COMMON =
   `タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行う。` +
@@ -156,13 +156,13 @@ const result = { stopped: false }
 const titleOf = (step, match) => {
   const id = findId(match)
   if (id === undefined) {
-    throw new Error(`args.phaseIds に ${step} の段の id が無い（tw plan-phases の phases をそのまま渡す）`)
+    throw new Error(`args.phaseIds に ${step} のフェーズの id が無い（tw plan-phases の phases をそのまま渡す）`)
   }
   return id
 }
 if (runs("implement") && !phaseIds.some((id) => id.startsWith("impl-"))) {
   throw new Error(
-    "args.phaseIds に impl- の段の id が無い（実装の範囲が未確定）。起動の前に、メインが tw plan-check で計画を確かめ、" +
+    "args.phaseIds に impl- のフェーズの id が無い（実装の範囲が未確定）。起動の前に、メインが tw plan-check で計画を確かめ、" +
       "古ければ書き直して、tw plan-phases T-xxx --through 計画 の phases を渡す（skills/next-task/script-flow.md の手順1a）",
   )
 }
@@ -210,22 +210,22 @@ const runImplement = async () => {
   const implement = await agent(
     `${COMMON}\n` +
       `最初に \`tw brief implementer ${taskId}\` を打ち、出力の2行目以降の決まりを読んで従う。` +
-      `\`tw show ${taskId}\` の ## やること の段 1 から ${implCount} までを、番号の順に1段ずつ実装する。` +
-      `最後の段より前の段を1つ済ませるたびに、\`tw step ${taskId} <段の番号>\` を打つ。` +
-      "`STEPPED` の行が出るまで次の段へ進まない。`STEP_CHECK_FAILED` など終了コードが 0 でないときは、続く出力の指摘を直して打ち直す。" +
-      `出た \`STEPPED\` の行は stepLines に1段1行で入れる（最後の段は \`tw verify\` で済むので \`STEPPED\` は要らない。行数は ${implCount - 1}）。` +
-      "各段に入るたびに（済ませた・飛ばした・止めたの結果が出るたびに、必ず）phase_result を呼ぶ。呼ばずに次の段へ進まない。" +
-      `## やること の段の番号と段の id の対応は ${implIds.map((id, i) => `段 ${i + 1} は ${id}`).join("、")}。` +
-      '{ step: <その段の id>, outcome: "finished", summary: <その段でしたこと・分かったことを1〜2文> } で呼ぶ（位置の番号と段の数は渡さない）。' +
-      "段が要らず飛ばすなら outcome を skipped にし、同じく step を渡す（summary は付けない）。" +
-      "判断が想定より要ると分かったら押し切らず、その段の id を step に渡し、phase_result を outcome: stopped（reason に理由）で呼んで止め、" +
+      `\`tw show ${taskId}\` の ## やること のフェーズ 1 から ${implCount} までを、番号の順に1フェーズずつ実装する。` +
+      `最後のフェーズより前のフェーズを1つ済ませるたびに、\`tw step ${taskId} <フェーズの番号>\` を打つ。` +
+      "`STEPPED` の行が出るまで次のフェーズへ進まない。`STEP_CHECK_FAILED` など終了コードが 0 でないときは、続く出力の指摘を直して打ち直す。" +
+      `出た \`STEPPED\` の行は stepLines に1フェーズ1行で入れる（最後のフェーズは \`tw verify\` で済むので \`STEPPED\` は要らない。行数は ${implCount - 1}）。` +
+      "各フェーズに入るたびに（済ませた・飛ばした・止めたの結果が出るたびに、必ず）phase_result を呼ぶ。呼ばずに次のフェーズへ進まない。" +
+      `## やること のフェーズの番号とフェーズの id の対応は ${implIds.map((id, i) => `フェーズ ${i + 1} は ${id}`).join("、")}。` +
+      '{ step: <そのフェーズの id>, outcome: "finished", summary: <そのフェーズでしたこと・分かったことを1〜2文> } で呼ぶ（位置の番号とフェーズの数は渡さない）。' +
+      "フェーズが要らず飛ばすなら outcome を skipped にし、同じく step を渡す（summary は付けない）。" +
+      "判断が想定より要ると分かったら押し切らず、そのフェーズの id を step に渡し、phase_result を outcome: stopped（reason に理由）で呼んで止め、" +
       "schema の stopped を true、reason に理由を入れて返す。" +
-      `最後の段のあと \`tw verify\` を打ち、打ったコマンド・結果の要点・通ったかを返す。` +
+      `最後のフェーズのあと \`tw verify\` を打ち、打ったコマンド・結果の要点・通ったかを返す。` +
       "返す欄は schema のとおり。draftLines には委譲先の報告に書く `- ドラフト:` の行があれば入れる。" +
       "conventionLines には、`tw brief implementer` の決まりに従って報告に書く `- 規約:` の行（あれば `- 規約の指摘:` の行も）を1行1要素で入れる。" +
-      "frictionLines には、段ごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
-      `（1段1行。何も起きなかった段は \`- 実装 段<n>: friction log: なし\`、起きた段はその段の色つきの行）。` +
-      "段を skipped にしたときは、飛ばしたわけの1行を入れる。frictionLines は空にしない。" +
+      "frictionLines には、フェーズごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
+      `（1フェーズ1行。何も起きなかったフェーズは \`- 実装 フェーズ<n>: friction log: なし\`、起きたフェーズはそのフェーズの色つきの行）。` +
+      "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。frictionLines は空にしない。" +
       UNVERIFIED_SENTENCE +
       "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
       relaySentence("実装"),
@@ -246,7 +246,7 @@ const runImplement = async () => {
     return {
       stopped: true,
       phase: "implement",
-      reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中の段の記録が欠けている`,
+      reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中のフェーズの記録が欠けている`,
       implement,
     }
   }
@@ -254,7 +254,7 @@ const runImplement = async () => {
     return {
       stopped: true,
       phase: "implement",
-      reason: "frictionLines が空（段ごとの friction log の行が返っていない）。レビューへ進まない",
+      reason: "frictionLines が空（フェーズごとの friction log の行が返っていない）。レビューへ進まない",
       implement,
     }
   }
@@ -271,7 +271,7 @@ const runAccept = async () => {
     report
       ? `\n\n## ${heading}\n理由・所見: ${report.reason ?? "（なし）"}\n` +
         `検証: ${report.verifyCommand ?? ""} ${report.verifyResult ?? ""}\n` +
-        `段の記録（stepLines）:\n${(report.stepLines ?? []).join("\n")}`
+        `フェーズの記録（stepLines）:\n${(report.stepLines ?? []).join("\n")}`
       : ""
   while (true) {
     const first = round === 0
@@ -334,7 +334,7 @@ const runAccept = async () => {
   return null
 }
 
-// レビューの申告は、レビューより後ろで最初に走る agent（独自の段でも振り返りでも）が1回だけ行う
+// レビューの申告は、レビューより後ろで最初に走る agent（独自のフェーズでも振り返りでも）が1回だけ行う
 let acceptAnnounced = false
 const acceptFinishedSentence = () => {
   if (acceptAnnounced || result.accept === undefined) {
@@ -342,9 +342,9 @@ const acceptFinishedSentence = () => {
   }
   acceptAnnounced = true
   return SKIP_KINDS.includes(result.accept.kind)
-      ? `最初にレビューの phase_result を { step: "accept", outcome: "skipped" } で1回呼ぶ（summary は付けない。呼ぶ agent の段とは別の段なので step は明示で渡す。tw accept の判定が ${result.accept.kind}）。`
+      ? `最初にレビューの phase_result を { step: "accept", outcome: "skipped" } で1回呼ぶ（summary は付けない。呼ぶ agent のフェーズとは別のフェーズなので step は明示で渡す。tw accept の判定が ${result.accept.kind}）。`
       : `最初にレビューの phase_result を { step: "accept", outcome: "finished", summary: <レビューの結果を1〜2文> } で1回呼ぶ` +
-        `（呼ぶ agent の段とは別の段なので step は明示で渡す。レビュー役は差し戻し ${result.accept.rounds} 回のあと通した。tw accept の判定は ${result.accept.kind}）。`
+        `（呼ぶ agent のフェーズとは別のフェーズなので step は明示で渡す。レビュー役は差し戻し ${result.accept.rounds} 回のあと通した。tw accept の判定は ${result.accept.kind}）。`
 }
 
 const runRetrospect = async () => {
@@ -353,11 +353,11 @@ const runRetrospect = async () => {
   const human = result.accept?.judgment?.human ?? 0
   const retro = await agent(
     `${COMMON}\n` +
-      `振り返りの段。tsukumo-workflow:retrospect スキルを Skill ツールで読み、タスク ${taskId}・friction=${friction}・human=${human} で従う。` +
+      `振り返りのフェーズ。tsukumo-workflow:retrospect スキルを Skill ツールで読み、タスク ${taskId}・friction=${friction}・human=${human} で従う。` +
       "兆候が無ければ `- 振り返り: 兆候なし`、あれば物差しを通った候補を tw new --draft で登録し、`- 振り返り:` の1行（登録したドラフトの ID を添える）を line に入れて返す。" +
       "作業ツリーのファイルは書き換えない。" +
       acceptFinishedSentence() +
-      '返す前に phase_result を { outcome: "finished", summary: <line と同じ要点を1〜2文> } で1回呼ぶ（段は tsukumo が agent の段から補うので、位置の欄は渡さない）。',
+      '返す前に phase_result を { outcome: "finished", summary: <line と同じ要点を1〜2文> } で1回呼ぶ（フェーズは tsukumo が agent のフェーズから補うので、位置の欄は渡さない）。',
     { agentType: "tsukumo-workflow:retrospector", schema: RETRO, model: "sonnet", effort: "medium", label: "振り返り", phase: retrospectTitle },
   )
   if (retro === null) {
@@ -367,26 +367,26 @@ const runRetrospect = async () => {
   return null
 }
 
-// 独自の段（workflow-step の印のあるスキル）。段ごとに step-runner を1体起こし、model はメインと同じにする
+// 独自のフェーズ（workflow-step の印のあるスキル）。フェーズごとに step-runner を1体起こし、model はメインと同じにする
 const runCustom = async (step) => {
   const title = customTitles[step]
   phase(title)
   const afterAccept = acceptAt >= 0 && steps.indexOf(step) > acceptAt
   const out = await agent(
     `${COMMON}\n` +
-      `独自の段。Skill ツールで \`${step}\` を、タスクの ID ${taskId} を引数に1回呼んで従う。` +
+      `独自のフェーズ。Skill ツールで \`${step}\` を、タスクの ID ${taskId} を引数に1回呼んで従う。` +
       "スキルが最後に返した結果の語（finished・skipped・stopped）を outcome に、したこと・分かったことの1〜2文を summary（止めたなら reason）に入れて schema で返す。" +
       acceptFinishedSentence() +
       "返す前に phase_result を { outcome, reason?, summary? } で1回呼ぶ（位置の欄は渡さない）。" +
-      (afterAccept ? "レビューより後ろの段なので、作業ツリーのファイルを書き換えない。" : ""),
+      (afterAccept ? "レビューより後ろのフェーズなので、作業ツリーのファイルを書き換えない。" : ""),
     { agentType: "tsukumo-workflow:step-runner", schema: STEP, label: step, phase: title },
   )
   if (out === null) {
-    return { stopped: true, phase: step, reason: "独自の段の agent が null を返した" }
+    return { stopped: true, phase: step, reason: "独自のフェーズの agent が null を返した" }
   }
   result.steps = { ...result.steps, [step]: out }
   if (out.outcome === "stopped") {
-    return { stopped: true, phase: step, reason: out.reason ?? "独自の段の agent が止めた" }
+    return { stopped: true, phase: step, reason: out.reason ?? "独自のフェーズの agent が止めた" }
   }
   return null
 }

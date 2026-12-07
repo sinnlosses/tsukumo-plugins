@@ -29,7 +29,7 @@ LIMITS: dict[str, int] = {
 
 
 def same_repo(root: str) -> bool:
-    """`root` がこのファイルの置き場と同じリポジトリ（作業ツリー違いは同じとみなす）か。git でなければ偽。"""
+    """`root` がこのファイルの配置先と同じリポジトリ（作業ツリー違いは同じとみなす）か。git でなければ偽。"""
     here = os.path.dirname(os.path.abspath(__file__))
     try:
         return os.path.realpath(gitinfo.git_common_dir(root)) == os.path.realpath(gitinfo.git_common_dir(here))

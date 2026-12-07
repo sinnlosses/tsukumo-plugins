@@ -1,9 +1,9 @@
 ---
 name: setup-tasks
-description: "タスク運用に要る .tw/ （.gitignore）をプロジェクトに用意し、検証コマンドを確かめて .tw/config.toml に書く。ユーザーが「タスク運用を始めたい」「.tw/ を用意して」「このプロジェクトでもタスク管理を使いたい」と言ったとき、/next-task・/plan-tasks・/list-tasks が MISSING を返したときに使う。既にあるファイルは上書きしない。タスクの置き場の .beads も用意する。"
+description: "タスク運用に要る .tw/ （.gitignore）をプロジェクトに用意し、検証コマンドを確かめて .tw/config.toml に書く。ユーザーが「タスク運用を始めたい」「.tw/ を用意して」「このプロジェクトでもタスク管理を使いたい」と言ったとき、/next-task・/plan-tasks・/list-tasks が MISSING を返したときに使う。既にあるファイルは上書きしない。タスクの保存先の .beads も用意する。"
 ---
 
-`/next-task` `/plan-tasks` `/list-tasks` が読む**プロジェクト側のファイルを用意する**。置き場と役割は
+`/next-task` `/plan-tasks` `/list-tasks` が読む**プロジェクト側のファイルを用意する**。配置先と役割は
 `task-model` スキルの `WORKFLOW.md`（以下「正典」）「ファイル配置と設定ファイル」。
 **タスクは登録しない。既にあるファイルは上書きしない**（点検結果を出し、直すかは下で決める）。
 
@@ -29,8 +29,8 @@ description: "タスク運用に要る .tw/ （.gitignore）をプロジェク�
    | `config\tOK` | `.tw/config.toml` があり読める。手順2を飛ばす |
    | `config\tMISSING` | `.tw/config.toml` が無い（か `verify` が無い）。手順2で書く |
    | `config\tINVALID` | 設定が読めない。理由をユーザーに見せ、どう直すかを聞いてから直す |
-   | `backup\tUNSET` | `backup` が未記入。書かず、手順3で置き場を聞く |
-   | `CREATED\t<…/.beads>`・`KEPT\t<…/.beads>` | 設定が読めたので、タスクの置き場の `.beads` を用意した・既にあった（接頭辞はトラッカーで決まる）。設定が無い・読めないあいだは作らない |
+   | `backup\tUNSET` | `backup` が未記入。書かず、手順3で保存先を聞く |
+   | `CREATED\t<…/.beads>`・`KEPT\t<…/.beads>` | 設定が読めたので、タスクの保存先の `.beads` を用意した・既にあった（接頭辞はトラッカーで決まる）。設定が無い・読めないあいだは作らない |
    | `NOT_MAIN_WORKTREE`（終了コード4） | `.beads` は主ブランチを出している作業ツリー（本体）の根に置く。パスの作業ツリーで打ち直すよう案内する |
    | `FAILED\tbd init`（終了コード1） | `bd` が無いか `bd init` が失敗した。行を添えて、`bd`（Beads）と Dolt を入れるよう案内して終了する |
 
@@ -47,7 +47,7 @@ description: "タスク運用に要る .tw/ （.gitignore）をプロジェク�
    # verify_before_ship = ""    # 送る前に tw ship が打つ重い検証
    # format = "pnpm format"     # あれば tw verify が検証の前に打つ
    # branch = "既定"            # 既定 / 作業ブランチを切る / 切らない
-   # backup = "<git の外のパス>" # Beads の写しの置き場
+   # backup = "<git の外のパス>" # Beads の写しの保存先
    ```
 
    `AGENTS.md`・`CLAUDE.md` には書かない。
@@ -64,7 +64,7 @@ description: "タスク運用に要る .tw/ （.gitignore）をプロジェク�
 
 3. **通しで確かめる**: `tw status` と `tw config`。
    まっさらなら `---` と末尾の集計行だけが出る（終了コード0）。`MISSING` なら手順1・2が効いていない。
-   `tw config-doctor` の `store`・`beads`・`tracker`・`backup` の行も `OK` を確かめる。`WARN_BACKUP_SAME_DISK` なら報告に載せ、置き場を人に聞く（推測で書かない）。
+   `tw config-doctor` の `store`・`beads`・`tracker`・`backup` の行も `OK` を確かめる。`WARN_BACKUP_SAME_DISK` なら報告に載せ、保存先を人に聞く（推測で書かない）。
 
 4. **コミットする**（件名にタスクIDは付けない。push はしない）。作業ツリーの枝に居るなら
    `tw ship` で `main` へ送る。

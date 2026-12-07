@@ -15,7 +15,7 @@
 判定の行のあとに、テストの扱いが怪しい差分の印を1種類1行で足す（止めない。レビュー役の依頼文へ渡す）:
   MARK<TAB>test-deleted<TAB><パス,…>   テストのファイルを消した、またはテストの定義が差し引きで減った
   MARK<TAB>test-skipped<TAB><パス,…>   テストのファイルに skip の記述を足した
-  MARK<TAB>expected-only<TAB><パス,…>  変わったパスが全部 expected ディレクトリ（テストの置き場の下）の期待値
+  MARK<TAB>expected-only<TAB><パス,…>  変わったパスが全部 expected ディレクトリ（テストの配置先の下）の期待値
 """
 
 from __future__ import annotations

@@ -209,7 +209,7 @@ def cmd_plan_phases(
     also_numbers: tuple[int, ...] = ()
     if also:
         if not all(x.strip().isdigit() for x in also.split(",")):
-            print(f"NO_PHASE\t{shown}\t--also は段の番号のコンマ区切り: {also}")
+            print(f"NO_PHASE\t{shown}\t--also はフェーズの番号のコンマ区切り: {also}")
             raise SystemExit(2)
         also_numbers = tuple(int(x) for x in also.split(","))
     candidates = tw_config.step_candidates(toplevel)
@@ -417,7 +417,7 @@ def _print_plan_check(
 ) -> None:
     """`drift` は登録時の計画が名指すファイルの変わりと、古いとみなす理由（`tw_plan.registered_plan_drift`）。
 
-    段（`taskfile.plan_steps`）の読めない計画は、印によらず書き直しの経路（`PLAN_NOT_FIRST`・`steps`）へ回す。
+    フェーズ（`taskfile.plan_steps`）の読めない計画は、印によらず書き直しの経路（`PLAN_NOT_FIRST`・`steps`）へ回す。
     """
     has_plan = taskfile.has_plan(body)
     specs, steps_error = taskfile.plan_step_specs(body) if has_plan else ((), None)

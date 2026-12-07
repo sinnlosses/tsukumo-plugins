@@ -9,7 +9,7 @@ Issue 番号（`gh-5` ↔ `GH-5`）、`t` なら `task` の採番（`t-123` ↔ 
 （切り替えの途中は混ざる）。Jira のキーも同じく `proj-123` ↔ `PROJ-123`。`gh` の登録の途中の仮の ID（`gh-new-<作業ツリー>-<時刻>`）と、数字でない ID
 （旧い取り込みが作った `gh-1790…-1-4dfc` など）はそのまま見せる。
 
-`Task` への写し方（TRACKER.md「タスクの要素と Beads の置き場」）:
+`Task` への写し方（TRACKER.md「タスクの要素と Beads の保存先」）:
 
 | Beads | `Task` |
 | --- | --- |
@@ -23,7 +23,7 @@ Issue 番号（`gh-5` ↔ `GH-5`）、`t` なら `task` の採番（`t-123` ↔ 
 | label `direct:`（旧い近道の印。読み捨てる） | （写さない） |
 | `blocks` の依存 | `dependencies` |
 | `title` | `summary` |
-| `## 申し送り: <鍵>` で始まる comment | 段の引き継ぎ（`tw relay`。`Task` には写さない） |
+| `## 申し送り: <鍵>` で始まる comment | フェーズの引き継ぎ（`tw relay`。`Task` には写さない） |
 
 読み手は例外を投げず `(値, 理由)` の対を返す。`bd` そのものが落ちたときだけ
 `BeadsError`（環境の故障。呼ぶ側は traceback にせず終了コード1にする）。
@@ -118,7 +118,7 @@ MARK_KEYS = (
     CANDIDATE_PLACE_KEY,
 )
 RESULT_HEADING = taskfile.RESULT_HEADING
-# 段の引き継ぎの comment の頭（あとに鍵が付く）。
+# フェーズの引き継ぎの comment の頭（あとに鍵が付く）。
 RELAY_HEADING_PREFIX = "## 申し送り: "
 
 # 本文の節のうち、`description` 以外へ入るもの。
@@ -282,7 +282,7 @@ def run_json(toplevel: str, args: list[str]):
 
 
 def beads_dir(toplevel: str) -> str:
-    """`.beads` の置き場（主ブランチを出している作業ツリーの根＝共有の `.git` の親）。"""
+    """`.beads` の保存先（主ブランチを出している作業ツリーの根＝共有の `.git` の親）。"""
     r = gitcmd.run(["rev-parse", "--path-format=absolute", "--git-common-dir"], toplevel)
     common = r.stdout.strip() if r.returncode == 0 else os.path.join(toplevel, ".git")
     return os.path.join(os.path.dirname(common), ".beads")
@@ -692,7 +692,7 @@ def workflow_state(issue: Issue) -> str:
 
 
 def backup_dir(toplevel: str) -> str:
-    """写しの置き場。設定の `backup`、無ければ
+    """写しの保存先。設定の `backup`、無ければ
     `${XDG_DATA_HOME:-~/.local/share}/task-workflow/<主ブランチを出している作業ツリーの名前>`。"""
     value = layout.read_config(toplevel).backup
     if value:
@@ -703,9 +703,9 @@ def backup_dir(toplevel: str) -> str:
 
 
 def backup(toplevel: str) -> list[str]:
-    """`bd backup sync`（Dolt の履歴ごと）と `bd export`（JSONL）を置き場へ取る。出力の行を返す。
+    """`bd backup sync`（Dolt の履歴ごと）と `bd export`（JSONL）を保存先へ取る。出力の行を返す。
 
-    置き場がリポジトリの中なら取らない（`bd export` の JSONL には作成者のメールアドレスが入るので、
+    保存先がリポジトリの中なら取らない（`bd export` の JSONL には作成者のメールアドレスが入るので、
     コミットされうる場所へ置かない）。失敗はタスクの操作を止めない（`BACKUP\tFAILED`）。
     """
     target = backup_dir(toplevel)
@@ -724,7 +724,7 @@ def backup(toplevel: str) -> list[str]:
     elif configured.group(1).rstrip("/") != f"file://{os.path.realpath(dolt_dir)}".rstrip("/") and configured.group(
         1
     ).rstrip("/") != f"file://{dolt_dir}".rstrip("/"):
-        return [f"BACKUP\tFAILED\t{target}\tbd backup の置き場が別に設定されている（{configured.group(1)}）"]
+        return [f"BACKUP\tFAILED\t{target}\tbd backup の保存先が別に設定されている（{configured.group(1)}）"]
     r = run(toplevel, ["backup", "sync"])
     if r.returncode != 0:
         return [f"BACKUP\tFAILED\t{target}\tbd backup sync: {(r.stderr or r.stdout).strip()}"]

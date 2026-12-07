@@ -33,7 +33,7 @@ _FRICTION_NONE = re.compile(r"friction log: なし\s*$")
 VERDICT_WORDS = ("REVIEW", "SKIP", "NOTHING", "NO_RANGE")
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
-IMPLEMENTER_SECTIONS = ("常に", "計画どおり", "書き直し", "古い計画", "別のリポジトリ", "並列の段", "目視")
+IMPLEMENTER_SECTIONS = ("常に", "計画どおり", "書き直し", "古い計画", "別のリポジトリ", "並列のフェーズ", "目視")
 ACCEPTOR_SECTIONS = ("常に", "同じリポジトリ", "別のリポジトリ", "レビュー", "文書", "目視", "目視待ち", "2回目以降")
 
 def cmd_brief_implementer(toplevel: str, task_id: str, step: int | None, rewrite: bool, visual: bool) -> None:
@@ -49,7 +49,7 @@ def cmd_brief_implementer(toplevel: str, task_id: str, step: int | None, rewrite
         and not unknown
     )
     if not planned and step is not None:
-        _usage("brief implementer: --step は計画どおりに渡すときだけ（書き直しの依頼は段を持たない）")
+        _usage("brief implementer: --step は計画どおりに渡すときだけ（書き直しの依頼はフェーズを持たない）")
     if planned and step is not None and not 1 <= step <= len(specs):
         _usage(f"brief implementer: --step は 1〜{len(specs)}")
     step = step or 1
@@ -60,7 +60,7 @@ def cmd_brief_implementer(toplevel: str, task_id: str, step: int | None, rewrite
         values["step"] = str(step)
         pairs, _serial = taskfile.parallel_steps(specs)
         if any(step in pair for pair in pairs):
-            chosen.append("並列の段")
+            chosen.append("並列のフェーズ")
             values["touched"] = "、".join(f"`{p}`" for p in specs[step - 1].files) or "（欄が空）"
     else:
         chosen.append("書き直し")
@@ -155,7 +155,7 @@ _VERIFY_WAY = re.compile(r"^[ \t]*- 確かめ方:[ \t]*(.+?)[ \t]*$", re.MULTILI
 
 def _verify_ways(toplevel: str, shown: str, plan_body: str) -> str:
     """引き継ぎ `確かめ方`（レビュー役が実装の前に決めた記録）の行を ` / ` でつないだ1行。
-    記録が無ければ計画の段の `- 確かめ方:` の欄をつなぎ、それも無ければ `無い`。"""
+    記録が無ければ計画のフェーズの `- 確かめ方:` の欄をつなぎ、それも無ければ `無い`。"""
     relayed = beads.last_relay(beads.comments(toplevel, beads.to_bd_id(shown)), RELAY_VERIFY_KEY) or ""
     lines = [line.strip() for line in relayed.splitlines() if line.strip()]
     return " / ".join(lines or _VERIFY_WAY.findall(plan_body)) or "無い"

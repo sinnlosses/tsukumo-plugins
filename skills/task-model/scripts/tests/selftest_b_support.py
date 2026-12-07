@@ -18,7 +18,7 @@ from selftest_body import UNLOCK, task_body  # noqa: E402
 from selftest_fixtures import make_repo as make_fixture_repo, run_task  # noqa: E402
 from selftest_support import RESULT_FULL, git, local, write  # noqa: E402
 
-# 利用者の値のままだと、一時リポジトリの台帳がその置き場に積もる。
+# 利用者の値のままだと、一時リポジトリの台帳がその保存先に積もる。
 os.environ.pop(ledger.STATE_DIR_ENV, None)
 # このプロセスは `task.py` の子プロセスが書いたあとに読み直すので、読みを使い回さない。
 beads.READ_REUSE_SECONDS = 0

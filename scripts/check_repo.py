@@ -23,7 +23,7 @@
   兄弟スキル名があること
 - 本文が `${CLAUDE_SKILL_DIR}/../<兄弟>` で兄弟スキルを指しているなら、`REQUIRES` にその兄弟スキル名があること
 - 兄弟のパス `${CLAUDE_SKILL_DIR}/../<兄弟>` で指してよいのは `task-model` と自分自身だけであること
-  （ほかのスキルは Skill ツールで名前を指して呼び、そのスキルの道具は置き場〔Base directory〕から打つ）
+  （ほかのスキルは Skill ツールで名前を指して呼び、そのスキルの道具は配置先〔Base directory〕から打つ）
 - retrospect の本文を `retrospect/SKILL.md` で指す文言が無いこと（本文は `detail.md`）
 - 各スキルの `.md` がファイルを指す先（`skills/<名>/`・`<名>/<ファイル>.md|py`・`` `<名>` スキルの `…` ``・
   `` `<名>` の `<ファイル>.md` ``）が、`DEPENDENCY_EDGES` の許すエッジに収まること
@@ -292,7 +292,7 @@ def check_tw_entry(names: list[str]) -> None:
 
 
 def check_marketplace() -> None:
-    """マーケットプレイスの各プラグインの置き場に、同じ名前の plugin.json と、名前の合う SKILL.md があるか。"""
+    """マーケットプレイスの各プラグインの配置先に、同じ名前の plugin.json と、名前の合う SKILL.md があるか。"""
     try:
         entries = json.loads(read(os.path.join(ROOT, ".claude-plugin", "marketplace.json")))["plugins"]
     except (OSError, ValueError, KeyError):
@@ -409,7 +409,7 @@ def check_python_syntax(names: list[str]) -> None:
                     fail(f"{os.path.relpath(p, ROOT)}: `from __future__ import annotations` が無い（Python 3.9 で型注釈が読めない）")
 
 
-# T-018: 履歴の置き場・IDの形は skills/task-model/scripts/core/layout.py に
+# T-018: 履歴の配置先・IDの形は skills/task-model/scripts/core/layout.py に
 # 1箇所だけ書き、読む側は直書きしない（正典は task-model の WORKFLOW.md「ファイル配置と
 # 設定ファイル（AGENTS.md → CLAUDE.md の順）」）。ここでは layout.py 自身は対象から外し、
 # 読む側のファイルだけを見る。
@@ -605,7 +605,7 @@ def check_retrospect_entry_references(names: list[str]) -> None:
 
 
 # 本文がファイルを指してよいスキル（自分自身は常に許す）。ここに無いスキルは見ない。
-# 入口が流れのオーケストレーターを、オーケストレーターが段のスキルを呼ぶのは Skill ツールの名前で、ファイルは指さない。
+# 入口が流れのオーケストレーターを、オーケストレーターがフェーズのスキルを呼ぶのは Skill ツールの名前で、ファイルは指さない。
 DEPENDENCY_EDGES = {
     "next-task": ("task-model",),
     "retrospect": ("task-model",),
@@ -682,7 +682,7 @@ def check_upward_references(names: list[str]) -> None:
                 fail(f"{os.path.relpath(md, ROOT)}: {p}")
 
 
-# task-model の文書に出てよいデータの名前（kv キー・台帳の置き場・振り返りの記録・`tw status` の行の名前・`tw brief` の役の語）。
+# task-model の文書に出てよいデータの名前（kv キー・台帳の保存先・振り返りの記録・`tw status` の行の名前・`tw brief` の役の語）。
 TASK_MODEL_DATA_NAMES = re.compile(
     r"task-workflow\.[\w.<>-]+|/task-workflow/|docs/history/retrospect\.md|retrospect_due"
     r"|brief (?:acceptor|implementer)(?![\w-])"
@@ -691,7 +691,7 @@ TASK_MODEL_DATA_NAMES = re.compile(
 
 def task_model_name_mentions(text: str, names: list[str], agents: list[str]) -> list[str]:
     """task-model の文書が書いているほかのスキル名とエージェント名（出てきた順、重複なし）。
-    `retro` は lap の段の名と重なるので `/retro` の形だけを見る。役の語と同じ綴りのエージェント名は、
+    `retro` は lap のフェーズの名と重なるので `/retro` の形だけを見る。役の語と同じ綴りのエージェント名は、
     `brief` に続くときだけ CLI の引数として許し、裸で書けば名指しとして拾う。"""
     body = TASK_MODEL_DATA_NAMES.sub("", text)
     others = [n for n in names if n not in ("task-model", "retro")] + list(agents)
@@ -727,7 +727,7 @@ def check_sibling_imports(names: list[str]) -> None:
 
     見るのは `sys.path.insert(0, X)` / `sys.path.append(X)` の `X` だけ。`X` が変数なら
     同じファイル内の代入までたどる。`os.path.join(dirname(__file__), "..", "..", "<skill>",
-    "scripts")`（`os.path.normpath` で包んでもよい。`"scripts"` の後ろに置き場の名前が1つ続いてもよい）
+    "scripts")`（`os.path.normpath` で包んでもよい。`"scripts"` の後ろに配置先の名前が1つ続いてもよい）
     の形で、二階層上がって別スキルの `scripts` を指しているものだけを「兄弟スキルへの依存」として扱う。
     依存先の並びの取り方は「`..`,`..` の次の要素を見る」で、この1形しか今のリポジトリに無いのでそれで十分。
 
@@ -796,7 +796,7 @@ def check_sibling_imports(names: list[str]) -> None:
 
 def hardcoded_phase_titles(text: str) -> list[str]:
     """`phase("…")` と、`agentType:` を持つ選択肢の `phase:` が文字列の直書きの形の行。題は args の `phaseIds` からだけ作る。
-    `{ stopped: true, phase: "accept" }` の戻り値の `phase` は `agentType:` を持たず、段の名前で、題ではない。"""
+    `{ stopped: true, phase: "accept" }` の戻り値の `phase` は `agentType:` を持たず、フェーズの名前で、題ではない。"""
     out = [m.group(0).strip() for m in re.finditer(r"""[^\n]*\bphase\(\s*["'`][^\n]*""", text)]
     for m in re.finditer(r"""\bphase:\s*["'`]""", text):
         depth, start = 0, None
@@ -833,7 +833,7 @@ def check_workflow_phase_titles() -> None:
         if not os.path.exists(path):
             continue
         for line in hardcoded_phase_titles(read(path)):
-            fail(f"workflows/{name}: 段の題を直書きしている（args.phaseIds から作る）: {line}")
+            fail(f"workflows/{name}: フェーズの題を直書きしている（args.phaseIds から作る）: {line}")
 
 
 def check_workflow_effort() -> None:

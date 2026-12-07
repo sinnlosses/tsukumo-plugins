@@ -20,7 +20,7 @@ import ledger  # noqa: E402
 import taskfile  # noqa: E402
 from selftest_body import task_body  # noqa: E402
 
-# 利用者の値のままだと、一時リポジトリの台帳がその置き場に積もる。
+# 利用者の値のままだと、一時リポジトリの台帳がその保存先に積もる。
 os.environ.pop(ledger.STATE_DIR_ENV, None)
 
 

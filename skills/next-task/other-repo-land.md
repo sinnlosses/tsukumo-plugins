@@ -21,7 +21,7 @@ Bash の timeout を上限の 600000 にするか背景で起こし、`LANDED`�
 
 | `tw land --fold` の先頭語 | すること |
 | --- | --- |
-| `FOLDED`・`VERIFIED_SAME …verify=skipped`・`VERIFIED` | 取り込み・検証の段の行。読み進める |
+| `FOLDED`・`VERIFIED_SAME …verify=skipped`・`VERIFIED` | 取り込み・検証のフェーズの行。読み進める |
 | `LANDED` に続けて `REMOVED`・`DELETED` | 次へ |
 | `KEPT`（方針 `branch`。合流していない。作業ツリーと枝は残る） | 次へ進む。`tw finish` は枝の先端を `work_landed` の SHA と照らすので、`KEPT` のあとに枝へコミットを足さない |
 | `KEPT` に続けて `PR_READY`（方針 `pr`） | push も PR の作成も打たない。`PR_READY` の行を報告に写して人に委譲し、次へ進む |

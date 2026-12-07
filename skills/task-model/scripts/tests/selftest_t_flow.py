@@ -65,7 +65,7 @@ def _step_skill(root: str, name: str, mark: str | None, title: str | None = None
         meta += f'  workflow-step-title: "{title}"\n'
     return write(
         os.path.join(root, name, "SKILL.md"),
-        f"---\nname: {name}\ndescription: 段の説明\nmetadata:\n{meta}---\n本文\n",
+        f"---\nname: {name}\ndescription: フェーズの説明\nmetadata:\n{meta}---\n本文\n",
     )
 
 
@@ -111,7 +111,7 @@ def _config_rows(repo: str) -> dict[str, list[str]]:
 
 
 def test_config_flow_values() -> None:
-    say("自己テスト: 設定の欄 flow の既定は script・値は script と pstack で、skills は script として読み、set は拒む。steps の候補は常にワークフロースクリプトの段")
+    say("自己テスト: 設定の欄 flow の既定は script・値は script と pstack で、skills は script として読み、set は拒む。steps の候補は常にワークフロースクリプトのフェーズ")
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "flow")
         flow = _schema_key(repo, "flow")
@@ -122,7 +122,7 @@ def test_config_flow_values() -> None:
               [v["value"] for v in steps["values"]] == ["implement", "accept", "retrospect"]
               and steps["default"] == ["implement", "accept", "retrospect"], repr(steps))
         check("tw config の flow の行は script・default", _config_rows(repo)["flow"][1:] == ["script", "default"])
-        check("tw config の steps の行は既定の3段", json.loads(_config_rows(repo)["steps"][1]) == ["implement", "accept", "retrospect"])
+        check("tw config の steps の行は既定の3フェーズ", json.loads(_config_rows(repo)["steps"][1]) == ["implement", "accept", "retrospect"])
         done = run_task(repo, "config", "set", "flow", "script")
         check("flow を script にできる", done.returncode == 0 and done.stdout.strip() == "SET\tflow\tscript",
               done.stdout + done.stderr)
@@ -133,8 +133,8 @@ def test_config_flow_values() -> None:
               [v["value"] for v in _schema_key(repo, "flow")["values"]] == ["script", "pstack"])
         run_task(repo, "config", "set", "flow", "script")
         set_steps = run_task(repo, "config", "set", "steps", '["implement","accept"]')
-        check("steps にワークフロースクリプトの段の名前を書ける", set_steps.returncode == 0, set_steps.stdout + set_steps.stderr)
-        check("tw config の steps の行はワークフロースクリプトの段の名前の配列", _config_rows(repo)["steps"][1] == '["implement","accept"]')
+        check("steps にワークフロースクリプトのフェーズの名前を書ける", set_steps.returncode == 0, set_steps.stdout + set_steps.stderr)
+        check("tw config の steps の行はワークフロースクリプトのフェーズの名前の配列", _config_rows(repo)["steps"][1] == '["implement","accept"]')
         for value in ("skills", "workflow"):
             bad = run_task(repo, "config", "set", "flow", value)
             check(f"flow を {value} にする set は終了コード2", bad.returncode == 2, bad.stdout + bad.stderr)
@@ -147,12 +147,12 @@ def test_config_flow_values() -> None:
         check("そのときの tw config も落ちず、flow の行は script",
               _config_rows(repo)["flow"][1] == "script", repr(_config_rows(repo).get("flow")))
         old_name = lambda step: "tsukumo-workflow:" + step + "-step"
-        check("旧いスキルの全名で書いた steps もワークフロースクリプトの段の名前に読み替えられ、マージは落ちる",
+        check("旧いスキルの全名で書いた steps もワークフロースクリプトのフェーズの名前に読み替えられ、マージは落ちる",
               layout.script_steps([old_name("implement"), old_name("ship"), "retrospect"]) == ["implement", "retrospect"])
 
 
 def test_config_schema_step_candidates() -> None:
-    say("自己テスト: config --schema の steps の候補は、組み込みの3段の後ろに workflow-step の印のあるスキルを足す（title は workflow-step-title、無ければ name）")
+    say("自己テスト: config --schema の steps の候補は、組み込みの3フェーズの後ろに workflow-step の印のあるスキルを足す（title は workflow-step-title、無ければ name）")
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "step-candidates")
         skills = os.path.join(repo, ".claude", "skills")
@@ -162,25 +162,25 @@ def test_config_schema_step_candidates() -> None:
         _step_skill(skills, "plain", None)
         steps = _schema_key(repo, "steps")
         values = [(v["value"], v["title"]) for v in steps["values"]]
-        check("候補は3段の後ろに印のあるスキルが並び、印が false・印の無いスキルは出ない",
+        check("候補は3フェーズの後ろに印のあるスキルが並び、印が false・印の無いスキルは出ない",
               values == [("implement", "実装"), ("accept", "レビュー"), ("retrospect", "振り返り"), ("lint", "静的検査"), ("note", "note")],
               repr(values))
-        check("既定の並びは3段のまま", steps["default"] == ["implement", "accept", "retrospect"], repr(steps["default"]))
+        check("既定の並びは3フェーズのまま", steps["default"] == ["implement", "accept", "retrospect"], repr(steps["default"]))
 
 
 def test_config_set_steps_custom_order() -> None:
-    say("自己テスト: config set steps は独自の段を implement より後ろにだけ置け、前に置くと終了コード2。tw config の steps の行に独自の段の値が残る")
+    say("自己テスト: config set steps は独自のフェーズを implement より後ろにだけ置け、前に置くと終了コード2。tw config の steps の行に独自のフェーズの値が残る")
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "custom-order")
         _step_skill(os.path.join(repo, ".claude", "skills"), "lint", "true")
         done = run_task(repo, "config", "set", "steps", '["implement","lint","accept"]')
-        check("implement の後ろの独自の段は書ける", done.returncode == 0, done.stdout + done.stderr)
-        check("tw config の steps の行に独自の段の値が残る",
+        check("implement の後ろの独自のフェーズは書ける", done.returncode == 0, done.stdout + done.stderr)
+        check("tw config の steps の行に独自のフェーズの値が残る",
               json.loads(_config_rows(repo)["steps"][1]) == ["implement", "lint", "accept"], repr(_config_rows(repo).get("steps")))
         for value in ('["lint","implement"]', '["lint","accept"]'):
             bad = run_task(repo, "config", "set", "steps", value)
             check(f"{value} は終了コード2で、設定は変わらない",
-                  bad.returncode == 2 and "implement より前に置けない段: lint" in bad.stderr
+                  bad.returncode == 2 and "implement より前に置けないフェーズ: lint" in bad.stderr
                   and json.loads(_config_rows(repo)["steps"][1]) == ["implement", "lint", "accept"], bad.stdout + bad.stderr)
 
 
@@ -198,7 +198,7 @@ def test_config_doctor_unknown_step() -> None:
         bad = run_task(repo, "config-doctor")
         rows = [r for r in bad.stdout.splitlines() if r.startswith("steps\t")]
         check("候補に無い値は steps MISSING の行と終了コード1",
-              rows == ["steps\tMISSING\tgone\t候補に無い段（tw plan-phases は段にしない）"] and bad.returncode == 1,
+              rows == ["steps\tMISSING\tgone\t候補に無いフェーズ（tw plan-phases はフェーズにしない）"] and bad.returncode == 1,
               f"{bad.returncode} {bad.stdout}")
 
 
@@ -339,7 +339,7 @@ def _flow_passed(accept: bool = True) -> dict:
 
 
 def test_flow_result_writes_relays_and_releases() -> None:
-    say("tw flow-result: 通れば受け入れ・振り返りを書いて FINISH_READY、止まれば 再開 を書いて release し RELEASED に段と理由を足す")
+    say("tw flow-result: 通れば受け入れ・振り返りを書いて FINISH_READY、止まれば 再開 を書いて release し RELEASED にフェーズと理由を足す")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp)
         for n in range(100, 107):
@@ -372,16 +372,16 @@ def test_flow_result_writes_relays_and_releases() -> None:
         r = flow(wt1, "T-101", _flow_passed(accept=False))
         check("accept・retrospect が無い戻り値も FINISH_READY",
               r.returncode == 0 and r.stdout.splitlines()[-1] == "FINISH_READY\tT-101", r.stdout)
-        check("走らなかった段の鍵は書かない",
+        check("走らなかったフェーズの鍵は書かない",
               _relay_out(wt1, "T-101", "受け入れ").startswith("NONE") and _relay_out(wt1, "T-101", "振り返り").startswith("NONE"))
         run_task(wt1, "release", "T-101")
 
         run_task(wt1, "claim", "T-102")
         patch = os.path.join(tmp, "stopped.patch")
         r = flow(wt1, "T-102", {"stopped": True, "phase": "accept", "reason": "差し戻し\t3回"}, "--patch", patch)
-        check("レビューで止まると最後の行が段と理由つきの RELEASED",
+        check("レビューで止まると最後の行がフェーズと理由つきの RELEASED",
               r.returncode == 0 and r.stdout.splitlines()[-1] == "RELEASED\tT-102\taccept\t差し戻し 3回", r.stdout + r.stderr)
-        check("再開は1行目が段、2行目が patch のパス",
+        check("再開は1行目がフェーズ、2行目が patch のパス",
               _relay_out(wt1, "T-102", "再開") == f"RELAY\tT-102\t再開\naccept\n- patch: {patch}\n",
               _relay_out(wt1, "T-102", "再開"))
         check("止まった戻り値は受け入れを書かない", _relay_out(wt1, "T-102", "受け入れ").startswith("NONE"))
@@ -396,7 +396,7 @@ def test_flow_result_writes_relays_and_releases() -> None:
         r = flow(wt1, "T-103", {"stopped": True, "phase": "implement", "reason": "判断が要る"})
         check("実装で止まると RELEASED に implement と理由",
               r.stdout.splitlines()[-1] == "RELEASED\tT-103\timplement\t判断が要る", r.stdout + r.stderr)
-        check("patch が無ければ再開は段の1行だけ",
+        check("patch が無ければ再開はフェーズの1行だけ",
               _relay_out(wt1, "T-103", "再開") == "RELAY\tT-103\t再開\nimplement\n", _relay_out(wt1, "T-103", "再開"))
 
         run_task(wt1, "claim", "T-104")
@@ -493,7 +493,7 @@ _PASSED_RUN = [
 
 
 def test_flow_result_writes_journal_stages() -> None:
-    say("tw flow-result --transcript-dir: run の journal から段の区間・差し戻し・止まった段を台帳に書き、本文は写さない")
+    say("tw flow-result --transcript-dir: run の journal からフェーズの区間・差し戻し・止まったフェーズを台帳に書き、本文は写さない")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp)
         for n in range(110, 115):
@@ -541,7 +541,7 @@ def test_flow_result_writes_journal_stages() -> None:
         stops = [row for row in flow_rows(wt1) if row.get("event") == "flow_stopped" and row.get("task") == "T-111"]
         check("flow_stopped に phase と result の無い最後の agent の label",
               [(row["phase"], row["label"]) for row in stops] == [("accept", "fix-2")], repr(stops))
-        check("止まっても届いた段は書き、result の無い fix-2 は区間にしない",
+        check("止まっても届いたフェーズは書き、result の無い fix-2 は区間にしない",
               [row["label"] for row in stages_of("T-111")] == ["実装", "レビュー 1", "直し 1", "acceptor-2"],
               repr(stages_of("T-111")))
 
@@ -582,7 +582,7 @@ def test_flow_result_writes_journal_stages() -> None:
         ], noise=True)
         write(os.path.join(noisy, "agent-a4.jsonl"), "{壊れた行\n")
         r = flow("T-113", {"stopped": False}, "--transcript-dir", noisy)
-        check("壊れた行・transcript の無い agent・時刻の読めない transcript を混ぜても落ちず、読めた段だけ書く",
+        check("壊れた行・transcript の無い agent・時刻の読めない transcript を混ぜても落ちず、読めたフェーズだけ書く",
               r.returncode == 0 and [(row["label"], row.get("verdict")) for row in stages_of("T-113")]
               == [("implement", None), ("acceptor-2", "other")], r.stdout + r.stderr + repr(stages_of("T-113")))
 

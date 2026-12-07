@@ -18,7 +18,7 @@
 - `tw accept` の判定と印（`MARK`: テストの削除・skip・期待値だけの差分）: {{verdict}}
 - `friction` の値（`tw brief` が決めた1語）: `{{friction}}`
 
-- `tsukumo-workflow:comment-audit` を Skill ツールで読む。差分で足されたコメント行は、その置き場（Base directory）の
+- `tsukumo-workflow:comment-audit` を Skill ツールで読む。差分で足されたコメント行は、その配置先（Base directory）の
   `python3 <Base directory>/scripts/diff_added_comment_lines.py <下のコメント行の範囲>` で拾う
 
 ## 同じリポジトリ

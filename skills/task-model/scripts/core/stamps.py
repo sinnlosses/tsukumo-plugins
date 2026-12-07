@@ -1,4 +1,4 @@
-"""作業ツリーの根の `.tw/local/` に置く作業ツリーごとの記録（検証の借り・検証・中断・段の鍵、着手の記録の置き場、ログ）。"""
+"""作業ツリーの根の `.tw/local/` に置く作業ツリーごとの記録（検証の借り・検証・中断・フェーズの鍵、着手の記録の保存先、ログ）。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import gitcmd
 import gitinfo
 import layout
 
-# --- 作業ツリーごとの記録の置き場（作業ツリーの根の `.tw/local/`）----------
+# --- 作業ツリーごとの記録の保存先（作業ツリーの根の `.tw/local/`）----------
 
 WORKTREE_STATE_DIR_NAME = ".tw"
 VERIFY_OWED_FILE_NAME = "task-ship-verify-owed"
@@ -25,7 +25,7 @@ PAUSE_STAMP_FILE_NAME = "task-pause-stamp"
 STEP_STAMPS_DIR_NAME = "task-step-stamps"
 OPEN_CLAIMS_DIR_NAME = "task-open-claims"
 MAIN_DIRTY_DIR_NAME = "task-main-dirty"
-# `.tw/local/` を作るときに旧い置き場（`.tw/` 直下、無ければ `git_dir`）から移すもの。
+# `.tw/local/` を作るときに旧い保存先（`.tw/` 直下、無ければ `git_dir`）から移すもの。
 _CARRIED_OVER = (
     VERIFY_OWED_FILE_NAME,
     VERIFY_STAMP_FILE_NAME,
@@ -51,9 +51,9 @@ def legacy_state_entries(tw_dir: str) -> list[str]:
 
 
 def worktree_state_dir(cwd: str | None = None) -> str:
-    """書く・消す側の置き場 `.tw/local/`。無ければ、`.gitignore`（`*`）と旧い置き場の記録（名前ごとに `.tw/` 直下、
+    """書く・消す側の保存先 `.tw/local/`。無ければ、`.gitignore`（`*`）と旧い保存先の記録（名前ごとに `.tw/` 直下、
     無ければ `git_dir`）と `.tw/` 直下のログの写しを `.tw/` の下の一時ディレクトリに揃えてから `.tw/local` へ
-    `rename` し、写した旧い側を両方の置き場から消す（消せなければ残す）。`.tw/.gitignore` は書かない。"""
+    `rename` し、写した旧い側を両方の保存先から消す（消せなければ残す）。`.tw/.gitignore` は書かない。"""
     toplevel = gitinfo.git_toplevel(cwd)
     tw_dir = os.path.join(toplevel, WORKTREE_STATE_DIR_NAME)
     target = os.path.join(toplevel, layout.LOCAL_DIR)
@@ -102,7 +102,7 @@ def worktree_state_dir(cwd: str | None = None) -> str:
 
 
 def worktree_state_read_dir(cwd: str | None = None) -> str:
-    """読む側の置き場。`.tw/local/` → `.tw/` 直下（旧い記録があれば）→ `git_dir` の順。"""
+    """読む側の保存先。`.tw/local/` → `.tw/` 直下（旧い記録があれば）→ `git_dir` の順。"""
     toplevel = gitinfo.git_toplevel(cwd)
     target = os.path.join(toplevel, layout.LOCAL_DIR)
     if os.path.isdir(target):
@@ -265,7 +265,7 @@ STEP_STAMP_KINDS = ("step", "pause")
 
 @dataclass(frozen=True)
 class StepStamp:
-    """`tw step`（`kind` が `step`）か `tw pause <ID> <n>`（`pause`）を打った時点の中身の鍵と段。"""
+    """`tw step`（`kind` が `step`）か `tw pause <ID> <n>`（`pause`）を打った時点の中身の鍵とフェーズ。"""
 
     key: ContentKey
     task_id: str
@@ -274,14 +274,14 @@ class StepStamp:
 
 
 def write_step_stamp(stamp: StepStamp, cwd: str | None = None) -> None:
-    """段ごとに1つ（`<タスクID>.<段の番号>`）書き、同じ段の前の記録を置き換える。"""
+    """フェーズごとに1つ（`<タスクID>.<フェーズの番号>`）書き、同じフェーズの前の記録を置き換える。"""
     d = os.path.join(worktree_state_dir(cwd), STEP_STAMPS_DIR_NAME)
     os.makedirs(d, exist_ok=True)
     _write_key(os.path.join(d, f"{stamp.task_id}.{stamp.step}"), stamp.key, (stamp.task_id, str(stamp.step), stamp.kind))
 
 
 def read_step_stamps(cwd: str | None = None) -> list[StepStamp]:
-    """段の記録を全部。読めない記録は飛ばす。"""
+    """フェーズの記録を全部。読めない記録は飛ばす。"""
     d = os.path.join(worktree_state_read_dir(cwd), STEP_STAMPS_DIR_NAME)
     if not os.path.isdir(d):
         return []
@@ -300,7 +300,7 @@ def read_step_stamps(cwd: str | None = None) -> list[StepStamp]:
 
 
 def remove_step_stamps(task_ids: list[str], cwd: str | None = None) -> None:
-    """`task_ids` のタスクの段の記録を消す。"""
+    """`task_ids` のタスクのフェーズの記録を消す。"""
     d = os.path.join(worktree_state_dir(cwd), STEP_STAMPS_DIR_NAME)
     for stamp in read_step_stamps(cwd):
         if stamp.task_id in task_ids:

@@ -1,4 +1,4 @@
-"""置き場と ID の形と、設定（`.tw/config.toml`）を読む口。
+"""配置先と ID の形と、設定（`.tw/config.toml`）を読む口。
 
 正典は WORKFLOW.md「ファイル配置と設定ファイル」。
 
@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-# 設定・作業ツリーごとの記録の置き場
+# 設定・作業ツリーごとの記録の保存先
 TW_DIR = ".tw"
 LOCAL_DIR = ".tw/local"
 TW_GITIGNORE_PATH = ".tw/.gitignore"
@@ -75,7 +75,7 @@ DEFAULT_BRANCH = "既定"
 NO_COMMAND = "なし"
 # コマンド型のキーの持ち主。`なし` を None に読む判定・`set` の対象・`--schema` の欄はここから導く。
 COMMAND_FIELDS = {
-    "step_check": ("段ごとの検査", "段ごとに安く打つ検査コマンド（1行）。なし は打たない"),
+    "step_check": ("フェーズごとの検査", "フェーズごとに安く打つ検査コマンド（1行）。なし は打たない"),
     "verify": ("検証", "全体の検証コマンド（1行）。なし は打つものが無い"),
     "verify_before_ship": ("送る前の検証", "主ブランチへ入れる直前に打つ検証コマンド（1行）。なし は打たない"),
     "format": ("整形", "検証の前に打つ整形コマンド（1行）。なし は打たない"),
@@ -86,10 +86,10 @@ COMMAND_FIELDS = {
 COMMAND_SETTABLE_KEYS = tuple(COMMAND_FIELDS)
 # 書けない設定の持ち主。--schema の readonly 欄はここから導く。set の対象には入れない。
 READONLY_FIELDS = {
-    "store": ("保存先", "タスクを置く台帳の種類。外部の置き場が変わるので画面からは書けない"),
+    "store": ("保存先", "タスクを置く台帳の種類。外部の保存先が変わるので画面からは書けない"),
     "tracker": ("トラッカー", "タスクの同期先（なし・github・jira）。GitHub などへ書き込むので画面からは書けない"),
     "github_project": ("GitHub Project", "tracker が github のときの <owner>/<番号>。外部の書き込み先が変わるので画面からは書けない"),
-    "backup": ("バックアップ先", "台帳の記録を置くディレクトリ。外部の置き場が変わるので画面からは書けない"),
+    "backup": ("バックアップ先", "台帳の記録を置くディレクトリ。外部の保存先が変わるので画面からは書けない"),
     "base_branch": ("主ブランチ", "送り先の主ブランチの名前。着手とマージの挙動が変わるので画面からは書けない"),
     "loop_max_ships": ("連続で送る上限", "ループが続けて主ブランチへ送る件数の上限。承認なし実行の範囲が変わるので画面からは書けない"),
 }
@@ -127,7 +127,7 @@ REPO_KEYS = ("base_branch", "land", "verify")
 LAND_FF = "ff"
 LAND_VALUES = (LAND_FF, "branch", "pr")
 
-# 置き場の根を選んでいたころのキー。書いてあっても読み捨てる。
+# 保存先の根を選んでいたころのキー。書いてあっても読み捨てる。
 IGNORED_KEYS = ("root",)
 GITHUB_PROJECT_PATTERN = re.compile(r"([^/\s]+)/(\d+)")
 
@@ -436,11 +436,11 @@ class ConfigValueError(ValueError):
     """`set` に渡したキー・値が書けない（呼ぶ側が引数の誤り・終了コード2にする）。"""
 
 
-# --- 並び（`steps`）の候補はワークフロースクリプトの段（`SCRIPT_STEPS`）と `workflow-step` の印を持つスキル。入口の候補は `workflow-entry` の印を持つスキル ---
+# --- 並び（`steps`）の候補はワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）と `workflow-step` の印を持つスキル。入口の候補は `workflow-entry` の印を持つスキル ---
 
 ENTRY_MARK_KEY = "workflow-entry"  # タスクの実行の入口にできるスキル（ID を渡すと着手する）の印
 ENTRY_TITLE_KEY = "workflow-entry-title"
-STEP_MARK_KEY = "workflow-step"  # 並びに独自の段として置けるスキルの印
+STEP_MARK_KEY = "workflow-step"  # 並びに独自のフェーズとして置けるスキルの印
 STEP_TITLE_KEY = "workflow-step-title"
 PLUGIN_MANIFEST_PATH = os.path.join(".claude-plugin", "plugin.json")
 
@@ -452,7 +452,7 @@ class StepCandidate:
     description: str
     own: bool  # `tw` と同じチェックアウトの plugin のスキルか
     order: int | None = None
-    title: str = ""  # 日本語の段の名前。無ければ `label` と同じ
+    title: str = ""  # 日本語のフェーズの名前。無ければ `label` と同じ
 
 
 def _scalar(text: str) -> str:
@@ -621,7 +621,7 @@ def step_candidates(
     home: str | None,
     plugin: tuple[str, str] | None,
 ) -> list[StepCandidate]:
-    """並びに独自の段として置けるスキル（`workflow-step` の印）。走査の決まりは `_marked_skills`、名前は `workflow-step-title`。"""
+    """並びに独自のフェーズとして置けるスキル（`workflow-step` の印）。走査の決まりは `_marked_skills`、名前は `workflow-step-title`。"""
     return [
         StepCandidate(value, skill.name, skill.description, own, title=skill.step_title or skill.name)
         for value, own, skill in _marked_skills(project_root, home, plugin, lambda s: s.step_marked)
@@ -638,9 +638,9 @@ def config_entries(project_root: str | None, home: str | None = None, plugin: tu
     }
 
 
-# ワークフロースクリプト（`workflows/task-flow.js`）の段。`flow` が `script` のときの `steps` の候補で、マージはワークフロースクリプトの段にしない。
+# ワークフロースクリプト（`workflows/task-flow.js`）のフェーズ。`flow` が `script` のときの `steps` の候補で、マージはワークフロースクリプトのフェーズにしない。
 SCRIPT_STEPS = (
-    ("implement", "実装", "`## やること` の段を順に実装する"),
+    ("implement", "実装", "`## やること` のフェーズを順に実装する"),
     ("accept", "レビュー", "レビュー役が判定し、差し戻しを回す"),
     ("retrospect", "振り返り", "改善候補をドラフトの課題として登録する"),
 )
@@ -654,15 +654,15 @@ def script_step_candidates() -> list[StepCandidate]:
 
 
 def step_short_name(step: str) -> str:
-    """並びの名前を段の短い名前にする（旧いスキルの全名も短い名前も同じ段の名前になる）。"""
+    """並びの名前をフェーズの短い名前にする（旧いスキルの全名も短い名前も同じフェーズの名前になる）。"""
     name = step.rsplit(":", 1)[-1]
     return name[: -len("-step")] if name.endswith("-step") else name
 
 
 def script_steps(steps: object, custom: Iterable[str] = ()) -> list[str]:
-    """並びをワークフロースクリプトの段の名前にする。`custom`（独自の段の候補の値）にある値はそのまま残し、
-    ほかはスキルの全名で書いてあってもワークフロースクリプトの段（`SCRIPT_STEPS`）の名前に読み替え、
-    マージとどちらにも無い段は落とし、重複は先の1つにする。"""
+    """並びをワークフロースクリプトのフェーズの名前にする。`custom`（独自のフェーズの候補の値）にある値はそのまま残し、
+    ほかはスキルの全名で書いてあってもワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）の名前に読み替え、
+    マージとどちらにも無いフェーズは落とし、重複は先の1つにする。"""
     known = {name for name, _, _ in SCRIPT_STEPS}
     allowed = set(custom)
     names = [s if s in allowed else step_short_name(s) for s in steps or ()]
@@ -670,7 +670,7 @@ def script_steps(steps: object, custom: Iterable[str] = ()) -> list[str]:
 
 
 def default_steps() -> list[str]:
-    """`steps` を書いていないときの並び（ワークフロースクリプトの段を `SCRIPT_STEPS` の順に）。"""
+    """`steps` を書いていないときの並び（ワークフロースクリプトのフェーズを `SCRIPT_STEPS` の順に）。"""
     return [name for name, _, _ in SCRIPT_STEPS]
 
 
@@ -688,14 +688,14 @@ BRANCH_FIELD_DESCRIPTIONS = {
 
 
 def config_schema(project_root: str | None, home: str | None = None, plugin: tuple[str, str] | None = None) -> dict:
-    """`tw config --schema` が出す欄の形（schema 2）。`steps` の候補はワークフロースクリプトの段（`SCRIPT_STEPS`）の後ろに `step_candidates`、既定の並びは `SCRIPT_STEPS`。"""
+    """`tw config --schema` が出す欄の形（schema 2）。`steps` の候補はワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）の後ろに `step_candidates`、既定の並びは `SCRIPT_STEPS`。"""
     return {
         "schema": 2,
         "keys": [
             {
                 "key": FLOW_KEY,
                 "label": "流れ",
-                "description": "タスクの段を進める流れ。plugin のワークフロースクリプト task-flow",
+                "description": "タスクのフェーズを進める流れ。plugin のワークフロースクリプト task-flow",
                 "kind": "choice",
                 "default": FLOW_SCRIPT,
                 "values": [
@@ -706,7 +706,7 @@ def config_schema(project_root: str | None, home: str | None = None, plugin: tup
             {
                 "key": STEPS_KEY,
                 "label": "並び",
-                "description": "タスクを進める段の並び（上から順に進める）",
+                "description": "タスクを進めるフェーズの並び（上から順に進める）",
                 "kind": "steps",
                 "default": default_steps(),
                 "values": [

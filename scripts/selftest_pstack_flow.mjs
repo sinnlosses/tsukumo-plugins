@@ -1,4 +1,4 @@
-// workflows/pstack-flow.js の自己テスト。agent()・phase() を偽物に替えて本体を走らせ、段の並び・プレイブック・検証の輪・止まり方を確かめる。
+// workflows/pstack-flow.js の自己テスト。agent()・phase() を偽物に替えて本体を走らせ、フェーズの並び・プレイブック・検証の輪・止まり方を確かめる。
 // 使い方: node scripts/selftest_pstack_flow.mjs
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -14,8 +14,8 @@ const body = new AsyncFunction("args", "agent", "phase", "log", source)
 
 const PHASES = [
   { id: "architect", name: "設計" },
-  { id: "impl-1", name: "段1" },
-  { id: "impl-2", name: "段2" },
+  { id: "impl-1", name: "フェーズ1" },
+  { id: "impl-2", name: "フェーズ2" },
   { id: "verify", name: "検証" },
   { id: "ship", name: "マージ" },
 ]
@@ -66,7 +66,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 {
   const { out, calls, phases } = await run(base(), byLabel({ 設計: [ARCH_OK], 実装: [IMPL_OK], 検証: [verdict("PASS")] }))
-  check("段の並びは 設計 → 実装 → 検証", eq(calls.map((c) => c.label), ["設計", "実装", "検証 1"]), JSON.stringify(calls.map((c) => c.label)))
+  check("フェーズの並びは 設計 → 実装 → 検証", eq(calls.map((c) => c.label), ["設計", "実装", "検証 1"]), JSON.stringify(calls.map((c) => c.label)))
   check("phase() の題は phaseIds の id", eq(phases, ["architect", "impl-1", "verify"]), JSON.stringify(phases))
   check(
     "agent はすべて poteto-agent の opus xhigh",
@@ -158,7 +158,7 @@ for (const pstackRoot of [undefined, "", "  "]) {
 }
 
 {
-  const { out } = await run(base(), byLabel({ 設計: [{ stopped: true, reason: "段の数が合わない", summary: "" }] }))
+  const { out } = await run(base(), byLabel({ 設計: [{ stopped: true, reason: "フェーズの数が合わない", summary: "" }] }))
   check("設計が止めたら phase: architect", out.stopped === true && out.phase === "architect")
   const short = await run(base(), byLabel({ 設計: [ARCH_OK], 実装: [{ ...IMPL_OK, stepLines: [] }] }))
   check("STEPPED が足りなければ phase: implement", short.out.stopped === true && short.out.phase === "implement")

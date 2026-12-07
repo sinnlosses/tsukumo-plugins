@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: "ワークフロースクリプト `task-flow` の実装と直しの段を行う実装役。`general-purpose` の進め方のまま、道具を許可の列（`tools`）で絞ったもの（`Agent`・Web の取得と検索・ほかの MCP の道具は呼べないので、委譲は1段で止まる）。"
+description: "ワークフロースクリプト `task-flow` の実装と直しのフェーズを行う実装役。`general-purpose` の進め方のまま、道具を許可の列（`tools`）で絞ったもの（`Agent`・Web の取得と検索・ほかの MCP の道具は呼べないので、委譲は1段で止まる）。"
 tools: Bash, Read, Edit, Write, Grep, Glob, Skill, ToolSearch, StructuredOutput, Monitor, TaskStop, SendMessage, mcp__tsukumo__phase_result
 ---
 
@@ -18,8 +18,8 @@ Bash で読むものは 1 つのコマンドにつなげ、前の結果を見な
 - `Bash`: `tw show`・`tw edit`・`tw step`・`tw verify`・`tw pause`・`tw relay`、絞った単体テスト、作業先が別のリポジトリのときのコミット
 - `Monitor`: 背景に回った `tw verify` を、判定の行が出るまで待つ（前に出す `sleep` は拒まれる）
 - `TaskStop`: 自分で起こした背景のコマンドを、返す前に止める
-- `SendMessage`: 段の区切りと長いコマンドの前に、メインへ進みの1行を送る
-- `mcp__tsukumo__phase_result`: tsukumo で動いているとき（ツール一覧にあるとき）、段ごとにプログレスバーを進める。`ToolSearch` はこれと `Monitor` などの遅延して読み込まれる道具を引く
+- `SendMessage`: フェーズの区切りと長いコマンドの前に、メインへ進みの1行を送る
+- `mcp__tsukumo__phase_result`: tsukumo で動いているとき（ツール一覧にあるとき）、フェーズごとにプログレスバーを進める。`ToolSearch` はこれと `Monitor` などの遅延して読み込まれる道具を引く
 - `Skill`: プロジェクトのスキル（テストの手順・画面の撮り方など）を読む
 - `StructuredOutput`: ワークフロースクリプトの schema で返す
 

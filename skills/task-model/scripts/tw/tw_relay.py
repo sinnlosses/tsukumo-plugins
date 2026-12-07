@@ -1,4 +1,4 @@
-"""`tw relay`（段の引き継ぎを Beads の comment に書く・読む）。"""
+"""`tw relay`（フェーズの引き継ぎを Beads の comment に書く・読む）。"""
 
 from __future__ import annotations
 

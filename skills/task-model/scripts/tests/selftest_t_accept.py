@@ -176,22 +176,22 @@ THREE_STEPS = (("書く", "x"), ("試す", "x"), ("直す", "x"))
 
 
 def test_accept_not_last_step() -> None:
-    say("task.py accept: 段が2つ以上の計画で 1..N-1 の段の記録が欠ければ NOT_LAST_STEP で止まり、lap も書かない")
+    say("task.py accept: フェーズが2つ以上の計画で 1..N-1 のフェーズの記録が欠ければ NOT_LAST_STEP で止まり、lap も書かない")
     accept_laps = lambda wt: [e for e in flow_rows(wt) if e["event"] == "lap" and e.get("stage") == "accept"]
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", verify="`true`")
-        commit_task(main_path, taskfile.Task("T-100", "段が3つ", "todo", "sonnet", "Y", (), task_body(THREE_STEPS, ["shared.txt"])))
+        commit_task(main_path, taskfile.Task("T-100", "フェーズが3つ", "todo", "sonnet", "Y", (), task_body(THREE_STEPS, ["shared.txt"])))
         run_task(wt1, "claim", "T-100")
         r = run_task(wt1, "accept", "T-100")
-        check("記録が無ければ欠けた段を並べて終了コード4、accept の lap を書かない",
+        check("記録が無ければ欠けたフェーズを並べて終了コード4、accept の lap を書かない",
               r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t1,2/3\n" and accept_laps(wt1) == [],
               r.stdout + r.stderr)
         run_task(wt1, "step", "T-100", "1")
         r = run_task(wt1, "accept", "T-100")
-        check("段1の記録のあとは段2だけが欠ける", r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t2/3\n", r.stdout + r.stderr)
+        check("フェーズ1の記録のあとはフェーズ2だけが欠ける", r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t2/3\n", r.stdout + r.stderr)
         run_task(wt1, "pause", "T-100", "2")
         r = run_task(wt1, "accept", "T-100")
-        check("pause の段の記録でも揃い、従来の並びに進む",
+        check("pause のフェーズの記録でも揃い、従来の並びに進む",
               r.returncode == 0 and r.stdout.startswith("LAPPED\t") and "NOT_LAST_STEP" not in r.stdout, r.stdout + r.stderr)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -210,7 +210,7 @@ def test_accept_not_last_step() -> None:
         run_task(wt1, "step", "T-100", "1")
         run_task(work_tree, "verify")
         r = run_task(wt1, "accept", "T-100")
-        check("段1の記録のあとは作業先の verify-check まで進む",
+        check("フェーズ1の記録のあとは作業先の verify-check まで進む",
               r.returncode == 0 and r.stdout.splitlines()[-1].startswith("VERIFIED_SAME\t"), r.stdout + r.stderr)
 
 
@@ -305,7 +305,7 @@ def test_brief_acceptor_docs_section() -> None:
         wt1 = _claimed_repo(tmp, body=task_body([("書く", "x")], ["shared.txt"], acceptance="- 一意の完了条件ZZ"))
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="SKIP\tdocs-only\n")
         head = r.stdout.splitlines()[0] if r.stdout else ""
-        check("SKIP docs-only は節に 文書 が入り、計画の段の本文 書く が載る",
+        check("SKIP docs-only は節に 文書 が入り、計画のフェーズの本文 書く が載る",
               r.returncode == 0 and "文書" in head.split("\t")[3].split(",") and "### 1. 書く" in r.stdout,
               r.stdout + r.stderr)
         check("文書 の節は完了条件を重ねて載せない（完了条件の本文は依頼文に1回だけ）",

@@ -15,9 +15,9 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 （自己テストは `HOME` を一時ディレクトリへ向けて利用者の設定に触れない）。`github` なら人が `gh auth login`（`project` スコープ）と
 `bd config set github.repository <owner>/<repo>` を済ませる。
 
-**タスクの要素と Beads の置き場**（`beads.py` の docstring に抜粋がある）:
+**タスクの要素と Beads の保存先**（`beads.py` の docstring に抜粋がある）:
 
-| タスクの要素 | Beads の置き場 |
+| タスクの要素 | Beads の保存先 |
 | --- | --- |
 | タスクID | `github`: 外は `GH-5`、Beads の中は `gh-5`（Issue 番号）。`なし`・`jira`: 外は `T-123`、Beads の中は `t-123`（接頭辞は小文字だけ）。`jira` で取り込んだ課題は外が `PROJ-123`、中が `proj-123` |
 | 採番 | `github`: GitHub の採番（下の「GitHub への送り」の登録）。`なし`・`jira`: `bd create --id t-<n>`（同じ番号は1つしか作れない。負けたら次の番号で打ち直し、20回で `LOCKED`）。最後の番号は `bd kv` の `task-workflow.last-id`。候補は Beads の番号・`bd kv`・主ブランチの旧いアーカイブの最大（[legacy.md](legacy.md)） |
@@ -39,11 +39,11 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 | `ship` が送ったコミットの範囲（`<送る前の主ブランチの先端>..<送ったコミット>`。`NOTHING` では書かない。閉じた課題にも残る） | metadata `task_shipped` |
 | `## 目的・背景`・`## 決まっていること`・`## 解くべき論点`・`## 注意`・`## 参考情報`・`## 介入` | `description`（見出しのまま）。`tw show` は枠の7節を空でもこの順に出し、`## 介入` があればその後ろに出す |
 | `## 結果`（`- 振り返り:` を含む） | `## 結果` で始まる comment（最後のものが正） |
-| 段の引き継ぎ（WORKFLOW.md「段の引き継ぎ」） | `## 申し送り: <鍵>` で始まる comment（鍵ごとに最後のものが正。`tw relay` が書き・読む） |
-| 登録から完了までの本文の差（振り返りの材料） | `bd history`（振り返りの段のスキルが最初と最後の版の差を出す） |
+| フェーズの引き継ぎ（WORKFLOW.md「フェーズの引き継ぎ」） | `## 申し送り: <鍵>` で始まる comment（鍵ごとに最後のものが正。`tw relay` が書き・読む） |
+| 登録から完了までの本文の差（振り返りの材料） | `bd history`（振り返りのフェーズのスキルが最初と最後の版の差を出す） |
 | git に残る過去の `develop/task/` と `docs/history/` | 動かさない（[legacy.md](legacy.md)） |
 
-**サイクルの各段で Beads に起きること**（入口と流れの手順と tw-reference.md の「`tw` コマンドの参照」の補足）:
+**サイクルの各フェーズで Beads に起きること**（入口と流れの手順と tw-reference.md の「`tw` コマンドの参照」の補足）:
 
 - **読む・書く**: `tw show T-xxx` で読み、`tw edit T-xxx` で直す（コミットも `ship` も要らない。引数は `tw edit --help`）
 - **`done`・`ship`**: `done` は `## 結果` を comment に入れて label `ship:done`／`ship:dropped` を立てるだけで、
@@ -117,10 +117,10 @@ Project・Status 欄・選択肢の ID は `bd kv` の `task-workflow.project` �
 | 状態を変える場所 | Beads（GitHub での変更は入らない） | Beads。Jira で閉じるのは人（`jira_close`） |
 
 **バックアップ**: `.beads` は git の外なので、タスクの記録は git の履歴に残らない。`tw ship` の
-最後と `tw backup` が、置き場へ `bd backup sync`（Dolt の履歴ごと。置き場が未設定なら
-`bd backup init <置き場>/dolt`）と `bd export -o <置き場>/issues.jsonl` を取る（`BACKUP\tOK|FAILED\t<置き場>`）。
-**置き場がリポジトリの中なら取らない**——`bd export` の JSONL には作成者のメールアドレス（`owner`）が
+最後と `tw backup` が、保存先へ `bd backup sync`（Dolt の履歴ごと。保存先が未設定なら
+`bd backup init <保存先>/dolt`）と `bd export -o <保存先>/issues.jsonl` を取る（`BACKUP\tOK|FAILED\t<保存先>`）。
+**保存先がリポジトリの中なら取らない**——`bd export` の JSONL には作成者のメールアドレス（`owner`）が
 入るので、公開リポジトリにコミットされうる場所へ置かない。戻すのは `bd backup restore`（人が行う）。
-置き場が `.beads` と同じディスクなら、`tw config-doctor` が `WARN_BACKUP_SAME_DISK` で知らせる。
+保存先が `.beads` と同じディスクなら、`tw config-doctor` が `WARN_BACKUP_SAME_DISK` で知らせる。
 
 **触らないもの**: `bd metrics`（端末全体の設定）、`bd reclaim`、`bd init` の `--stealth` なし。

@@ -35,7 +35,7 @@ def cmd_pause(toplevel: str, task_id: str | None = None, step: str | None = None
     """いまの中身の鍵を、着手した作業ツリーと着手中のタスクの作業先の作業ツリーそれぞれに記録する。
 
     タスクIDだけなら着手の登録と突き合わせて、引数なしと同じに記録する。
-    段を名指せば、段の記録（`_write_step_stamps`）を種類 `pause` で残す。
+    フェーズを名指せば、フェーズの記録（`_write_step_stamps`）を種類 `pause` で残す。
     """
     if task_id is not None:
         if step is None:
@@ -56,10 +56,10 @@ def cmd_pause(toplevel: str, task_id: str | None = None, step: str | None = None
 
 
 def cmd_step(toplevel: str, task_id: str, step: str) -> None:
-    """途中の段（`## やること` の最後でない段）を済ませた印を、段の記録（`_write_step_stamps`）で残す。"""
+    """途中のフェーズ（`## やること` の最後でないフェーズ）を済ませた印を、フェーズの記録（`_write_step_stamps`）で残す。"""
     shown, specs, n = _owned_step(toplevel, task_id, step)
     if n == len(specs):
-        print(f"LAST_STEP\t{shown}\t{n}/{len(specs)}\t最後の段は tw verify を通してから返す")
+        print(f"LAST_STEP\t{shown}\t{n}/{len(specs)}\t最後のフェーズは tw verify を通してから返す")
         raise SystemExit(4)
     failed = _failed_step_check(task_trees(toplevel, shown))
     if failed is not None:
@@ -95,7 +95,7 @@ def _failed_step_check(trees: list[str]) -> tuple[str, str] | None:
 
 
 def _owned_step(toplevel: str, task_id: str, step: str) -> tuple[str, tuple[taskfile.PlanStep, ...], int]:
-    """`(表示のタスクID, 段, 段の番号)`。自分の着手でなければ `NOT_OWNER`（終了コード4）、段が読めないか番号が段の外なら終了コード2。"""
+    """`(表示のタスクID, フェーズ, フェーズの番号)`。自分の着手でなければ `NOT_OWNER`（終了コード4）、フェーズが読めないか番号がフェーズの外なら終了コード2。"""
     shown = beads.to_task_id(beads.to_bd_id(task_id))
     if not tw_base.owns(toplevel, shown):
         print(f"NOT_OWNER\t{shown}")
@@ -105,7 +105,7 @@ def _owned_step(toplevel: str, task_id: str, step: str) -> tuple[str, tuple[task
         print(f"usage: {error}", file=sys.stderr)
         raise SystemExit(2)
     if not step.isdigit() or not 1 <= int(step) <= len(specs):
-        print(f"usage: 段の番号 {step!r} が 1〜{len(specs)} でない", file=sys.stderr)
+        print(f"usage: フェーズの番号 {step!r} が 1〜{len(specs)} でない", file=sys.stderr)
         raise SystemExit(2)
     return shown, specs, int(step)
 
@@ -113,8 +113,8 @@ def _owned_step(toplevel: str, task_id: str, step: str) -> tuple[str, tuple[task
 def _write_step_stamps(
     toplevel: str, shown: str, specs: tuple[taskfile.PlanStep, ...], n: int, kind: str
 ) -> stamps.ContentKey:
-    """段 `n` の記録を、タスクの作業ツリー（`task_trees`）それぞれに、段 `n` と並列の組になる段の触るファイルを
-    外したいまの鍵で書き、着手中でないタスクの段の記録を消す。着手した作業ツリーの鍵を返す。"""
+    """フェーズ `n` の記録を、タスクの作業ツリー（`task_trees`）それぞれに、フェーズ `n` と並列の組になるフェーズの触るファイルを
+    外したいまの鍵で書き、着手中でないタスクのフェーズの記録を消す。着手した作業ツリーの鍵を返す。"""
     excluded = taskfile.parallel_files(specs, n)
     claimed = tw_base.claimed_here(toplevel)
     key = _current_key(toplevel, excluded)
@@ -132,7 +132,7 @@ LAP_EDGES = ("start", "end")
 
 def cmd_lap(toplevel: str, task_id: str, stage: str, edge: str | None = None, model: str | None = None) -> None:
     if stage not in LAP_STAGES:
-        print(f"usage: 段 {stage!r} が {'・'.join(LAP_STAGES)} のどれでもない", file=sys.stderr)
+        print(f"usage: フェーズ {stage!r} が {'・'.join(LAP_STAGES)} のどれでもない", file=sys.stderr)
         raise SystemExit(2)
     if edge is not None and edge not in LAP_EDGES:
         print(f"usage: 端 {edge!r} が {'・'.join(LAP_EDGES)} のどちらでもない", file=sys.stderr)
@@ -163,7 +163,7 @@ def cmd_lap(toplevel: str, task_id: str, stage: str, edge: str | None = None, mo
 
 
 def _open_laps(toplevel: str, shown: str) -> list[str]:
-    """最後の `claim` 以降で `start` だけの段。台帳が読めなければ空（開いていないとみなす）。"""
+    """最後の `claim` 以降で `start` だけのフェーズ。台帳が読めなければ空（開いていないとみなす）。"""
     try:
         events = metrics.read_events(ledger.ledger_root(cwd=toplevel))[0]
     except (OSError, gitinfo.GitCommandError):
@@ -172,7 +172,7 @@ def _open_laps(toplevel: str, shown: str) -> list[str]:
 
 
 def close_open_lap(toplevel: str, task_id: str, stage: str) -> None:
-    """最後の `claim` 以降で段 `stage` が開いていれば、その `end` を `flow/` に書く（何も出さない）。"""
+    """最後の `claim` 以降でフェーズ `stage` が開いていれば、その `end` を `flow/` に書く（何も出さない）。"""
     shown = beads.to_task_id(beads.to_bd_id(task_id))
     if stage in _open_laps(toplevel, shown):
         tw_base.record(toplevel, "lap", shown, stage=stage, edge="end")
@@ -281,7 +281,7 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
     """`## 構造の変更` の節が無い・中身の形が違うときの `(規則のキー, 拒む理由の前半)`。正しければ `None`。"""
     section = _structure_section_lines(body)
     if section is None:
-        return "STRUCTURE_SECTION_MISSING", f"最後の段の返却の本文に {STRUCTURE_HEADING} の節が無い"
+        return "STRUCTURE_SECTION_MISSING", f"最後のフェーズの返却の本文に {STRUCTURE_HEADING} の節が無い"
     if not section:
         return "STRUCTURE_SECTION_EMPTY", f"{STRUCTURE_HEADING} の節が空"
     if len(section) == 1 and STRUCTURE_NONE_LINE.fullmatch(section[0]):
@@ -296,22 +296,22 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
 def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | None:
     """`where` の作業ツリーから委譲先が返すのを拒む `(規則のキー, 理由)`。通すなら `None`。
 
-    拒むのは `PLAN_OR_VERIFY_MISSING`（計画か検証が欠けた）と `FRICTION_LOG_MISSING`（作業のある返却の本文、途中の段も含めて
+    拒むのは `PLAN_OR_VERIFY_MISSING`（計画か検証が欠けた）と `FRICTION_LOG_MISSING`（作業のある返却の本文、途中のフェーズも含めて
     `friction log:` で始まる箇条が1行も無い。作業の無い返却と本文が読めない経路は通す）だけ。構造の節が合わない次の4つの規則のキーは
     拒否ではなく、通したうえで知らせる文を理由に返す（呼び手の `handback_guard.decide` が `additionalContext` にする）。
     `STRUCTURE_SECTION_MISSING`（節が無い）・`_EMPTY`（空）・`_NO_MARK`（形に合わない最初の行の頭が `+ `・`- `・`~ ` でない）・
     `_OTHER`（印はあるが、矢印の片側が空などエッジの形に合わない）。
 
-    `body`（返却の本文。読める経路でだけ渡る）があり、計画・検証が揃った最後の段の返却（`tw step` の印も
+    `body`（返却の本文。読める経路でだけ渡る）があり、計画・検証が揃った最後のフェーズの返却（`tw step` の印も
     `tw pause` の記録も使わず `verify-check` が `VERIFIED_SAME`）で、本文に `## 構造の変更` の節が無いか、中身が形（各行が `+|-|~ A -> B`・`+|-|~ A -.> B`・`+|-|~ A`〔ノードだけ〕・`[群の名]`/`[]`〔囲み〕のどれかか、全体が `なし: <理由>` の1行）に合わなければ構造の規則のキーを返す。
 
     記録のタスクごとに、その作業ツリー（`task_trees`）を1つずつ見る。作業ツリーを通すのは、作業が無い
     （着手した作業ツリーでは `claim` 時の `HEAD` より後のコミットも、変更も無い。
     作業先の作業ツリーでは主ブランチとの分かれ目より後のコミットも、変更も無い）か、`plan-check` が通ったうえで
-    その作業ツリーの `verify-check` が通っているか `tw step` の印が最後でない段をいまの中身で指しているか、
-    その作業ツリーの `tw pause` の記録がいまの中身と同じとき。段の印のいまの中身は、その段と並列の組になる段の
+    その作業ツリーの `verify-check` が通っているか `tw step` の印が最後でないフェーズをいまの中身で指しているか、
+    その作業ツリーの `tw pause` の記録がいまの中身と同じとき。フェーズの印のいまの中身は、そのフェーズと並列の組になるフェーズの
     触るファイルを外して取る。
-    検証が通る返却でも、計画の段が2つ以上でその作業ツリーにも着手した作業ツリーにも段の記録が1つも無ければ、段を飛ばしたとして拒む。
+    検証が通る返却でも、計画のフェーズが2つ以上でその作業ツリーにも着手した作業ツリーにもフェーズの記録が1つも無ければ、フェーズを飛ばしたとして拒む。
     """
     if not os.path.isdir(where):
         return None
@@ -326,7 +326,7 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | N
         if body is not None and worked and FRICTION_LOG_LINE.search(body) is None:
             return "FRICTION_LOG_MISSING", (
                 f"返却の本文に friction log の行が無い（着手の登録 {','.join(claims)}）。"
-                "段ごとの返却に `- friction log: なし`（何も無ければ）か `- <色>: <何が起きたか>（<根拠の場所>）` を"
+                "フェーズごとの返却に `- friction log: なし`（何も無ければ）か `- <色>: <何が起きたか>（<根拠の場所>）` を"
                 "1行以上書く（implementer-brief.md の `## 報告` の friction log の項）"
             )
         found = _structure_section_problem(body) if body is not None and last_stage else None
@@ -343,8 +343,8 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | N
         f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返そうとした"
         f"（{' / '.join(gaps)}）。## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
         f"tw verify を通してから返す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
-        f"最後でない段を済ませて返すときは tw step <ID> <段の番号> を打ってから返す。目視待ちで返すとき・判断が要って止めて返すとき・計画を作業の後に書いたときは、"
-        f"tw pause を打ってから返す（並列の段の担当は tw pause <ID> <段の番号>。tw step・tw pause は着手した作業ツリーで打つ。打ったあとに中身を変えたら打ち直す）"
+        f"最後でないフェーズを済ませて返すときは tw step <ID> <フェーズの番号> を打ってから返す。目視待ちで返すとき・判断が要って止めて返すとき・計画を作業の後に書いたときは、"
+        f"tw pause を打ってから返す（並列のフェーズの担当は tw pause <ID> <フェーズの番号>。tw step・tw pause は着手した作業ツリーで打つ。打ったあとに中身を変えたら打ち直す）"
     )
 
 
@@ -384,7 +384,7 @@ def _handback_gaps(
             gaps.append(verify_line if tree == toplevel else f"{verify_line}（{tree}）")
         elif plan_ok and verify_line.startswith("VERIFIED_SAME") and _skipped_steps(toplevel, tree, task_id):
             gaps.append(
-                f"段の記録が無い。渡された段だけを進めて tw step {task_id} <段の番号> を打って返す"
+                f"フェーズの記録が無い。渡されたフェーズだけを進めて tw step {task_id} <フェーズの番号> を打って返す"
                 + ("" if tree == toplevel else f"（{tree}）")
             )
         elif last_stage is not None and verify_line.startswith("VERIFIED_SAME"):
@@ -393,7 +393,7 @@ def _handback_gaps(
 
 
 def _skipped_steps(toplevel: str, tree: str, task_id: str) -> bool:
-    """計画の段が2つ以上なのに、`tree` にも着手した作業ツリー `toplevel` にもこのタスクの段の記録が1つも無い。"""
+    """計画のフェーズが2つ以上なのに、`tree` にも着手した作業ツリー `toplevel` にもこのタスクのフェーズの記録が1つも無い。"""
     specs, _ = taskfile.plan_step_specs(_claimed_plan_body(toplevel, task_id))
     if len(specs) < 2:
         return False
@@ -418,8 +418,8 @@ def _fork_point(tree: str) -> str | None:
 def _current_stamp_kinds(toplevel: str, tree: str, task_id: str) -> set[str]:
     """`tree` の記録のうち、いまの中身と同じものの種類（`pause`・`step`）。
 
-    `tw pause` の記録はいまの鍵と、段の記録はその段と並列の組になる段の触るファイルを外したいまの鍵と照らす。
-    段の `step` の記録は段がいまの計画の最後より前のときだけ効く。
+    `tw pause` の記録はいまの鍵と、フェーズの記録はそのフェーズと並列の組になるフェーズの触るファイルを外したいまの鍵と照らす。
+    フェーズの `step` の記録はフェーズがいまの計画の最後より前のときだけ効く。
     """
     keys: dict[tuple[str, ...], stamps.ContentKey] = {}
 

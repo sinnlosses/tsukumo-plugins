@@ -1,8 +1,8 @@
 """`tw ask-guard`: Claude Code の PreToolUse hook の入力（stdin の JSON）を読み、`AskUserQuestion` を、
 入力の `cwd` の作業ツリーに着手の記録（`ledger.open_claims`）があり、記録のタスクのどれかが `loopable: Y` で、
-作業の段の後でないときに拒む。作業の段の後とは、主のセッション（入力に `agent_id` が無い）で、台帳 `flow/` の
-そのタスクの最後の `claim` より後の最後の `lap` が `accept` の `end` か、段 `retro`・`land`・`sync` のとき。
-サブエージェント（`agent_id` がある）は段によらず拒む。名前（`agent_type`）は見ない。
+作業のフェーズの後でないときに拒む。作業のフェーズの後とは、主のセッション（入力に `agent_id` が無い）で、台帳 `flow/` の
+そのタスクの最後の `claim` より後の最後の `lap` が `accept` の `end` か、フェーズ `retro`・`land`・`sync` のとき。
+サブエージェント（`agent_id` がある）はフェーズによらず拒む。名前（`agent_type`）は見ない。
 
 拒むときだけ stdout に deny の JSON を1行出す。通すときは何も出さない。終了コードはいつも0
 （hook の取り決め。`tw` の「stdout は先頭語の TSV」の例外）。
@@ -88,7 +88,7 @@ def _is_loopable(toplevel: str, task_id: str) -> bool:
 
 
 def _after_work(root: str, task_ids: list[str]) -> set[str]:
-    """最後の `claim` より後の最後の `lap` が、作業の段の後（`accept` の `end`、または `AFTER_WORK_STAGES`）のタスク。"""
+    """最後の `claim` より後の最後の `lap` が、作業のフェーズの後（`accept` の `end`、または `AFTER_WORK_STAGES`）のタスク。"""
     try:
         events = metrics.read_events(root)[0]
     except OSError:

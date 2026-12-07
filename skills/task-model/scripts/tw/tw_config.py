@@ -12,14 +12,14 @@ import layout
 
 
 def step_candidates(toplevel: str | None) -> list[layout.StepCandidate]:
-    """独自の段の候補（`workflow-step` の印のあるスキル）。走査先は作業ツリー・ホーム・この `tw` と同じチェックアウトの plugin。"""
+    """独自のフェーズの候補（`workflow-step` の印のあるスキル）。走査先は作業ツリー・ホーム・この `tw` と同じチェックアウトの plugin。"""
     return layout.step_candidates(toplevel, os.path.expanduser("~"), layout.own_plugin_root())
 
 
 def script_steps(
     toplevel: str | None, config: layout.Config, candidates: list[layout.StepCandidate] | None = None
 ) -> list[str]:
-    """設定の `steps`（無ければ既定の並び）を、ワークフロースクリプトの段の名前と独自の段の値にしたもの。`candidates` を省くと走査する。"""
+    """設定の `steps`（無ければ既定の並び）を、ワークフロースクリプトのフェーズの名前と独自のフェーズの値にしたもの。`candidates` を省くと走査する。"""
     if config.steps is None:
         return layout.default_steps()
     found = step_candidates(toplevel) if candidates is None else candidates
@@ -34,7 +34,7 @@ def _toplevel_or_none() -> str | None:
 
 
 def cmd_config_schema() -> None:
-    """欄の形（schema 2。流れ・並び・シェル書き込みの判定・コマンド型7欄・ブランチの扱い）を1行の JSON で出す（読むだけ。設定にはよらない）。並びの候補はワークフロースクリプトの段と、その後ろに `workflow-step` の印のあるスキル。"""
+    """欄の形（schema 2。流れ・並び・シェル書き込みの判定・コマンド型7欄・ブランチの扱い）を1行の JSON で出す（読むだけ。設定にはよらない）。並びの候補はワークフロースクリプトのフェーズと、その後ろに `workflow-step` の印のあるスキル。"""
     schema = layout.config_schema(_toplevel_or_none(), os.path.expanduser("~"), layout.own_plugin_root())
     print(json.dumps(schema, ensure_ascii=False))
 
@@ -66,7 +66,7 @@ def cmd_config_set(toplevel: str, key: str, value: str) -> None:
             implement_at = items.index("implement") if "implement" in items else len(items)
             early = [i for i in items[:implement_at] if i not in builtin]
             if early:
-                raise layout.ConfigValueError(f"implement より前に置けない段: {', '.join(early)}")
+                raise layout.ConfigValueError(f"implement より前に置けないフェーズ: {', '.join(early)}")
             value = layout.steps_text(items)
     except layout.ConfigValueError as e:
         print(f"tw config set: {e}", file=sys.stderr)

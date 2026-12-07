@@ -1,6 +1,6 @@
 ---
 name: list-tasks
-description: "tw status の出力から、タスクの置き場に登録されている未完了タスクの一覧をテーブル1つで表示し、着手できるものがあれば次の1件を推薦する。ユーザーが「タスク一覧を見せて」「今どのタスクが残ってる？」「次は何をやるべき？」「誰が何を作業中？」と言ったときに使う。読み取り専用で、タスクの実行も登録もしない。"
+description: "tw status の出力から、タスクの保存先に登録されている未完了タスクの一覧をテーブル1つで表示し、着手できるものがあれば次の1件を推薦する。ユーザーが「タスク一覧を見せて」「今どのタスクが残ってる？」「次は何をやるべき？」「誰が何を作業中？」と言ったときに使う。読み取り専用で、タスクの実行も登録もしない。"
 ---
 
 未完了タスクを**テーブル1つに要約し、次の1件を推薦する**。**何も書き換えない・実行しない**（実行は
@@ -12,7 +12,7 @@ tw status
 ```
 
 行の列は `id / status / difficulty / loopable / dependencies / 着手可否 / 印 / summary / 作業先`（`id` は `T-xxx`、`github` なら `GH-<n>` も）。行は緊急・重要の高い順（同じなら番号順）。`---` の後ろに
-`counts`・`ready`（READY 件数）・`todo_loopable`・`stale`・`invalid`・`triage`（正典 `TRACKER.md`「サイクルの各段で Beads に起きること」）、
+`counts`・`ready`（READY 件数）・`todo_loopable`・`stale`・`invalid`・`triage`（正典 `TRACKER.md`「サイクルの各フェーズで Beads に起きること」）、
 トラッカーが `jira` なら `jira_close`。
 
 ## 表示のしかた

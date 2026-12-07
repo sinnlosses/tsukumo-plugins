@@ -1,4 +1,4 @@
-"""ワークフローの run の記録（`journal.jsonl` と `agent-<agentId>.jsonl`）から、段の区間を読む。
+"""ワークフローの run の記録（`journal.jsonl` と `agent-<agentId>.jsonl`）から、フェーズの区間を読む。
 
 読むのは journal の `type`・`label`・`agentId`・`result.verdict`・`result.findings` の長さ・`result.findingKinds` と、
 transcript の先頭行・末尾行の `timestamp` だけ。
@@ -117,7 +117,7 @@ def _finding_counts(result: object) -> tuple[int, dict[str, str]]:
 
 
 def read_stages(transcript_dir: str) -> list[Stage]:
-    """`result` まで届いた agent のうち、段になる label のものを journal の順で返す。読めない行・agent は飛ばす。"""
+    """`result` まで届いた agent のうち、フェーズになる label のものを journal の順で返す。読めない行・agent は飛ばす。"""
     rows = _journal_rows(transcript_dir)
     results = {row["agentId"]: row.get("result") for row in rows if row.get("type") == "result"}
     stages: list[Stage] = []

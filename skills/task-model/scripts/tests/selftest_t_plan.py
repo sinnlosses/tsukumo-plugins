@@ -68,9 +68,9 @@ def test_edit_and_plan_check() -> None:
         r = run_task(wt1, "plan-check", "T-102")
         check("edit を通さずに書くと PLAN_NOT_FIRST unrecorded", r.returncode == 0
               and r.stdout.strip() == "PLAN_NOT_FIRST\tT-102\tunrecorded", r.stdout + r.stderr)
-        set_plan_directly(wt1, "T-102", "1. 段の無い計画\n")
+        set_plan_directly(wt1, "T-102", "1. フェーズの無い計画\n")
         r = run_task(wt1, "plan-check", "T-102")
-        check("段の読めない計画は PLAN_NOT_FIRST steps（書き直しの経路）", r.returncode == 0
+        check("フェーズの読めない計画は PLAN_NOT_FIRST steps（書き直しの経路）", r.returncode == 0
               and r.stdout.strip() == "PLAN_NOT_FIRST\tT-102\tsteps", r.stdout + r.stderr)
         reset("T-102")
 
@@ -89,10 +89,10 @@ def test_edit_and_plan_check() -> None:
             ("合わせる", "x"),
         ])
         r = run_task(wt1, "edit", "T-106", "--body-file", "-", stdin=fielded.replace("- 前の段: なし\n- 触るファイル: `docs/`", "- 前の段: 2"))
-        check("段の欄の誤った計画は edit が終了コード2で拒む", r.returncode == 2 and "段 2" in r.stderr, r.stdout + r.stderr)
+        check("フェーズの欄の誤った計画は edit が終了コード2で拒む", r.returncode == 2 and "フェーズ 2" in r.stderr, r.stdout + r.stderr)
         run_task(wt1, "edit", "T-106", "--body-file", "-", stdin=fielded)
         r = run_task(wt1, "plan-check", "T-106")
-        check("plan-check は1行目のあとに並列の組と、触るファイルの重なりで外した組と、段ごとの待つ段を出す", r.returncode == 0
+        check("plan-check は1行目のあとに並列の組と、触るファイルの重なりで外した組と、フェーズごとの待つフェーズを出す", r.returncode == 0
               and r.stdout.splitlines() == [
                   "PLAN_FIRST\tT-106", "PARALLEL\tT-106\t1,2", "PARALLEL\tT-106\t2,3", "SERIAL\tT-106\t1,3\tsrc/a.py",
                   "STEP\tT-106\t1\tなし", "STEP\tT-106\t2\tなし", "STEP\tT-106\t3\t1", "STEP\tT-106\t4\t2,3",
@@ -106,26 +106,26 @@ def test_edit_and_plan_check() -> None:
         none_plan = task_body(none_steps)
         none_named = task_body(none_steps, ["docs/"])
         r = run_task(wt1, "edit", "T-106", "--body-file", "-", stdin=none_plan)
-        check("触るファイルが なし の段を含む計画を edit が受ける", r.returncode == 0
+        check("触るファイルが なし のフェーズを含む計画を edit が受ける", r.returncode == 0
               and r.stdout.strip() == "EDITED\tT-106", r.stdout + r.stderr)
         r = run_task(wt1, "plan-check", "T-106")
-        check("なし の段は欄があって何とも重ならず、並列の組に入る", r.returncode == 0
+        check("なし のフェーズは欄があって何とも重ならず、並列の組に入る", r.returncode == 0
               and r.stdout.splitlines() == [
                   "PLAN_FIRST\tT-106", "PARALLEL\tT-106\t1,2", "PARALLEL\tT-106\t2,3", "SERIAL\tT-106\t1,3\tsrc/a.py",
                   "STEP\tT-106\t1\tなし", "STEP\tT-106\t2\tなし", "STEP\tT-106\t3\t1", "STEP\tT-106\t4\t2,3",
               ], r.stdout + r.stderr)
         r = run_task(wt1, "edit", "T-106", "--body-file", "-", stdin=none_plan.replace("触るファイル: なし", "触るファイル: なしです"))
         check("パスのコンマ区切りでも なし でもない値はこれまでの文言で拒む", r.returncode == 2
-              and "段 2 の `- 触るファイル:` は `` `パス` `` のコンマ区切り: なしです" in r.stderr, r.stdout + r.stderr)
-        r = run_task(main_path, "new", "--summary", "触らない段", "--difficulty", "sonnet", "--loopable", "Y",
+              and "フェーズ 2 の `- 触るファイル:` は `` `パス` `` のコンマ区切り: なしです" in r.stderr, r.stdout + r.stderr)
+        r = run_task(main_path, "new", "--summary", "触らないフェーズ", "--difficulty", "sonnet", "--loopable", "Y",
                      "--body-file", "-", stdin=none_named)
-        check("触るファイルが なし の段を含む計画を new が受ける", r.returncode == 0 and r.stdout.startswith("CREATED\t"),
+        check("触るファイルが なし のフェーズを含む計画を new が受ける", r.returncode == 0 and r.stdout.startswith("CREATED\t"),
               r.stdout + r.stderr)
         subprocess.run(["bd", "create", "--id", "t-none", "--title", "取り込み", "--silent"], cwd=main_path,
                        capture_output=True, text=True)
         r = run_task(main_path, "adopt", "T-NONE", "--difficulty", "sonnet", "--loopable", "Y", "--body-file", "-",
                      stdin=none_named)
-        check("触るファイルが なし の段を含む計画を adopt が受ける", r.returncode == 0 and r.stdout.startswith("ADOPTED\t"),
+        check("触るファイルが なし のフェーズを含む計画を adopt が受ける", r.returncode == 0 and r.stdout.startswith("ADOPTED\t"),
               r.stdout + r.stderr)
         reset("T-106")
 
@@ -175,7 +175,7 @@ def test_edit_section() -> None:
         run_task(wt1, "claim", "T-110")
         run_task(wt1, "claim", "T-111")
         before = read("T-110")
-        for label, plan in (("段の無い", "- x\n"), ("`### 1.` から始まらない", "### 2. 書く\n")):
+        for label, plan in (("フェーズの無い", "- x\n"), ("`### 1.` から始まらない", "### 2. 書く\n")):
             r = run_task(wt1, "edit", "T-110", "--section", "やること", "--body-file", "-", stdin=plan)
             check(f"{label} ## やること は終了コード2と理由で拒み、書き込まない", r.returncode == 2
                   and "### 1." in r.stderr and read("T-110") == before, r.stdout + r.stderr)
@@ -291,9 +291,9 @@ def test_edit_keeps_plan_sections() -> None:
               unreadable in text and no_range not in text and "別のリポジトリ" not in text, text)
 
         r = run_task(wt1, "edit", "T-120", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n\ny\n\n" + repo + files)
-        check("節を残して段の中身だけ変える書き直しは通る", r.returncode == 0 and r.stdout.startswith("EDITED\tT-120"), r.stdout + r.stderr)
+        check("節を残してフェーズの中身だけ変える書き直しは通る", r.returncode == 0 and r.stdout.startswith("EDITED\tT-120"), r.stdout + r.stderr)
         r = run_task(wt1, "edit", "T-120", "--section", "やること", "--body-file", "-", stdin=files + repo + step)
-        check("節を段の前へ動かす書き直しは、見出しが残っていれば通る", r.returncode == 0 and r.stdout.startswith("EDITED\tT-120"), r.stdout + r.stderr)
+        check("節をフェーズの前へ動かす書き直しは、見出しが残っていれば通る", r.returncode == 0 and r.stdout.startswith("EDITED\tT-120"), r.stdout + r.stderr)
         moved = f"{taskfile.PLAN_WORK_REPO_HEADING}\n- `/tmp/moved-repo`\n"
         r = run_task(wt1, "edit", "T-120", "--section", "やること", "--body-file", "-", stdin=step + moved + files)
         check("作業先のパスを書き換える書き直しは落ちではないので通る", r.returncode == 0 and "/tmp/moved-repo" in shown(wt1, "T-120"),
@@ -380,14 +380,14 @@ def test_edit_deps() -> None:
 
 @weight(1)
 def test_plan_phases_ids() -> None:
-    say("taskfile.work_plan_phases: 段の id が impl-1…・accept・retrospect の順で並ぶ")
+    say("taskfile.work_plan_phases: フェーズの id が impl-1…・accept・retrospect の順で並ぶ")
     specs = (
         taskfile.PlanStep("a", (), ("x",)),
         taskfile.PlanStep("b", (1,), ("y",)),
     )
     result, error = taskfile.work_plan_phases(specs, taskfile.FLOW_DELEGATE, taskfile.PLAN_REGISTERED_STATE, None, ())
     ids = [p["id"] for p in result["phases"]] if result else []
-    check("実装の段が impl-n、後の段が accept・retrospect・ship の順", ids == ["impl-1", "impl-2", "accept", "retrospect", "ship"],
+    check("実装のフェーズが impl-n、後のフェーズが accept・retrospect・ship の順", ids == ["impl-1", "impl-2", "accept", "retrospect", "ship"],
           f"{ids} {error}")
     check("名前は {id, name} の name に残る", result is not None and result["phases"][0] == {"id": "impl-1", "name": "a"}, str(result))
 
@@ -409,10 +409,10 @@ def test_plan_phases_pstack() -> None:
 
     for specs, count in ((one, 3), (three, 5)):
         result, error = taskfile.work_plan_phases(specs, delegate, registered, None, (), ("x:lint",), task_flow="pstack")
-        check(f"実装の段が{len(specs)}つ: レビュー・振り返りが無く、steps は読まない",
+        check(f"実装のフェーズが{len(specs)}つ: レビュー・振り返りが無く、steps は読まない",
               result is not None and flat_ids(result)[0] == "architect" and flat_ids(result)[-2:] == ["verify", "ship"]
               and "accept" not in flat_ids(result) and "retrospect" not in flat_ids(result), f"{result} {error}")
-        check(f"実装の段が{len(specs)}つ: delegatedRange は first 0・count {count}",
+        check(f"実装のフェーズが{len(specs)}つ: delegatedRange は first 0・count {count}",
               result is not None and result["delegatedRange"] == {"first": 0, "count": count}, str(result))
     written, _ = taskfile.work_plan_phases(one, delegate, taskfile.PLAN_WRITTEN_STATE, None, (), task_flow="pstack")
     check("計画が要るときは plan が設計の前で、first は設計の位置",
@@ -447,11 +447,11 @@ def test_plan_phases_widen_range() -> None:
 
     narrow = run(serial, widen=False)
     wide = run(serial)
-    check("widen_range 無しは実装の段だけ", narrow.get("delegatedRange") == {"first": 0, "count": 2}, str(narrow))
+    check("widen_range 無しは実装のフェーズだけ", narrow.get("delegatedRange") == {"first": 0, "count": 2}, str(narrow))
     check("既定の並びはレビュー・振り返りの2つを足す", wide.get("delegatedRange") == {"first": 0, "count": 4}, str(wide))
     check("phases の id の並びは widen_range で変わらない", flat_ids(narrow) == flat_ids(wide), f"{narrow} {wide}")
     written = run(serial, state=taskfile.PLAN_WRITTEN_STATE)
-    check("計画の段がある並びは first が 1", written.get("delegatedRange") == {"first": 1, "count": 4}, str(written))
+    check("計画のフェーズがある並びは first が 1", written.get("delegatedRange") == {"first": 1, "count": 4}, str(written))
     grouped = run(parallel)
     check("並列の群は平らにした要素の数で数える",
           grouped.get("delegatedRange") == {"first": 0, "count": 5} and isinstance(grouped["phases"][0], list), str(grouped))
@@ -461,17 +461,17 @@ def test_plan_phases_widen_range() -> None:
     check("振り返りだけの並びは1つ足す", retro_only.get("delegatedRange") == {"first": 0, "count": 3}, str(retro_only))
     custom_steps = (taskfile.STEP_IMPLEMENT, "x:lint", taskfile.STEP_ACCEPT, "gone", taskfile.STEP_SHIP)
     broken = run(serial, steps=custom_steps, titles={"x:lint": "静的検査"})
-    check("間に独自の段が入れば数えない", broken.get("delegatedRange") == {"first": 0, "count": 2}, str(broken))
-    check("独自の段は id が全名・名前が title の1段で、titles に無い値は段にならない",
+    check("間に独自のフェーズが入れば数えない", broken.get("delegatedRange") == {"first": 0, "count": 2}, str(broken))
+    check("独自のフェーズは id が全名・名前が title の1フェーズで、titles に無い値はフェーズにならない",
           broken.get("phases", [])[2:] == [{"id": "x:lint", "name": "静的検査"}, {"id": "accept", "name": "レビュー"},
                                            {"id": "ship", "name": "マージ"}], str(broken))
     untitled = run(serial, steps=custom_steps)
-    check("titles を渡さなければ独自の段も段にならず、範囲は切れない",
+    check("titles を渡さなければ独自のフェーズもフェーズにならず、範囲は切れない",
           flat_ids(untitled) == ["impl-1", "impl-2", "accept", "ship"] and untitled.get("delegatedRange") == {"first": 0, "count": 3},
           str(untitled))
     through, error = taskfile.work_plan_phases(serial, delegate, registered, "x:lint", (), custom_steps, widen_range=True,
                                                titles={"x:lint": "静的検査"})
-    check("--through は独自の段の全名で指せる", through is not None and through["current"] == 3, f"{through} {error}")
+    check("--through は独自のフェーズの全名で指せる", through is not None and through["current"] == 3, f"{through} {error}")
     missing = run((), state=taskfile.PLAN_MISSING_STATE)
     check("計画が未確定なら count を出さない", missing.get("delegatedRange") == {"first": 1}, str(missing))
     other = run(serial, flow=taskfile.FLOW_MAIN)
@@ -504,7 +504,7 @@ def test_direct_removed() -> None:
 
 @weight(4)
 def test_warn_main_only_tool() -> None:
-    say("task.py new・edit: loopable Y の計画の段にメインだけの道具の名があれば WARN_MAIN_ONLY_TOOL を出す")
+    say("task.py new・edit: loopable Y の計画のフェーズにメインだけの道具の名があれば WARN_MAIN_ONLY_TOOL を出す")
     tool_body = task_body([("確かめる", "`Workflow` と `ScheduleWakeup` と Workflow を使う")], ["shared.txt"])
     plain_body = task_body([("書く", "x")], ["shared.txt"])
 
@@ -540,13 +540,13 @@ def test_warn_main_only_tool() -> None:
 
 @weight(2)
 def test_warn_red_step() -> None:
-    say("task.py new・edit・plan-check: 最後でない段が赤で終わる書き方なら WARN_RED_STEP を出す")
+    say("task.py new・edit・plan-check: 最後でないフェーズが赤で終わる書き方なら WARN_RED_STEP を出す")
     red = task_body([("検査を足す", "先に検査を足す（この時点では赤になる）"), ("部品を足す", "部品を並べる")], ["shared.txt"])
     same_step = task_body([("検査と部品", "先にテストを書いて赤のままでないか確かめ、緑にする"), ("確かめる", "x")], ["shared.txt"])
     last_only = task_body([("書く", "x"), ("検査", "赤のまま残さない")], ["shared.txt"])
-    check("赤で終わる最後でない段の番号を返す", taskfile.red_steps(red) == (1,), str(taskfile.red_steps(red)))
-    check("同じ段に緑にする語があれば返さない", taskfile.red_steps(same_step) == (), str(taskfile.red_steps(same_step)))
-    check("最後の段は数えない", taskfile.red_steps(last_only) == (), str(taskfile.red_steps(last_only)))
+    check("赤で終わる最後でないフェーズの番号を返す", taskfile.red_steps(red) == (1,), str(taskfile.red_steps(red)))
+    check("同じフェーズに緑にする語があれば返さない", taskfile.red_steps(same_step) == (), str(taskfile.red_steps(same_step)))
+    check("最後のフェーズは数えない", taskfile.red_steps(last_only) == (), str(taskfile.red_steps(last_only)))
 
     with tempfile.TemporaryDirectory() as tmp:
         _main_path, wt1, _wt2 = make_repo(tmp)
@@ -582,7 +582,7 @@ def _git_repo_with(path: str, name: str) -> str:
 
 
 def _name_of(cwd: str, env: dict[str, str], path: str) -> str:
-    """`repos.name_of` を子プロセスで引く（`repos.toml` の置き場を環境で差し替えるため）。"""
+    """`repos.name_of` を子プロセスで引く（`repos.toml` の配置先を環境で差し替えるため）。"""
     core = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core")
     code = f"import sys; sys.path.insert(0, {core!r}); import repos; print(repos.name_of({cwd!r}, {path!r}))"
     return subprocess.run([sys.executable, "-c", code], cwd=cwd, capture_output=True, text=True, env={**os.environ, **env}).stdout.strip()
@@ -608,7 +608,7 @@ def test_work_repo_name() -> None:
         xdg = os.path.join(tmp, "xdg")
         if os.environ.get("XDG_CONFIG_HOME") and os.path.isdir(os.environ["XDG_CONFIG_HOME"]):
             shutil.copytree(os.environ["XDG_CONFIG_HOME"], xdg)
-        write(os.path.join(xdg, "tw", "repos.toml"), f"# 作業先の置き場\nplugins = \"{work_main}\"\n")
+        write(os.path.join(xdg, "tw", "repos.toml"), f"# 作業先の配置先\nplugins = \"{work_main}\"\n")
         env = {"XDG_CONFIG_HOME": xdg}
 
         def new(spec: str, cwd: str = wt1) -> subprocess.CompletedProcess:

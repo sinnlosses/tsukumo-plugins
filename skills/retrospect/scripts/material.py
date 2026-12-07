@@ -12,7 +12,7 @@
 当たれば当たった材料ごとに `SIGNAL\t<材料>\t<値>` を並べ、続けて「手数」と「段の所要時間」と「同じ兆候の候補」と「ドラフトの行方」を出す。
 同じ兆候の候補は、今回の `SIGNAL` の材料と同じ種類で直近28日に登録した候補（label `candidate` のドラフト）を
 `RECUR\t<ID>\t<観点>\t<SIGNAL の種類>\t<場所>\t<登録してからの日数>d` で登録した順に出す（無ければ `EMPTY`）。段の所要時間の `SIGNAL` は、
-1つの段が着手から最後の出来事までの50%以上・終わりの無い段がある・段のあいだの空きが20%以上のとき。
+1つのフェーズが着手から最後の出来事までの50%以上・終わりの無いフェーズがある・フェーズのあいだの空きが20%以上のとき。
 出し終えたら台帳 `flow/` に出来事 `gate` を1行残す（`signals` は当たった `SIGNAL` の種類を出た順に `・` でつないだもの。`QUIET` なら空）。5つの答え:
 
 - `--friction`（必須）: 委譲先の friction log が全部「なし」（`none`）／行がある（`some`）／書いていない返却がある（`missing`）
@@ -41,7 +41,7 @@
   エラーの数からは、hook がそのトランスクリプトの委譲先を拒んだ回数（共有の git dir の `hook-denials/` の行のうち、
   `agent` がトランスクリプトの名前 `agent-<agent_id>.jsonl` の `agent_id` と一致するもの）を引く。拒否は正しく効いた関門で、
   摩擦に数えない。`agent` の無い古い記録・`main` の行・名前がこの形でないトランスクリプトは引かない
-- **段の所要時間**: `flow/` から取った、そのタスクの段ごとの秒と割合・終わりの無い段・段のあいだの空き（`metrics.py`）
+- **段の所要時間**: `flow/` から取った、そのタスクのフェーズごとの秒と割合・終わりの無いフェーズ・フェーズのあいだの空き（`metrics.py`）
 - **ドラフトの行方**: 観点ごとに登録したドラフトの採用・却下・未決の数と絞り中（`draft_fate.py`）
 
 **会話の中身は1文字も出さない。** トランスクリプトから読むのはツール名・ファイルパス・
@@ -544,7 +544,7 @@ STAGE_GAP_PERCENT = 20
 
 @dataclass(frozen=True)
 class StageTimes:
-    """`seconds` は段名 → 秒（`metrics.STAGE_ORDER` の順）。`gap` は区間に覆われない秒。"""
+    """`seconds` はフェーズ名 → 秒（`metrics.STAGE_ORDER` の順）。`gap` は区間に覆われない秒。"""
 
     total: int
     seconds: dict[str, int]
@@ -553,7 +553,7 @@ class StageTimes:
 
 
 def read_stages(events: list[metrics.Event] | str, task_id: str) -> StageTimes | str | None:
-    """台帳から段ごとの秒を取る。読めなければ理由の文字列、そのタスクの `claim` が無ければ `None`。"""
+    """台帳からフェーズごとの秒を取る。読めなければ理由の文字列、そのタスクの `claim` が無ければ `None`。"""
     if isinstance(events, str):
         return events
     found = metrics.task_stage_spans(events, task_id)
@@ -617,7 +617,7 @@ def stage_signals(stages: StageTimes | str | None) -> list[tuple[str, str]]:
             if seconds * 100 >= STAGE_SHARE_PERCENT * stages.total
         ]
         if not stages.opens and stages.gap * 100 >= STAGE_GAP_PERCENT * stages.total:
-            hits.append(("段の所要時間", f"段の空き {stage_percent(stages.gap, stages.total)}%"))
+            hits.append(("段の所要時間", f"フェーズの空き {stage_percent(stages.gap, stages.total)}%"))
     return hits
 
 

@@ -65,24 +65,24 @@ def main() -> int:
     check("retro から retrospect のファイルは許す", edges("retro", "`retrospect` の `detail.md`", skills) == [])
     check("自分自身のファイルは許す", edges("plan-tasks", "skills/plan-tasks/SKILL.md", skills) == [])
     check("名前で呼ぶだけなら拾わない", edges("next-task", "`retro` を Skill ツールで呼ぶ", skills) == [])
-    check("台帳の置き場は拾わない",
+    check("台帳の保存先は拾わない",
           edges("task-model", "`$(git rev-parse --git-common-dir)/task-workflow/flow/<ID>.md`", skills) == [])
 
     upward = check_repo.upward_reference_problems
     brief = os.path.join(check_repo.SKILLS, "next-task", "ship-stopped.md")
     check("1つ上の `task-model/WORKFLOW.md` は届く", upward(brief, "このファイルの1つ上のディレクトリの `task-model/WORKFLOW.md`") == [])
     check("括弧の中の言及から2つ上の `README.md` に届く",
-          upward(brief, "置き場（このファイルの2つ上のディレクトリ）の `README.md`") == [])
+          upward(brief, "配置先（このファイルの2つ上のディレクトリ）の `README.md`") == [])
     check("括弧の後ろの `scripts/check_repo.py` に届く",
-          upward(brief, "このファイルの2つ上のディレクトリ（`retrospect` の置き場）の `scripts/check_repo.py`") == [])
+          upward(brief, "このファイルの2つ上のディレクトリ（`retrospect` の配置先）の `scripts/check_repo.py`") == [])
     check("3つ上の `README.md` は届かないとして返す",
-          len(upward(brief, "置き場（このファイルの3つ上のディレクトリ）の `README.md`")) == 1)
+          len(upward(brief, "配置先（このファイルの3つ上のディレクトリ）の `README.md`")) == 1)
     check("先のパスを読めない言及を返す", len(upward(brief, "このファイルの2つ上のディレクトリにあるスクリプト")) == 1)
 
     mentions = check_repo.task_model_name_mentions
     agents = check_repo.agent_names()
     check("データの名前は拾わない",
-          mentions("`task-workflow.last-id`・`/task-workflow/<ID>`・`docs/history/retrospect.md`・`retrospect_due`・lap の段 retro",
+          mentions("`task-workflow.last-id`・`/task-workflow/<ID>`・`docs/history/retrospect.md`・`retrospect_due`・lap のフェーズ retro",
                    skills, agents) == [])
     check("スキル名とエージェント名を拾う",
           mentions("`/next-task` から `implementer` に委譲し `/retro` を呼ぶ", skills, agents) == ["next-task", "implementer", "retro"])

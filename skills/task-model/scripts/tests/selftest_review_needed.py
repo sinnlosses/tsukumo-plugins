@@ -147,7 +147,7 @@ def test_marks_table() -> None:
         ("expected だけ変える", [(EXPECTED, "<p>c</p>\n")], ["expected-only"]),
         ("expected を2つとも変える", [(EXPECTED, "<p>c</p>\n"), ("test/e2e/expected/other.html", "<p>d</p>\n")], ["expected-only"]),
         ("expected とコードを一緒に変える", [(EXPECTED, "<p>c</p>\n"), ("a.py", "x = 2\n")], []),
-        ("テスト置き場の expected でない資料を変える", [("tests/data.json", "{}\n")], []),
+        ("テスト配置先の expected でない資料を変える", [("tests/data.json", "{}\n")], []),
         ("文書だけ変える", [("README.md", "b\n")], []),
     ]
     for label, edits, want in cases:

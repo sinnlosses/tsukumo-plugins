@@ -1,4 +1,4 @@
-"""`tw config-doctor`・`sync`・`backup`・`jira-closed`（置き場の手入れ）。"""
+"""`tw config-doctor`・`sync`・`backup`・`jira-closed`（保存先の手入れ）。"""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import tw_config
 
 
 def cmd_config_doctor(toplevel: str) -> None:
-    """設定と置き場のズレの点検（読むだけ・`--fix` は無い）。検査1つに1行、タブ区切りで出す
+    """設定と保存先のズレの点検（読むだけ・`--fix` は無い）。検査1つに1行、タブ区切りで出す
     （`task status` と同じ形。人向けの段落は出さない）。判定は書き起こさず、既存の部品
     （`gitinfo.base_branch`・`init.config_state`・`beads.is_initialized`）を呼ぶだけ
     （正典 WORKFLOW.md「ファイル配置と設定ファイル」）。
@@ -62,12 +62,12 @@ def cmd_config_doctor(toplevel: str) -> None:
         store_code = _doctor_store(toplevel, config)
         exit_code = 3 if 3 in (exit_code, store_code) else max(exit_code, store_code)
 
-    # 検査5: 並びの値が組み込みの段か独自の段の候補か（`tw plan-phases` は候補に無い値を段にしない）。
+    # 検査5: 並びの値が組み込みのフェーズか独自のフェーズの候補か（`tw plan-phases` は候補に無い値をフェーズにしない）。
     if config is not None and config.steps is not None:
         known = {c.value for c in (*layout.script_step_candidates(), *tw_config.step_candidates(toplevel))} | {"ship"}
         missing = [s for s in config.steps if s not in known and layout.step_short_name(s) not in known]
         if missing:
-            print(f"steps\tMISSING\t{','.join(missing)}\t候補に無い段（tw plan-phases は段にしない）")
+            print(f"steps\tMISSING\t{','.join(missing)}\t候補に無いフェーズ（tw plan-phases はフェーズにしない）")
             exit_code = max(exit_code, 1)
 
     if exit_code:
@@ -188,7 +188,7 @@ def _device(path: str) -> int:
 
 
 def backup_row(target: str, beads_path: str, dev_of=_device) -> str:
-    """`backup\\t<OK|WARN_BACKUP_SAME_DISK>\\t<置き場>…`。置き場がまだ無ければ、存在する一番近い祖先で比べる。"""
+    """`backup\\t<OK|WARN_BACKUP_SAME_DISK>\\t<保存先>…`。保存先がまだ無ければ、存在する一番近い祖先で比べる。"""
     probe = os.path.abspath(target)
     while not os.path.exists(probe) and os.path.dirname(probe) != probe:
         probe = os.path.dirname(probe)

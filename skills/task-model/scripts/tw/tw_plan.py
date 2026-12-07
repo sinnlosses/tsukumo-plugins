@@ -22,13 +22,13 @@ def warn_report_names(body: str) -> None:
     paths = taskfile.report_named_paths(body)
     if paths:
         print(
-            f"WARN_REPORT_NAME\t{','.join(paths)}\t委譲先は report で始まる名の .md を新しく書けない（.ts などと既存ファイルの Edit は通る）。名前を変えるか、メインが置く段にする",
+            f"WARN_REPORT_NAME\t{','.join(paths)}\t委譲先は report で始まる名の .md を新しく書けない（.ts などと既存ファイルの Edit は通る）。名前を変えるか、メインが置くフェーズにする",
             file=sys.stderr,
         )
 
 
 def warn_id_in_docs(task_id: str, body: str) -> None:
-    """`## 完了条件` に課題の ID と文書の置き場が並ぶ行があれば、標準エラーに `WARN_ID_IN_DOCS` を1行出す（拒まない）。"""
+    """`## 完了条件` に課題の ID と文書の配置先が並ぶ行があれば、標準エラーに `WARN_ID_IN_DOCS` を1行出す（拒まない）。"""
     lines = taskfile.acceptance_id_docs_lines(body)
     if lines:
         print(
@@ -45,7 +45,7 @@ def warn_large_plan(task_id: str, body: str) -> None:
 
 
 def warn_main_only_tools(task_id: str, body: str, loopable: str) -> None:
-    """`loopable: Y` の計画の段に委譲先に無い道具の名があれば、標準エラーに `WARN_MAIN_ONLY_TOOL` を1行出す（拒まない）。"""
+    """`loopable: Y` の計画のフェーズに委譲先に無い道具の名があれば、標準エラーに `WARN_MAIN_ONLY_TOOL` を1行出す（拒まない）。"""
     if loopable != "Y":
         return
     names = taskfile.main_only_tools(body)
@@ -57,11 +57,11 @@ def warn_main_only_tools(task_id: str, body: str, loopable: str) -> None:
 
 
 def warn_red_steps(task_id: str, body: str) -> None:
-    """最後でない段が赤のテストを残して終わる書き方なら、標準エラーに `WARN_RED_STEP` を1行出す（拒まない）。"""
+    """最後でないフェーズが赤のテストを残して終わる書き方なら、標準エラーに `WARN_RED_STEP` を1行出す（拒まない）。"""
     numbers = taskfile.red_steps(body)
     if numbers:
         print(
-            f"WARN_RED_STEP\t{task_id}\t{','.join(map(str, numbers))}\t段の終わりに赤のテストを残すと tw step が STEP_CHECK_FAILED で止まる。同じ段で緑にするか、赤にならない形にする",
+            f"WARN_RED_STEP\t{task_id}\t{','.join(map(str, numbers))}\tフェーズの終わりに赤のテストを残すと tw step が STEP_CHECK_FAILED で止まる。同じフェーズで緑にするか、赤にならない形にする",
             file=sys.stderr,
         )
 
@@ -199,7 +199,7 @@ def registered_plan_drift(toplevel: str, base_sha: str | None, tip: str | None, 
     """登録時の計画が古いか。記録が無ければ `None`、あれば `(変わったファイル, 理由)`。ファイルが空なら古くない（理由も空）。
 
     名指すファイルが記録した `base_sha` から `tip` までに変わっていても、覆いが保たれ（`PLAN_UNCOVERED` が出ない）、
-    名指すパスが `tip` の木に残り、差分の追加・削除行に段の本文の識別子（`taskfile.plan_identifiers`）が出なければ古くない。
+    名指すパスが `tip` の木に残り、差分の追加・削除行にフェーズの本文の識別子（`taskfile.plan_identifiers`）が出なければ古くない。
     理由は `touched:<語,…>`・`legacy`（満たす完了条件の欄が無い旧い計画）・`uncovered`・`path-missing`・`no-identifier`・`unreadable`。
     """
     if base_sha is None:

@@ -361,7 +361,7 @@ def _overlap_seconds(spans: list[tuple[datetime, datetime]], start: datetime, en
 
 
 def _closing_index(run: list[Event], start: Event, after: int) -> int | None:
-    """`start` と同じ段の、`run[after:]` にある最初の `edge: end` の `lap` の位置。"""
+    """`start` と同じフェーズの、`run[after:]` にある最初の `edge: end` の `lap` の位置。"""
     return next(
         (
             j
@@ -387,13 +387,13 @@ def flow_of(events: list[Event], task_id: str) -> str:
 
 
 def last_lap_stage(events: list[Event], task_id: str) -> str | None:
-    """そのタスクの最後の `claim` 以降の最後の `lap` の段。`lap` が無ければ `None`。"""
+    """そのタスクの最後の `claim` 以降の最後の `lap` のフェーズ。`lap` が無ければ `None`。"""
     stages = [e.fields.get("stage") for e in _since_last_claim(events, task_id) if e.kind == "lap"]
     return str(stages[-1]) if stages and stages[-1] else None
 
 
 def last_edge(events: list[Event], task_id: str, stage: str) -> str | None:
-    """そのタスクの最後の `claim` 以降で、段 `stage` の `edge` 付きの最後の `lap` の `edge`。無ければ `None`。"""
+    """そのタスクの最後の `claim` 以降で、フェーズ `stage` の `edge` 付きの最後の `lap` の `edge`。無ければ `None`。"""
     edges = [
         e.fields.get("edge")
         for e in _since_last_claim(events, task_id)
@@ -403,7 +403,7 @@ def last_edge(events: list[Event], task_id: str, stage: str) -> str | None:
 
 
 def open_stages(events: list[Event], task_id: str) -> list[str]:
-    """そのタスクの最後の `claim` 以降で、`edge: start` の `lap` に `edge: end` が続かない段（出現順、重複なし）。"""
+    """そのタスクの最後の `claim` 以降で、`edge: start` の `lap` に `edge: end` が続かないフェーズ（出現順、重複なし）。"""
     run = _since_last_claim(events, task_id)
     stages: list[str] = []
     for i, e in enumerate(run):
@@ -426,11 +426,11 @@ def _flow_stage_span(event: Event) -> tuple[str, str, datetime, datetime, float]
 
 
 def _run_spans(run: list[Event]) -> tuple[list[tuple[str, str, datetime, datetime, float]], list[str]]:
-    """`run`（1回の着手以降の出来事）から `(段, difficulty, 始め, 終わり, 所要秒)` の並びと、終わりの無い `start` の段名の並びを拾う。
+    """`run`（1回の着手以降の出来事）から `(フェーズ, difficulty, 始め, 終わり, 所要秒)` の並びと、終わりの無い `start` のフェーズ名の並びを拾う。
 
-    最後の出来事は次の出来事が無いので拾わない。同じ段の前の `start` がまだ閉じていない `start`（手打ちと hook が重ねた lap）は数えない。
-    `flow_stage`（ワークフローの run の journal から写した区間）があれば、段 `delegate`・`review`・`retro` の `lap` は
-    区間にも閉じ残りにも数えず（ほかの段の区間の終わりとしては読む）、`flow_stage` の区間を数える。
+    最後の出来事は次の出来事が無いので拾わない。同じフェーズの前の `start` がまだ閉じていない `start`（手打ちと hook が重ねた lap）は数えない。
+    `flow_stage`（ワークフローの run の journal から写した区間）があれば、フェーズ `delegate`・`review`・`retro` の `lap` は
+    区間にも閉じ残りにも数えず（ほかのフェーズの区間の終わりとしては読む）、`flow_stage` の区間を数える。
     """
     spans: list[tuple[str, str, datetime, datetime, float]] = []
     opens: list[str] = []
@@ -482,9 +482,9 @@ def _run_spans(run: list[Event]) -> tuple[list[tuple[str, str, datetime, datetim
 def task_stage_spans(
     events: list[Event], task_id: str
 ) -> tuple[list[tuple[str, datetime, datetime]], list[str], datetime, datetime] | None:
-    """そのタスクの最後の `claim` 以降の `(段, 始め, 終わり)` の並び・終わりの無い段名の並び・着手の時刻・最後の出来事の時刻。`claim` が無ければ `None`。
+    """そのタスクの最後の `claim` 以降の `(フェーズ, 始め, 終わり)` の並び・終わりの無いフェーズ名の並び・着手の時刻・最後の出来事の時刻。`claim` が無ければ `None`。
 
-    `edge` の対でない区間は `stage_durations` と同じく `verify` の区間を除いた断片に割る。同じ段の区間は重なりうる。
+    `edge` の対でない区間は `stage_durations` と同じく `verify` の区間を除いた断片に割る。同じフェーズの区間は重なりうる。
     `ship` 前でも使える。最後の出来事の所要は拾わない。
     """
     run = _since_last_claim(events, task_id)
@@ -512,10 +512,10 @@ def task_stage_spans(
 def stage_durations(
     events: list[Event], days: int
 ) -> tuple[dict[tuple[str, str, str], list[float]], dict[str, int]]:
-    """`((段, difficulty, 道) → 所要秒の並び, 段 → 終わりの無い start の数)`。対象は直近 days 日に `ship` が `SHIPPED` か `NOTHING` のタスク。
+    """`((フェーズ, difficulty, 道) → 所要秒の並び, フェーズ → 終わりの無い start の数)`。対象は直近 days 日に `ship` が `SHIPPED` か `NOTHING` のタスク。
 
-    `verify` は記録された所要秒で、区間は `[記録の時刻 − 所要秒, 記録の時刻]`。`edge: start` の `lap` は同じ段の `edge: end` までの差。
-    ほかの段の所要時間は、その出来事から同じタスクの次の `verify` でない出来事までの差から、`verify` の区間と重なった秒を引いたもの。
+    `verify` は記録された所要秒で、区間は `[記録の時刻 − 所要秒, 記録の時刻]`。`edge: start` の `lap` は同じフェーズの `edge: end` までの差。
+    ほかのフェーズの所要時間は、その出来事から同じタスクの次の `verify` でない出来事までの差から、`verify` の区間と重なった秒を引いたもの。
     """
     now = datetime.now(timezone.utc)
     start = now - timedelta(days=days)
@@ -554,7 +554,7 @@ def stage_lines(events: list[Event], days: int) -> list[str]:
 
 
 def open_total_lines(opens: dict[str, int]) -> list[str]:
-    """`OPEN_TOTAL` の行と、合計が `OPEN_LIMIT` を超えたときの `INTEGRITY\tWARN\t<段>=<件数>,…` の行。"""
+    """`OPEN_TOTAL` の行と、合計が `OPEN_LIMIT` を超えたときの `INTEGRITY\tWARN\t<フェーズ>=<件数>,…` の行。"""
     total = sum(opens.values())
     lines = [f"OPEN_TOTAL\t{total}"]
     if total > OPEN_LIMIT:

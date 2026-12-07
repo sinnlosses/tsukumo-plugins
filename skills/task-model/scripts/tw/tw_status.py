@@ -44,7 +44,7 @@ def display_width(s: str) -> int:
 def cmd_status_claims(toplevel: str) -> None:
     """この作業ツリーが着手を登録したタスクを 1行の JSON で出す（読むだけ）。
 
-    `claim` は Beads の `started_at`（`claim` のたびに変わる）、`stage` は最後の `claim` 以降の最後の `lap` の段（無ければ `null`）。
+    `claim` は Beads の `started_at`（`claim` のたびに変わる）、`stage` は最後の `claim` 以降の最後の `lap` のフェーズ（無ければ `null`）。
     """
     events, _skipped = metrics.read_events(ledger.ledger_root(toplevel))
     claims = []

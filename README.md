@@ -1,6 +1,6 @@
 # tsukumo-plugins
 
-タスクを段に分けて委譲し、レビューしてマージするワークフローの Claude Code プラグイン `tsukumo-workflow` と、
+タスクをフェーズに分けて委譲し、レビューしてマージするワークフローの Claude Code プラグイン `tsukumo-workflow` と、
 それを配るマーケットプレイス `tsukumo-plugins`。
 
 タスクは Beads（`bd`）に置き、`/plan-tasks` で指示をタスクにし、`/next-task` で
@@ -63,10 +63,10 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 
 ## ワークフロースクリプト `workflows/task-flow.js`
 
-着手が登録されたタスク1件を、実装 → レビュー → 振り返りの段で進める Claude Code の dynamic workflows のワークフロースクリプト。
-マージ（`tw finish`）はワークフロースクリプトの段にせず、完了の通知を受けた呼び出し側が打つ。
+着手が登録されたタスク1件を、実装 → レビュー → 振り返りのフェーズで進める Claude Code の dynamic workflows のワークフロースクリプト。
+マージ（`tw finish`）はワークフロースクリプトのフェーズにせず、完了の通知を受けた呼び出し側が打つ。
 `agent()` の `agentType` は、実装・直しが `tsukumo-workflow:implementer`、レビューが `tsukumo-workflow:acceptor`、
-振り返りが `tsukumo-workflow:retrospector`、並びの独自の段（`workflow-step` の印のあるスキル）が段ごとに1体の `tsukumo-workflow:step-runner`（model はメインと同じ）。`tw lap-hook` が agent の起動・停止から `delegate`・`review`・`retro` の `lap` を書く（`retro` は起動で `start`、`retrospector` の停止で `end`）。
+振り返りが `tsukumo-workflow:retrospector`、並びの独自のフェーズ（`workflow-step` の印のあるスキル）がフェーズごとに1体の `tsukumo-workflow:step-runner`（model はメインと同じ）。`tw lap-hook` が agent の起動・停止から `delegate`・`review`・`retro` の `lap` を書く（`retro` は起動で `start`、`retrospector` の停止で `end`）。
 レビューの準備（`tw accept`・`tw brief acceptor`）と締め（`tw accept --after-review`）は agent を起こさず、`acceptor` の起動・停止で `tw accept-hook` が打つ。
 
 - 呼ぶ側: `/next-task` は着手のあとにこのワークフロースクリプトを呼び、完了の通知を受けてマージする（手順は `skills/next-task/script-flow.md`、マージは `skills/next-task/ship.md`）。
@@ -76,47 +76,47 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
   名前での呼び出しは接頭辞つきの `tsukumo-workflow:task-flow` で通ることを確かめた。`task-flow` だけでは読めない（not found）。
   plugin を入れ直したあとの読み込みは次のセッションの開始か `/reload-plugins` で効く
 - `args`: `taskId`（着手したタスクの ID）・`phaseIds`（`tw plan-phases` の JSON の `phases`。`phase()` の題と `agent()` の `phase` はこの id からだけ作り、直書きは `scripts/check_repo.py` が禁じる）が要る。
-  任意で `steps`（走らせる段の並びで、この順に走らせる。既定は `["implement", "accept", "retrospect"]`。ほかの値は独自の段のスキルの全名で、`phaseIds` に同じ id が要る。独自の段が `stopped` を返すと並びを止める）・`model`（実装と直しの model）・`from`（呼び直すときに始める段。`steps` の値）
+  任意で `steps`（走らせるフェーズの並びで、この順に走らせる。既定は `["implement", "accept", "retrospect"]`。ほかの値は独自のフェーズのスキルの全名で、`phaseIds` に同じ id が要る。独自のフェーズが `stopped` を返すと並びを止める）・`model`（実装と直しの model）・`from`（呼び直すときに始めるフェーズ。`steps` の値）
 - 計画の準備はワークフロースクリプトの外: 呼ぶ側（メイン）が起こす前に `tw plan-check` を打ち、`PLAN_STALE`・`PLAN_NOT_FIRST`（計画が古い）か `PLAN_UNCOVERED`（完了条件に覆われない行がある）なら
-  `tw brief implementer <ID> --rewrite` の決まりで書き直させ、`tw plan-phases <ID> --through 計画` の JSON を `work_plan` に渡して範囲の数と段の名前を確定させる（`skills/next-task/script-flow.md` の手順1a）。
+  `tw brief implementer <ID> --rewrite` の決まりで書き直させ、`tw plan-phases <ID> --through 計画` の JSON を `work_plan` に渡して範囲の数とフェーズの名前を確定させる（`skills/next-task/script-flow.md` の手順1a）。
   ワークフロースクリプトは計画を確かめず、`phaseIds` に `impl-` の id が無く `impl` だけ（範囲が未確定）なら起動を拒む
 - 確かめ方の記録: `model` が `opus` のときだけ、実装の agent より前に `tsukumo-workflow:contract-writer`（レビュー役の立場で、`acceptor` とは別名にして `tw accept-hook` と `lap` を掛けない）が
   `## 完了条件` の行ごとの確かめ方を決め、引き継ぎ `確かめ方` に置く（実装役と、`tw brief acceptor` の確かめ方の欄を通してレビュー役が読む）。
-  決められない行があれば実装に進まず `stopped`（`phase: "implement"`、理由に行番号）で返す。`sonnet`・`haiku` と `model` の省略では走らせない。段の id は増やさず、実装の段の帯に載せる
-- 実装の確認: 実装の agent は、最後の段より前の段ごとに `tw step` が `STEPPED` を出すまで次へ進まず、出た行を `stepLines` に返す。
-  ワークフロースクリプトは `STEPPED` の行が「実装の段の数（`phaseIds` の `impl-` の id の数）− 1」行あるかを確かめ、足りなければ `stopped`（`phase: "implement"`）で返す。`conventionLines` は実装の報告の `- 規約:`（あれば `- 規約の指摘:`）の行
-- 戻り値: 通れば `{ stopped: false, conventionLines?, implement, accept, retrospect }`。止まれば `{ stopped: true, phase, reason }`（`phase` は止まった段）。
-  止まったら呼び出し側が戻り値を `tw flow-result <ID> --json-file -` に渡し（`再開` に段を書いて release まで `tw` が行う）、次の着手で `from` にその段を渡して呼び直す
+  決められない行があれば実装に進まず `stopped`（`phase: "implement"`、理由に行番号）で返す。`sonnet`・`haiku` と `model` の省略では走らせない。フェーズの id は増やさず、実装のフェーズの帯に載せる
+- 実装の確認: 実装の agent は、最後のフェーズより前のフェーズごとに `tw step` が `STEPPED` を出すまで次へ進まず、出た行を `stepLines` に返す。
+  ワークフロースクリプトは `STEPPED` の行が「実装のフェーズの数（`phaseIds` の `impl-` の id の数）− 1」行あるかを確かめ、足りなければ `stopped`（`phase: "implement"`）で返す。`conventionLines` は実装の報告の `- 規約:`（あれば `- 規約の指摘:`）の行
+- 戻り値: 通れば `{ stopped: false, conventionLines?, implement, accept, retrospect }`。止まれば `{ stopped: true, phase, reason }`（`phase` は止まったフェーズ）。
+  止まったら呼び出し側が戻り値を `tw flow-result <ID> --json-file -` に渡し（`再開` にフェーズを書いて release まで `tw` が行う）、次の着手で `from` にそのフェーズを渡して呼び直す
 - レビューの道: レビュー役の起動で hook が `tw accept` を打ち、判定の行と依頼文を `additionalContext` で渡す。レビュー役は判定の行の最初の語を `acceptKind` に写して返す。
   `REVIEW` ならレビュー役は差分を読み、判定 `accept` で止まると hook が `tw accept --after-review` を打つ（`VERIFIED` でなければレビュー役を `reject` で返し直させる）。
   `SKIP`・`NOTHING`・`NO_RANGE` なら `tw accept` が `accept` を閉じているので締めは打たず、レビュー役は目視と材料だけを見る。`STOP` なら `stopped` で返す。差し戻しの上限は2回。
   実装と直しの agent は、返す前に引き継ぎ `実装`・`直し` へ friction・ドラフト・規約の行と `- 画像: <パス>` の行を書く（`tw brief acceptor` が画像の欄に写す）
-- 範囲の段の `phase_result`: レビューの分は、レビューより後ろで最初に走る agent（独自の段か振り返り）が `step: "accept"` で
-  `finished`（`acceptKind` が `SKIP`・`NOTHING`・`NO_RANGE` なら `skipped`）を1回呼ぶ。振り返りは振り返りの agent が位置の欄なしで `finished` を1回呼ぶ（tsukumo が agent の段から補う）。
-  実装役は段ごとに `impl-<n>` の `step` で呼ぶ。
+- 範囲のフェーズの `phase_result`: レビューの分は、レビューより後ろで最初に走る agent（独自のフェーズか振り返り）が `step: "accept"` で
+  `finished`（`acceptKind` が `SKIP`・`NOTHING`・`NO_RANGE` なら `skipped`）を1回呼ぶ。振り返りは振り返りの agent が位置の欄なしで `finished` を1回呼ぶ（tsukumo が agent のフェーズから補う）。
+  実装役はフェーズごとに `impl-<n>` の `step` で呼ぶ。
   呼ばれない道がある。`steps` に振り返りが無い並び（`["implement", "accept"]` など）では、レビューの `phase_result` を呼ぶ振り返りの agent が起きない。
-  レビューの段が `stopped` で返る道（差し戻しの上限、`tw accept` の STOP、直しのあとの verify の失敗など）でも、振り返りまで届かないのでレビューの `phase_result` は呼ばれない。どの道も帯は、メインが完了の通知のあとに渡す `work_plan`（`skills/next-task/script-flow.md` の手順4）で追いつく。
-  レビュー役は呼ばない。範囲内の agent は返そうとして `phase_result` の関門に1回止められうるので、依頼文に「自分の段の `phase_result` 以外は呼ばず、同じ返却を返し直す」と足す
+  レビューのフェーズが `stopped` で返る道（差し戻しの上限、`tw accept` の STOP、直しのあとの verify の失敗など）でも、振り返りまで届かないのでレビューの `phase_result` は呼ばれない。どの道も帯は、メインが完了の通知のあとに渡す `work_plan`（`skills/next-task/script-flow.md` の手順4）で追いつく。
+  レビュー役は呼ばない。範囲内の agent は返そうとして `phase_result` の関門に1回止められうるので、依頼文に「自分のフェーズの `phase_result` 以外は呼ばず、同じ返却を返し直す」と足す
 - 2周目以降: hook は台帳の出来事 `accept_round`（`REVIEW` の周ごとの `round`・`tree`）で周回を読み、開いていれば `tw lap review start` と `tw brief acceptor --round <n+1> --since <前の木>` を打つ（`tw accept` は打たない）。
   ワークフロースクリプトは前回の指摘の原文（`findings`）と材料の値（`friction`・`human`）をレビュー役の依頼文に足す。周回は締めの `VERIFIED`・`tw flow-result`・`tw claim` で閉じる
-- `tw lap <ID> <段> start` は、その段が開いているあいだは書かない（`delegate` を除く）。`tw accept` を重ねて打っても `accept`・`review` の start は重ならない
+- `tw lap <ID> <フェーズ> start` は、そのフェーズが開いているあいだは書かない（`delegate` を除く）。`tw accept` を重ねて打っても `accept`・`review` の start は重ならない
 - hook は、`delegate` の start・`review` の end（`review` の start は `tw accept` と `tw lap review start` が書く）・`retro` の start と end の `lap` を書く。hook は入力の `cwd` の作業ツリーの着手の記録が1件のときだけ書くので、
   `Workflow` は着手した作業ツリーを cwd にしたセッションから呼ぶ（別のディレクトリ、たとえば vendor の plugin の中から呼ぶと、`lap` が欠けて `review` が開いたまま残る）
 - ワークフロースクリプトの中で `Date.now()`・`Math.random()`・引数なしの `new Date()` は使えない。`isolation: 'worktree'` は使わない
 
 ## ワークフロースクリプト `workflows/pstack-flow.js`
 
-`tw config` の `flow` が `pstack` のとき、着手が登録されたタスク1件を 設計（`architect`）→ 実装（`impl-<n>`）→ 検証（`verify`）の段で進めるワークフロースクリプト。
-`task-flow.js` とは別のファイルで、`flow` を `script` に戻せば今の流れに戻る。マージ（`tw finish`）は段にせず呼んだ側が打ち、PR は作らない。レビュー役と1件ごとの振り返りは走らせない。
+`tw config` の `flow` が `pstack` のとき、着手が登録されたタスク1件を 設計（`architect`）→ 実装（`impl-<n>`）→ 検証（`verify`）のフェーズで進めるワークフロースクリプト。
+`task-flow.js` とは別のファイルで、`flow` を `script` に戻せば今の流れに戻る。マージ（`tw finish`）はフェーズにせず呼んだ側が打ち、PR は作らない。レビュー役と1件ごとの振り返りは走らせない。
 `agent()` はすべて `agentType: "pstack:poteto-agent"` で起こし、`model: "opus"`・`effort: "xhigh"` を毎回渡す。`model: "fable"`・`effort: "high"` で起こすのは2つの場合だけで、同じ依頼で opus が2回 `null` を返したときの起こし直しと、検証の2回目の直し（実装と1回目の直しが opus で `FAIL` になったあと。`null` を待たずに fable で起こす）。
 依頼文の1行目は `Read <pstackRoot>/skills/poteto-mode/worker.md before anything else.` で、続けて `poteto-mode` の `SKILL.md`・プレイブック・`docs/harness/claude-code.md` の絶対パスを書き、tsukumo の口（`phase_result` の `step`・`tw step`・`tw verify`・`tw relay`・`SendMessage({ to: "main" })`・`StructuredOutput`）と「Agent で別の agent を起こさない」を依頼文の「基準」に書く。
 
 - 呼び方（メインのセッションから）: 名前 `tsukumo-workflow:pstack-flow` か、`scriptPath` にこのファイルの絶対パスを渡す
-- `args`: `taskId`・`phaseIds`（`flow=pstack` の `tw plan-phases` の `phases`。題はこの id からだけ作る）・`pstackRoot`（pstack の置き場の絶対パス。メインが `~/.claude/plugins/installed_plugins.json` の `pstack@cursor-plugins` の `installPath` から解く。版つきのパスをスクリプトに書かない）が要る。
-  任意で `kind`（`tw show` の種類）と `from`（呼び直すときに始める段。`architect`・`implement`・`verify`）
+- `args`: `taskId`・`phaseIds`（`flow=pstack` の `tw plan-phases` の `phases`。題はこの id からだけ作る）・`pstackRoot`（pstack の配置先の絶対パス。メインが `~/.claude/plugins/installed_plugins.json` の `pstack@cursor-plugins` の `installPath` から解く。版つきのパスをスクリプトに書かない）が要る。
+  任意で `kind`（`tw show` の種類）と `from`（呼び直すときに始めるフェーズ。`architect`・`implement`・`verify`）
 - プレイブック: `kind` が `bug` → `bug-fix.md`、`feature` → `feature.md`、`refactor` → `refactoring.md`、`docs` → `feature.md`（`technical-writing` も読ませる）、無し → `feature.md`
-- 設計: 設計の agent が筋を辿り `architect` で形を2つ描いて1つ選び、`tw relay <ID> 設計` に書く。`## やること` は中身を詰めてよいが段の数と並びは変えない
-- 実装: 1体が段を順に進め、最後より前の段ごとに `tw step` の `STEPPED` を `stepLines` に返す。足りない・`tw verify` が通っていないなら `stopped`（`phase: "implement"`）。`bug` は落ちた・通った出力を `tw relay <ID> 実装` に写し、判断の記録は引き継ぎの鍵 `判断` に TSV で登録する
+- 設計: 設計の agent が筋を辿り `architect` で形を2つ描いて1つ選び、`tw relay <ID> 設計` に書く。`## やること` は中身を詰めてよいがフェーズの数と並びは変えない
+- 実装: 1体がフェーズを順に進め、最後より前のフェーズごとに `tw step` の `STEPPED` を `stepLines` に返す。足りない・`tw verify` が通っていないなら `stopped`（`phase: "implement"`）。`bug` は落ちた・通った出力を `tw relay <ID> 実装` に写し、判断の記録は引き継ぎの鍵 `判断` に TSV で登録する
 - 検証: 書き手と別の新しい agent が `## 完了条件` を実物の面で確かめ、`verdict` に `PASS`・`PASS+NOTES`・`FAIL` を返す。`FAIL` なら新しい agent に元の依頼・検証役の理由・前の報告を渡して直させ（`tw verify` を通して返す）、また新しい検証役を起こす。
   直しは2回までで、2回目の直しは `fable`（`effort: "high"`）。3回目の `FAIL` で `{ stopped: true, phase: "verify", reason }` を返す
 - 戻り値: 通れば `{ stopped: false, playbook, architect?, implement?, verify: { rounds, verdict, notes, reports }, fixes }`。`notes` は `PASS+NOTES` の注で、直さずに写す。
@@ -173,8 +173,8 @@ Claude Code の `sandbox.filesystem.allowWrite`）に向ける（向けなくて
 | --- | --- | --- | --- |
 | `python3` | 必須 | 3.9 | `tw` とスキルのスクリプト（標準ライブラリだけ）。`bin/tw` が足りなければ案内して終了コード78で止まる |
 | `git` | 必須 | - | 作業ツリーと主ブランチの取り込み |
-| `bd`（Beads） | 必須 | 1.3.0 | タスクの置き場。無いと `tw` は動かない |
-| `dolt` | 必須 | - | `bd` の置き場の実体とバックアップ |
+| `bd`（Beads） | 必須 | 1.3.0 | タスクの保存先。無いと `tw` は動かない |
+| `dolt` | 必須 | - | `bd` の保存先の実体とバックアップ |
 | `gh` | トラッカーが `github` のときだけ必須 | - | Issue と Project の同期（`skills/task-model/TRACKER.md`「トラッカー」） |
 | `tw`（PATH 上） | 任意 | - | スキルや hook がサブエージェントの中から `tw` と打つとき |
 

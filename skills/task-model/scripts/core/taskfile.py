@@ -1,4 +1,4 @@
-"""タスクの形（`Task`）と本文の枠の検査、`## やること` の段・名指すファイル・作業先の解析、`## 結果` の差し替え。
+"""タスクの形（`Task`）と本文の枠の検査、`## やること` のフェーズ・名指すファイル・作業先の解析、`## 結果` の差し替え。
 
 `tw show` が出す front matter（`render`）は **YAML ではない** 専用の8行
 （`id` / `summary` / `status` / `difficulty` / `loopable` / `dependencies` / `created` / `updated`。
@@ -129,7 +129,7 @@ def render(task: Task) -> str:
 
 
 def validate_new_body(body: str, hold: bool, difficulty: str) -> str | None:
-    """`task new`・`task adopt` の本文検査。枠の検査に加え、`difficulty` が opus なら論点を求め、`## やること` の中身・段・
+    """`task new`・`task adopt` の本文検査。枠の検査に加え、`difficulty` が opus なら論点を求め、`## やること` の中身・フェーズ・
     `### 名指すファイル` を求める（`### 作業先` があればその形も）。中身を空にできるのは `hold` のときだけ。問題が無ければ `None`。"""
     error = validate_body(body) or opus_refusal(difficulty, body) or (unlock_refusal(body) if hold else None)
     if error is not None:
@@ -161,7 +161,7 @@ def validate_edited_body(
     old_body: str, new_body: str, *, draft: bool, old_difficulty: str, difficulty: str
 ) -> str | None:
     """`task edit` の本文検査。枠の検査（`draft` はドラフトの緩い枠）に加え、変えた節だけを見る:
-    `## やること` を変えて中身があれば段の形、`## やること` か `## 完了条件` を変えて中身があれば完了条件の覆い、opus に上げたか論点を変えたなら論点、`## 目的・背景` を変えたなら `- 観点:` の語彙、
+    `## やること` を変えて中身があればフェーズの形、`## やること` か `## 完了条件` を変えて中身があれば完了条件の覆い、opus に上げたか論点を変えたなら論点、`## 目的・背景` を変えたなら `- 観点:` の語彙、
     `## 介入` を変えたならその形（必須かどうかは見ない）。"""
     error = validate_body(new_body, draft)
     if error is not None:
@@ -321,7 +321,7 @@ def section_changed(old_body: str, new_body: str, heading: str) -> bool:
 
 @dataclass(frozen=True)
 class PlanStep:
-    """`## やること` の段1つ。`after` は前の段の番号（欄が無ければ直前の段）、`files` は触るファイル（欄が無ければ空）、
+    """`## やること` のフェーズ1つ。`after` は前のフェーズの番号（欄が無ければ直前のフェーズ）、`files` は触るファイル（欄が無ければ空）、
     `covers` は満たす完了条件の行番号（欄が無ければ `None`、`なし` なら空）。
     `no_files` は触るファイルの欄が `なし` と書かれていること。"""
 
@@ -333,17 +333,17 @@ class PlanStep:
 
 
 def plan_steps(body: str) -> tuple[tuple[str, ...], str | None]:
-    """`## やること` の段（`### n. 名前` の名前）を番号の順に。形が違えば `((), 理由)`。"""
+    """`## やること` のフェーズ（`### n. 名前` の名前）を番号の順に。形が違えば `((), 理由)`。"""
     specs, error = plan_step_specs(body)
     return tuple(s.name for s in specs), error
 
 
 def plan_step_specs(body: str) -> tuple[tuple[PlanStep, ...], str | None]:
-    """`## やること` の段を番号の順に、欄（`- 前の段:`・`- 触るファイル:`）ごと。形が違えば `((), 理由)`。
+    """`## やること` のフェーズを番号の順に、欄（`- 前の段:`・`- 触るファイル:`）ごと。形が違えば `((), 理由)`。
 
-    段の番号は `### 1.` から1つずつ増え、段は1つ以上。`### 名指すファイル`・`### 作業先` は段に数えず、
-    ほかの `### ` 見出しは拒む。欄は段の見出しから次の `### ` 見出しまでに、それぞれ1行まで置く。
-    前の段の番号はその段より小さく、並列の組に入る段は触るファイルの欄を要る。最後の段は欄によらずほかの段すべてのあとに走る。
+    フェーズの番号は `### 1.` から1つずつ増え、フェーズは1つ以上。`### 名指すファイル`・`### 作業先` はフェーズに数えず、
+    ほかの `### ` 見出しは拒む。欄はフェーズの見出しから次の `### ` 見出しまでに、それぞれ1行まで置く。
+    前のフェーズの番号はそのフェーズより小さく、並列の組に入るフェーズは触るファイルの欄を要る。最後のフェーズは欄によらずほかのフェーズすべてのあとに走る。
     """
     lines = dict(_frame_sections(body)[1]).get(PLAN_HEADING, "").split("\n")
     steps: list[tuple[str, dict[str, str]]] = []
@@ -354,7 +354,7 @@ def plan_step_specs(body: str) -> tuple[tuple[PlanStep, ...], str | None]:
             if field is not None:
                 fields = steps[-1][1]
                 if field.group(1) in fields:
-                    return (), f"段 {len(steps)} の `- {field.group(1)}:` は1行まで"
+                    return (), f"フェーズ {len(steps)} の `- {field.group(1)}:` は1行まで"
                 fields[field.group(1)] = field.group(2)
             continue
         if line.rstrip() in (PLAN_FILES_HEADING, PLAN_WORK_REPO_HEADING):
@@ -363,15 +363,15 @@ def plan_step_specs(body: str) -> tuple[tuple[PlanStep, ...], str | None]:
         m = _PLAN_STEP_LINE.match(line.rstrip())
         if m is None:
             return (), (
-                f"{PLAN_HEADING} の `### ` 見出しは段（`### 1. 名前` から穴なく続く）・{PLAN_FILES_HEADING}・"
+                f"{PLAN_HEADING} の `### ` 見出しはフェーズ（`### 1. 名前` から穴なく続く）・{PLAN_FILES_HEADING}・"
                 f"{PLAN_WORK_REPO_HEADING} だけ: {line.strip()}"
             )
         if int(m.group(1)) != len(steps) + 1:
-            return (), f"{PLAN_HEADING} の段の番号は `### 1.` から穴なく続ける（{len(steps) + 1} の位置に {m.group(1)} がある）"
+            return (), f"{PLAN_HEADING} のフェーズの番号は `### 1.` から穴なく続ける（{len(steps) + 1} の位置に {m.group(1)} がある）"
         steps.append((m.group(2), {}))
         in_step = True
     if not steps:
-        return (), f"{PLAN_HEADING} に段（`### 1. 名前` から穴なく続く見出し）が1つも無い"
+        return (), f"{PLAN_HEADING} にフェーズ（`### 1. 名前` から穴なく続く見出し）が1つも無い"
     specs: list[PlanStep] = []
     for n, (name, fields) in enumerate(steps, start=1):
         after, error = _parse_after(n, fields.get(PLAN_AFTER_FIELD))
@@ -386,7 +386,7 @@ def plan_step_specs(body: str) -> tuple[tuple[PlanStep, ...], str | None]:
     for a, b in _unordered_pairs(_joined_after(specs)):
         bare = [n for n in (a, b) if not specs[n - 1].files and not specs[n - 1].no_files]
         if bare:
-            return (), f"段 {a} と段 {b} は並列になるので、段 {bare[0]} に `- {PLAN_TOUCHED_FIELD}:` を書く"
+            return (), f"フェーズ {a} とフェーズ {b} は並列になるので、フェーズ {bare[0]} に `- {PLAN_TOUCHED_FIELD}:` を書く"
     return tuple(specs), None
 
 
@@ -406,7 +406,7 @@ def _parse_covers(n: int, raw: str | None) -> tuple[tuple[int, ...] | None, str 
         return (), None
     items = [x.strip() for x in raw.split(",")]
     if not all(x.isdigit() for x in items):
-        return None, f"段 {n} の `- {PLAN_COVERS_FIELD}:` は完了条件の行番号のコンマ区切りか `{EMPTY_MARK}`: {raw.strip()}"
+        return None, f"フェーズ {n} の `- {PLAN_COVERS_FIELD}:` は完了条件の行番号のコンマ区切りか `{EMPTY_MARK}`: {raw.strip()}"
     return tuple(sorted({int(x) for x in items})), None
 
 
@@ -428,9 +428,9 @@ def visual_required(section: str) -> bool:
 
 
 def plan_coverage(body: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    """`(どの段にも引かれていない完了条件の行番号, 存在しない行番号)`。どちらも小さい順。
+    """`(どのフェーズにも引かれていない完了条件の行番号, 存在しない行番号)`。どちらも小さい順。
 
-    1つでも段が `- 満たす完了条件:` の欄を持つ計画だけを見る。欄が無い旧い計画・段の読めない計画・
+    1つでもフェーズが `- 満たす完了条件:` の欄を持つ計画だけを見る。欄が無い旧い計画・フェーズの読めない計画・
     `## 完了条件` が空の本文は `((), ())`。
     """
     specs, error = plan_step_specs(body)
@@ -444,11 +444,11 @@ def plan_coverage(body: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
 
 
 def coverage_refusal(body: str) -> str | None:
-    """段の `- 満たす完了条件:` が `## 完了条件` を覆わないとき、その理由。"""
+    """フェーズの `- 満たす完了条件:` が `## 完了条件` を覆わないとき、その理由。"""
     uncovered, unknown = plan_coverage(body)
     parts = []
     if uncovered:
-        parts.append(f"完了条件の {','.join(map(str, uncovered))} 行目がどの段の `- {PLAN_COVERS_FIELD}:` にも引かれていない")
+        parts.append(f"完了条件の {','.join(map(str, uncovered))} 行目がどのフェーズの `- {PLAN_COVERS_FIELD}:` にも引かれていない")
     if unknown:
         parts.append(f"`- {PLAN_COVERS_FIELD}:` の {','.join(map(str, unknown))} は完了条件に無い行")
     return "。".join(parts) or None
@@ -461,10 +461,10 @@ def _parse_after(n: int, raw: str | None) -> tuple[tuple[int, ...], str | None]:
         return (), None
     items = [x.strip() for x in raw.split(",")]
     if not all(x.isdigit() for x in items):
-        return (), f"段 {n} の `- {PLAN_AFTER_FIELD}:` は番号のコンマ区切りか `なし`: {raw.strip()}"
+        return (), f"フェーズ {n} の `- {PLAN_AFTER_FIELD}:` は番号のコンマ区切りか `なし`: {raw.strip()}"
     after = tuple(int(x) for x in items)
     if len(set(after)) != len(after) or any(not 1 <= x < n for x in after):
-        return (), f"段 {n} の `- {PLAN_AFTER_FIELD}:` は {n} より小さい番号を重ねずに並べる: {raw.strip()}"
+        return (), f"フェーズ {n} の `- {PLAN_AFTER_FIELD}:` は {n} より小さい番号を重ねずに並べる: {raw.strip()}"
     return tuple(sorted(after)), None
 
 
@@ -476,10 +476,10 @@ def _parse_touched(n: int, raw: str | None) -> tuple[tuple[str, ...], str | None
     for item in items:
         m = _PLAN_TOUCHED_ITEM.match(item)
         if m is None:
-            return (), f"段 {n} の `- {PLAN_TOUCHED_FIELD}:` は `` `パス` `` のコンマ区切り: {raw.strip()}"
+            return (), f"フェーズ {n} の `- {PLAN_TOUCHED_FIELD}:` は `` `パス` `` のコンマ区切り: {raw.strip()}"
         path = m.group(1)
         if path.startswith(("/", "~")) or ".." in path.split("/"):
-            return (), f"段 {n} の `- {PLAN_TOUCHED_FIELD}:` の {path} はリポジトリの根からの相対パスにする"
+            return (), f"フェーズ {n} の `- {PLAN_TOUCHED_FIELD}:` の {path} はリポジトリの根からの相対パスにする"
         paths.append(path)
     return tuple(paths), None
 
@@ -488,7 +488,7 @@ _PLAN_TOUCHED_ITEM = re.compile(r"^`([^`]+)`$")
 
 
 def _joined_after(specs: tuple[PlanStep, ...] | list[PlanStep]) -> list[tuple[int, ...]]:
-    """段ごとの前の段。最後の段はほかの段すべて。"""
+    """フェーズごとの前のフェーズ。最後のフェーズはほかのフェーズすべて。"""
     after = [s.after for s in specs]
     if after:
         after[-1] = tuple(range(1, len(after)))
@@ -496,7 +496,7 @@ def _joined_after(specs: tuple[PlanStep, ...] | list[PlanStep]) -> list[tuple[in
 
 
 def _ancestors(after: list[tuple[int, ...]]) -> list[set[int]]:
-    """段ごとに、その段より先に済む段の番号（`after` を辿った閉包）。`after[i]` は段 `i + 1` の前の段。"""
+    """フェーズごとに、そのフェーズより先に済むフェーズの番号（`after` を辿った閉包）。`after[i]` はフェーズ `i + 1` の前のフェーズ。"""
     result: list[set[int]] = []
     for deps in after:
         found: set[int] = set()
@@ -508,7 +508,7 @@ def _ancestors(after: list[tuple[int, ...]]) -> list[set[int]]:
 
 
 def _unordered_pairs(after: list[tuple[int, ...]]) -> list[tuple[int, int]]:
-    """どちらも他方より先に済むと決まっていない段の組 `(a, b)`（`a < b`）を番号の順に。`after[i]` は段 `i + 1` の前の段。"""
+    """どちらも他方より先に済むと決まっていないフェーズの組 `(a, b)`（`a < b`）を番号の順に。`after[i]` はフェーズ `i + 1` の前のフェーズ。"""
     ancestors = _ancestors(after)
     return [(a, b) for b in range(2, len(after) + 1) for a in range(1, b) if a not in ancestors[b - 1]]
 
@@ -518,7 +518,7 @@ def parallel_steps(
 ) -> tuple[list[tuple[int, int]], list[tuple[int, int, tuple[str, ...]]]]:
     """`(並列にできる組, 触るファイルが重なって外した組と重なったパス)`。
 
-    重なった組は番号の小さい段を先にして1本道にし、それで前後の決まった組も並列から外す。
+    重なった組は番号の小さいフェーズを先にして1本道にし、それで前後の決まった組も並列から外す。
     """
     after, serial = _serialized_after(specs)
     return _unordered_pairs(after), serial
@@ -527,7 +527,7 @@ def parallel_steps(
 def _serialized_after(
     specs: tuple[PlanStep, ...],
 ) -> tuple[list[tuple[int, ...]], list[tuple[int, int, tuple[str, ...]]]]:
-    """`(段ごとの前の段に、触るファイルの重なりで足した前後を加えたもの, 重なって外した組と重なったパス)`。"""
+    """`(フェーズごとの前のフェーズに、触るファイルの重なりで足した前後を加えたもの, 重なって外した組と重なったパス)`。"""
     after = _joined_after(specs)
     serial: list[tuple[int, int, tuple[str, ...]]] = []
     for a, b in _unordered_pairs(after):
@@ -539,7 +539,7 @@ def _serialized_after(
 
 
 def step_waits(specs: tuple[PlanStep, ...]) -> list[tuple[int, ...]]:
-    """段ごとに、走る前に済んでいる要る段（`parallel_steps` の前後）から、ほかの要る段の先に済むものを除いた番号。"""
+    """フェーズごとに、走る前に済んでいる要るフェーズ（`parallel_steps` の前後）から、ほかの要るフェーズの先に済むものを除いた番号。"""
     after, _ = _serialized_after(specs)
     ancestors = _ancestors(after)
     waits: list[tuple[int, ...]] = []
@@ -550,7 +550,7 @@ def step_waits(specs: tuple[PlanStep, ...]) -> list[tuple[int, ...]]:
 
 
 def parallel_files(specs: tuple[PlanStep, ...], n: int) -> tuple[str, ...]:
-    """段 `n` と並列の組（`parallel_steps`）になる段の触るファイルを、段の番号の順に重ねずに。"""
+    """フェーズ `n` と並列の組（`parallel_steps`）になるフェーズの触るファイルを、フェーズの番号の順に重ねずに。"""
     pairs, _ = parallel_steps(specs)
     others = sorted({b if a == n else a for a, b in pairs if n in (a, b)})
     return tuple(dict.fromkeys(p for o in others for p in specs[o - 1].files))
@@ -579,9 +579,9 @@ STEP_RETRO = "retrospect"
 STEP_SHIP = "ship"
 STEP_ARCHITECT = "architect"
 STEP_VERIFY = "verify"
-# pstack 流（設定の flow = pstack）の段の並び。レビュー・振り返りは出さない
+# pstack 流（設定の flow = pstack）のフェーズの並び。レビュー・振り返りは出さない
 PSTACK_STEP_NAMES = (STEP_ARCHITECT, STEP_IMPLEMENT, STEP_VERIFY, STEP_SHIP)
-# ワークフロースクリプトの段の名前。この4つのほかは名前がそのままプログレスバーの段の名前になる
+# ワークフロースクリプトのフェーズの名前。この4つのほかは名前がそのままプログレスバーのフェーズの名前になる
 DEFAULT_STEP_NAMES = (STEP_IMPLEMENT, STEP_ACCEPT, STEP_RETRO, STEP_SHIP)
 
 FLOW_DELEGATE = "delegate"
@@ -592,7 +592,7 @@ PLAN_MISSING_STATE = "missing"
 
 
 def _step_groups(specs: tuple[PlanStep, ...]) -> list[list[int]]:
-    """段の番号を読み順に、全組が並列の組に入る連続した段だけ1つにまとめた並び。"""
+    """フェーズの番号を読み順に、全組が並列の組に入る連続したフェーズだけ1つにまとめた並び。"""
     pairs, _ = parallel_steps(specs)
     free = set(pairs)
     groups: list[list[int]] = []
@@ -619,17 +619,17 @@ def work_plan_phases(
     titles: dict[str, str] | None = None,
     task_flow: str = layout.FLOW_SCRIPT,
 ) -> tuple[dict | None, str | None]:
-    """`work_plan` の引数（`phases`＝段の id と名前の `{id, name}`〔並列は配列〕・`current`・`finishedInGroup`・あれば `delegatedRange`・`skippedPhases`）。形が決まらなければ `(None, 理由)`。
+    """`work_plan` の引数（`phases`＝フェーズの id と名前の `{id, name}`〔並列は配列〕・`current`・`finishedInGroup`・あれば `delegatedRange`・`skippedPhases`）。形が決まらなければ `(None, 理由)`。
 
-    `flow` は `FLOW_DELEGATE`・`FLOW_MAIN`。振り返りの段は `steps` に `retrospect` があるときだけ。`through` はその段までと、それ以前を済ませた位置（省略は何も済んでいない）。
-    `also` は並列のまとまりの中で、`through` の後ろにあるが先に済んだ段の番号。
-    `steps` は段の名前（旧いスキルの全名も短い名前に読む）で、空なら `DEFAULT_STEP_NAMES` の順。`skipped` は済んだ段のうち飛ばした段の名前。
-    `widen_range` が真なら、範囲が確定しているとき、実装の直後に続くレビュー・振り返りの段も `delegatedRange` の `count` に数える。
+    `flow` は `FLOW_DELEGATE`・`FLOW_MAIN`。振り返りのフェーズは `steps` に `retrospect` があるときだけ。`through` はそのフェーズまでと、それ以前を済ませた位置（省略は何も済んでいない）。
+    `also` は並列のまとまりの中で、`through` の後ろにあるが先に済んだフェーズの番号。
+    `steps` はフェーズの名前（旧いスキルの全名も短い名前に読む）で、空なら `DEFAULT_STEP_NAMES` の順。`skipped` は済んだフェーズのうち飛ばしたフェーズの名前。
+    `widen_range` が真なら、範囲が確定しているとき、実装の直後に続くレビュー・振り返りのフェーズも `delegatedRange` の `count` に数える。
     `task_flow`（設定の `flow`。`flow` の `delegate`／`main` とは別）が `pstack` なら `steps`・`titles`・`widen_range` を読まず、
     `architect`・`impl-<n>`・`verify`・`ship` の並び（計画が要るときは `plan` を設計の前）にし、`delegatedRange` は設計から検証まで
-    （`first` は設計の位置、`count` は実装の段の数 + 2）。レビュー・振り返りの段は出さない。
-    `titles` は独自の段（`workflow-step` の印のあるスキル）の全名 → 段の名前。`steps` の値が `titles` にあれば id が全名・名前が
-    `titles[値]`・`through` で指す名前が全名の1段にし、`delegatedRange` には数えない。`titles` に無く組み込みの段でもマージでもない値は段にしない。
+    （`first` は設計の位置、`count` は実装のフェーズの数 + 2）。レビュー・振り返りのフェーズは出さない。
+    `titles` は独自のフェーズ（`workflow-step` の印のあるスキル）の全名 → フェーズの名前。`steps` の値が `titles` にあれば id が全名・名前が
+    `titles[値]`・`through` で指す名前が全名の1フェーズにし、`delegatedRange` には数えない。`titles` に無く組み込みのフェーズでもマージでもない値はフェーズにしない。
     """
     custom = titles or {}
     entries: list[str | list[str]] = []
@@ -709,7 +709,7 @@ def work_plan_phases(
     if flow != "delegate":
         range_out = None
     if not entries:
-        return None, "並びから組める段が無い"
+        return None, "並びから組めるフェーズが無い"
     finished: set[str] = set()
     if through is not None:
         flat = [k for entry in keys for k in entry]
@@ -721,20 +721,20 @@ def work_plan_phases(
         else:
             target = through
         if target not in flat:
-            return None, f"段 {through} は並びに無い（{' '.join(str(p) for p in entries)}）"
+            return None, f"フェーズ {through} は並びに無い（{' '.join(str(p) for p in entries)}）"
         finished = set(flat[: flat.index(target) + 1])
     for n in also:
         if f"#{n}" not in {k for entry in keys for k in entry}:
-            return None, f"--also の段 {n} は並びに無い"
+            return None, f"--also のフェーズ {n} は並びに無い"
         finished.add(f"#{n}")
     current = 0
     while current < len(keys) and all(k in finished for k in keys[current]):
         current += 1
     if current == len(keys):
-        return None, f"全部済みにする指定は渡せない（最後の段 {entries[-1]} を閉じるのは report の workPlanClosing）"
+        return None, f"全部済みにする指定は渡せない（最後のフェーズ {entries[-1]} を閉じるのは report の workPlanClosing）"
     in_group = [n for n, k in zip(entries[current], keys[current]) if k in finished] if isinstance(entries[current], list) else []
     if len([k for k in finished if k not in keys[current]]) != sum(len(e) for e in keys[:current]):
-        return None, "--also の段は、今のまとまりの中のものだけ指せる"
+        return None, "--also のフェーズは、今のまとまりの中のものだけ指せる"
     key_of = {
         name: key
         for entry, entry_keys in zip(entries, keys)
@@ -742,9 +742,9 @@ def work_plan_phases(
     }
     for name in skipped:
         if name not in key_of:
-            return None, f"飛ばした段 {name} は並びに無い"
+            return None, f"飛ばしたフェーズ {name} は並びに無い"
         if key_of[name] not in finished:
-            return None, f"飛ばした段 {name} はまだ済んでいない"
+            return None, f"飛ばしたフェーズ {name} はまだ済んでいない"
     phases_out = [
         [{"id": i, "name": n} for i, n in zip(entry_ids, entry)]
         if isinstance(entry, list)
@@ -834,7 +834,7 @@ LARGE_PLAN_STEPS = 4
 
 
 def large_plan_reason(body: str) -> str | None:
-    """名指すファイルが `LARGE_PLAN_FILES` 件を超える、または段が `LARGE_PLAN_STEPS` を超える計画の理由。
+    """名指すファイルが `LARGE_PLAN_FILES` 件を超える、またはフェーズが `LARGE_PLAN_STEPS` を超える計画の理由。
 
     当たった側だけ書く。どちらかの読みが失敗する本文（空の `--hold` など）は数えられないので `None`。
     """
@@ -846,7 +846,7 @@ def large_plan_reason(body: str) -> str | None:
     if len(files) > LARGE_PLAN_FILES:
         reasons.append(f"名指すファイル {len(files)} 件（{LARGE_PLAN_FILES} まで）")
     if len(steps) > LARGE_PLAN_STEPS:
-        reasons.append(f"段 {len(steps)}（{LARGE_PLAN_STEPS} まで）")
+        reasons.append(f"フェーズ {len(steps)}（{LARGE_PLAN_STEPS} まで）")
     return "、".join(reasons) or None
 
 
@@ -990,7 +990,7 @@ _GREEN_WORD = re.compile(r"緑|通す|通るまで")
 
 
 def red_steps(body: str) -> tuple[int, ...]:
-    """`## やること` の最後でない段のうち、赤で終わる旨の語があり、緑にする旨の語が無い段の番号。
+    """`## やること` の最後でないフェーズのうち、赤で終わる旨の語があり、緑にする旨の語が無いフェーズの番号。
 
     語の組は少なく保つ（見逃しを許し、誤検出を避ける）。`### 名指すファイル`・`### 作業先` の節は読まない。
     """
@@ -1012,7 +1012,7 @@ _MAIN_ONLY_TOOL = re.compile(rf"(?<![A-Za-z0-9])({'|'.join(MAIN_ONLY_TOOLS)})(?!
 
 
 def main_only_tools(body: str) -> tuple[str, ...]:
-    """`## やること` の段の本文に出る、委譲先に無い道具の名（`MAIN_ONLY_TOOLS`）を出た順に重ねず返す。
+    """`## やること` のフェーズの本文に出る、委譲先に無い道具の名（`MAIN_ONLY_TOOLS`）を出た順に重ねず返す。
 
     `### 名指すファイル`・`### 作業先` の節は読まない。大文字小文字を区別し、英数字が隣に続く語の一部は数えない。
     """
@@ -1032,7 +1032,7 @@ _DOCS_WORD = re.compile(r"(?<![A-Za-z])ADR(?![A-Za-z])|(?<![A-Za-z])docs(?![A-Za
 
 
 def acceptance_id_docs_lines(body: str) -> tuple[int, ...]:
-    """`## 完了条件` の節の行のうち、課題の ID を言う語と文書の置き場を言う語が並ぶ行の番号（節の中身の先頭を1とする）。"""
+    """`## 完了条件` の節の行のうち、課題の ID を言う語と文書の配置先を言う語が並ぶ行の番号（節の中身の先頭を1とする）。"""
     lines = section_content(body, ACCEPTANCE_HEADING).split("\n")
     return tuple(n for n, line in enumerate(lines, 1) if _ID_WORD.search(line) and _DOCS_WORD.search(line))
 

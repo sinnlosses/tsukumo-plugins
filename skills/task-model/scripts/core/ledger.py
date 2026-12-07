@@ -1,7 +1,7 @@
 """共有の `.git` の中（か `TW_STATE_DIR`）に置く台帳の流れの記録（`flow/`）、`tw sync` の錠、作業ツリーごとの着手の一覧。
 
 台帳はクローンに1つ（`git rev-parse --path-format=absolute --git-common-dir` の下）で、コミットしないので主ブランチを動かさない。
-git の情報は `gitinfo.py`、作業ツリーごとの記録の置き場は `stamps.py`。
+git の情報は `gitinfo.py`、作業ツリーごとの記録の保存先は `stamps.py`。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ AGENT_TASKS_DIR_NAME = "task-agent-tasks"
 
 
 def ledger_root(cwd: str | None = None) -> str:
-    """流れの記録（`flow/`）を置く台帳の置き場。`TW_STATE_DIR` があればその下の台帳（`_state_ledger_root`）、
+    """流れの記録（`flow/`）を置く台帳の保存先。`TW_STATE_DIR` があればその下の台帳（`_state_ledger_root`）、
     無ければ共有の git dir の `task-workflow/`。"""
     state = _state_ledger_root(cwd)
     return state if state is not None else os.path.join(gitinfo.git_common_dir(cwd), LEDGER_DIR_NAME)

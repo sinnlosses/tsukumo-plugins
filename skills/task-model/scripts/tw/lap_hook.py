@@ -1,11 +1,11 @@
-"""`tw lap-hook`: Claude Code の hook の入力（stdin の JSON）から、オーケストレーターの段の頭の `lap` を台帳に書く。
+"""`tw lap-hook`: Claude Code の hook の入力（stdin の JSON）から、オーケストレーターのフェーズの頭の `lap` を台帳に書く。
 
-- `SubagentStart` で、`agent_type` の最後の `:` より後ろが `IMPLEMENTER_TYPES` のもの → 段 `delegate` の `start`
-- `SubagentStart` で、`agent_type` の最後の `:` より後ろが `retrospector` のもの → 段 `retro` の `start`（ワークフロースクリプトの振り返りの agent）
-- `SubagentStop` で、`agent_type` の最後の `:` より後ろが `acceptor` のもの → 段 `review` の `end`（開いているときだけ）
-- `SubagentStop` で、`agent_type` の最後の `:` より後ろが `retrospector` のもの → 段 `retro` の `end`（開いているときだけ）
+- `SubagentStart` で、`agent_type` の最後の `:` より後ろが `IMPLEMENTER_TYPES` のもの → フェーズ `delegate` の `start`
+- `SubagentStart` で、`agent_type` の最後の `:` より後ろが `retrospector` のもの → フェーズ `retro` の `start`（ワークフロースクリプトの振り返りの agent）
+- `SubagentStop` で、`agent_type` の最後の `:` より後ろが `acceptor` のもの → フェーズ `review` の `end`（開いているときだけ）
+- `SubagentStop` で、`agent_type` の最後の `:` より後ろが `retrospector` のもの → フェーズ `retro` の `end`（開いているときだけ）
 
-書くのは入力の `cwd` の作業ツリーの着手の記録がちょうど1件で、その段が開いていないときだけ。`delegate` は `accept` が
+書くのは入力の `cwd` の作業ツリーの着手の記録がちょうど1件で、そのフェーズが開いていないときだけ。`delegate` は `accept` が
 開いているあいだは書かず、`retro` は `accept` の最後の端が `end` のときだけ書く。
 ワークフローの run で `tw flow-result --transcript-dir` が `flow_stage` を書いた着手では、集計はここで書く `delegate`・`review`・`retro` の `lap` を読まない。
 
@@ -23,7 +23,7 @@ import ledger
 import metrics
 import tw_base
 
-# `no-delegate` は改名前の実装役の名前。vendor に古い版の `task-flow` が残るあいだ、その起動も段 `delegate` に数える
+# `no-delegate` は改名前の実装役の名前。vendor に古い版の `task-flow` が残るあいだ、その起動もフェーズ `delegate` に数える
 IMPLEMENTER_TYPES = ("implementer", "no-delegate", "general-purpose")
 ACCEPTOR_TYPE = "acceptor"
 RETROSPECTOR_TYPE = "retrospector"
@@ -51,7 +51,7 @@ def _short_name(value: object) -> str | None:
 
 
 def _stage(payload: dict) -> tuple[str, str] | None:
-    """`(段, 端)`。書くものが無ければ `None`。"""
+    """`(フェーズ, 端)`。書くものが無ければ `None`。"""
     event = payload.get("hook_event_name")
     if event == "SubagentStart" and _short_name(payload.get("agent_type")) in IMPLEMENTER_TYPES:
         return "delegate", "start"

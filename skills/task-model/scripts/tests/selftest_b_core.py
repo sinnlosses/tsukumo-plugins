@@ -147,7 +147,7 @@ def test_backup() -> None:
         new(main_path, "残す")
         r = run_task(wt1, "backup")
         target = os.path.join(env()["XDG_DATA_HOME"], "task-workflow", "base")
-        check("既定の置き場へ bd backup と bd export を取る", r.returncode == 0 and r.stdout.startswith(f"BACKUP\tOK\t{target}")
+        check("既定の保存先へ bd backup と bd export を取る", r.returncode == 0 and r.stdout.startswith(f"BACKUP\tOK\t{target}")
               and os.path.exists(os.path.join(target, "issues.jsonl"))
               and os.path.isdir(os.path.join(target, "dolt")), r.stdout + r.stderr)
     with tempfile.TemporaryDirectory() as tmp:
