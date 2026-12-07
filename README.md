@@ -149,8 +149,8 @@ Playwright は対象のリポジトリの `node_modules` から読み、無け�
 /plugin install tsukumo-architecture-map@tsukumo-plugins
 ```
 
-スキルは `tsukumo-architecture-map:architecture-map`。地図の定義（TOML）と dependency-cruiser の JSON から、小のモジュール・実際のエッジ・ずれを抽出と照合で作り、定義が無いリポジトリでは大・中のモジュールを下書きする手順を持つ。
-**初版で地図を作れるのは、dependency-cruiser で依存を抽出できる JS・TS のリポジトリだけ**で、Python 3.13 以降が要る。契約は版 1（正典は tsukumo の `docs/architecture/architecture-map.md`）。
+スキルは `tsukumo-architecture-map:architecture-map`。地図の定義（TOML）と dependency-cruiser の JSON（Scala では同じ形の JSON を同梱の抽出器 `scala_dependencies.py` が書く）から、小のモジュール・実際のエッジ・ずれを抽出と照合で作り、定義が無いリポジトリでは大・中のモジュールを下書きする手順を持つ。
+**地図を作れるのは、dependency-cruiser で依存を抽出できる JS・TS のリポジトリと、同梱の抽出器で依存を抽出する Scala のリポジトリ**で、Python 3.13 以降が要る。契約は版 1（正典は tsukumo の `docs/architecture/architecture-map.md`）。
 tsukumo がいなくても動き、タスク運用の `tw`・Beads・hook には触らない。自己テストは `./check.sh` の段（`plugins/tsukumo-architecture-map/` に当たるとき）が流す。
 
 ## `.git` が読み取り専用の sandbox で打つとき

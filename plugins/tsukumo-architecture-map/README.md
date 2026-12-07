@@ -5,7 +5,8 @@
 
 ## 範囲
 
-- **初版で地図を作れるのは、dependency-cruiser で依存を抽出できる JS・TS のリポジトリだけ**。ほかの言語の抽出器は後から足す
+- **地図を作れるのは、dependency-cruiser で依存を抽出できる JS・TS のリポジトリと、同梱の抽出器（`scala_dependencies.py`）で依存を抽出する Scala のリポジトリ**。ほかの言語の抽出器は後から足す
+- Scala の抽出器はコンパイルせず字句で読む。同じパッケージとワイルドカードの import の名前は本文の語で照合し、無名の `given`・`extension` のメソッドは追わない（限界は `skills/architecture-map/SKILL.md` の手順 1）
 - Python 3.13 以降が要る（モジュールに属するかの判定に `glob.translate` を使う）。標準ライブラリだけで動く
 
 ## 契約
@@ -18,13 +19,13 @@
 
 | 役 | 内容 |
 | --- | --- |
-| 抽出 | dependency-cruiser の JSON から、小のモジュール（ディレクトリ）と実際のエッジ（ファイルの組の本数つき）を作る |
+| 抽出 | dependency-cruiser の JSON（Scala では同じ形の JSON を `scala_dependencies.py` が書く）から、小のモジュール（ディレクトリ）と実際のエッジ（ファイルの組の本数つき）を作る |
 | 照合 | 人が直す地図の定義の大・中のモジュールと意図したエッジを抽出と比べ、契約の7種類のずれを出す |
 | 集計 | 変更履歴（`git log`）と実際のエッジから、循環依存・隠れた結合・不安定な基盤・理由の網羅の物差しと兆候を数える。成果の入力（`--outcomes`）があれば、受け入れのやり直しが多いモジュール（成果）も数える |
 | 下書き | 地図の定義が無いリポジトリで、ディレクトリと文書から大・中のモジュールを AI が下書きする（スキル） |
 
 スキルは `tsukumo-architecture-map:architecture-map`。手順と定義の書き方は `skills/architecture-map/SKILL.md`、スクリプトは
-`skills/architecture-map/scripts/architecture_map.py`（自己テストは同じ場所の `architecture_map_selftest.py`）。
+`skills/architecture-map/scripts/architecture_map.py` と Scala の抽出器 `scala_dependencies.py`（自己テストは同じ場所の `architecture_map_selftest.py`）。
 
 ```
 /plugin install tsukumo-architecture-map@tsukumo-plugins
@@ -32,7 +33,7 @@
 
 ## 入力と出力
 
-- 入力: 地図の定義（TOML。人が直す。このスクリプトは書き換えない）と、dependency-cruiser の JSON（`--output-type json`）
+- 入力: 地図の定義（TOML。人が直す。このスクリプトは書き換えない）と、dependency-cruiser の JSON（`--output-type json`）か、Scala のリポジトリで `scala_dependencies.py` が書く同じ形の JSON（`modules[].source`・`dependencies[].resolved`。依存の規則は無い）
 - 出力: `.architecture-map.json`。一時ファイルに書いてから名前を替えて置く。同じ入力からは同じバイト列を書く
 - 区画（任意）: 定義の頭の欄のあとの `[[lanes]]`（`id`・`title`・`kind = "runtime" | "crosscut" | "external"`）と大のモジュールの `lane` を、地図のファイルの頭の `lanes`（`overview` と `boxes` のあいだ）とモジュールの `lane` へ写す。書かない定義からは今と同じファイルが出る。決まりは tsukumo の `docs/architecture/adr/0085-architecture-map-lanes.md`
 - エントリポイント（任意）: モジュールの `entrypoints`（読み始めるファイルのパスの配列）を地図のファイルのモジュールへ写す。定義に書いたものが最優先で、モジュールの `paths` に当たらないものは書き出さずに止める。書かなければ、モジュールの `paths` の共通の頭のディレクトリの直下から `index.*` → ディレクトリと同名 → `main.*` の順で最初の1つを選び、無ければ欄を書かない（外の世界のモジュールには書かない）。決まりは tsukumo の `docs/architecture/adr/0089-architecture-map-entrypoints.md`

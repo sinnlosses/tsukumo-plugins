@@ -965,6 +965,218 @@ class ArchitectureMapTest(unittest.TestCase):
             self.assertNotIn("measures", json.loads(read_bytes(os.path.join(tmp, "off.json"))))
 
 
+SCALA_SOURCES = {
+    "src/shop/Root.scala": "package shop\n\nobject Root\n",
+    "src/shop/money/Price.scala": "package shop.money\n\nfinal case class Price(amount: Int)\n",
+    "src/shop/money/Coin.scala": "package shop.money\n\nsealed trait Coin\n",
+    "src/shop/stock/Item.scala": "package shop.stock\n\nclass Item\n",
+    "src/shop/stock/Shelf.scala": "package shop.stock\n\nobject Shelf\n",
+    "src/shop/stock/Unused.scala": "package shop.stock\n\nclass Unused\n",
+    "src/shop/order/Order.scala": (
+        "package shop.order\n\n"
+        "import shop.money.{Price, Coin => Token}\n"
+        "import shop.stock._\n\n"
+        "case class Order(price: Price, token: Token, item: Item, shelf: Shelf.type)\n"
+    ),
+    "src/shop/order/Token.scala": "package shop.order\n\nobject Token\n",
+    "src/shop/order/Tax.scala": (
+        "package shop.order\n\n"
+        "import shop.money.Coin as Cash\n\n"
+        "object Tax:\n"
+        "  def of(order: Order, cash: Cash): Int = 0\n"
+    ),
+    "src/shop/order/Note.scala": r'''package shop.order
+
+import shop.stock._
+import shop.money.*
+
+/* Order /* Item */ Shelf */
+// Unused
+class Note:
+  val a = """Order "Item" Shelf"""
+  val b = s"Order ${Tax.hashCode} Item"
+  val c = "Shelf \" Unused"
+  val d = ('"', "Item")
+  val e = s"$$Item $Price"
+''',
+    "src/shop/api/Api.scala": (
+        "package shop\n"
+        "package api\n\n"
+        "import order.Order\n"
+        "import shop.stock.{Unused => _}\n\n"
+        "class Api(root: Root.type, order: Order)\n"
+    ),
+    "src/shop/util/Util.scala": (
+        "package shop {\n"
+        "  package util {\n"
+        "    object Util {\n"
+        "      class Hidden\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    ),
+    "src/shop/util/Use.scala": "package shop.util\n\nclass Use(u: Util.type)\n",
+    "src/shop/util/Peek.scala": "package shop.util\n\nclass Peek(h: Hidden)\n",
+    "src/shop/tools/package.scala": "package shop\n\npackage object tools {\n  def toolHelp: Int = 1\n}\n",
+    "src/shop/tools/Hammer.scala": (
+        "package shop.tools\n\n"
+        "import _root_.shop.Root\n"
+        "import shop.money.Price.apply\n\n"
+        "class Hammer {\n"
+        "  val n = toolHelp\n"
+        "}\n"
+    ),
+    "src/shop/line/Line.scala": (
+        "package shop.line\n\n"
+        "trait Line:\n"
+        "  def nested: Int\n"
+        "  val inner = 1\n\n"
+        "def topDef: Int = 2\n"
+    ),
+    "src/shop/line/UseTop.scala": "package shop.line\n\nval usesTop = topDef\n",
+    "src/shop/line/UseNested.scala": "package shop.line\n\nclass UseNested(l: Any):\n  def total = nested + inner\n",
+}
+
+SCALA_IGNORED = {
+    "src/target/Gen.scala": "package shop.order\n\nobject Gen { val o: Order = null }\n",
+    ".metals/Cache.scala": "package shop.order\n\nobject Cache { val o: Order = null }\n",
+    "src/shop/README.md": "Order\n",
+}
+
+PRICE, COIN = "src/shop/money/Price.scala", "src/shop/money/Coin.scala"
+ITEM, SHELF = "src/shop/stock/Item.scala", "src/shop/stock/Shelf.scala"
+ROOT, ORDER, TAX = "src/shop/Root.scala", "src/shop/order/Order.scala", "src/shop/order/Tax.scala"
+
+SCALA_EXPECTED = {
+    ROOT: [],
+    PRICE: [],
+    COIN: [],
+    ITEM: [],
+    SHELF: [],
+    "src/shop/stock/Unused.scala": [],
+    ORDER: [PRICE, COIN, ITEM, SHELF],
+    "src/shop/order/Token.scala": [],
+    TAX: [COIN, ORDER],
+    "src/shop/order/Note.scala": [TAX, PRICE],
+    "src/shop/api/Api.scala": [ORDER, ROOT],
+    "src/shop/util/Util.scala": [],
+    "src/shop/util/Use.scala": ["src/shop/util/Util.scala"],
+    "src/shop/util/Peek.scala": [],
+    "src/shop/tools/package.scala": [],
+    "src/shop/tools/Hammer.scala": ["src/shop/tools/package.scala", ROOT, PRICE],
+    "src/shop/line/Line.scala": [],
+    "src/shop/line/UseTop.scala": ["src/shop/line/Line.scala"],
+    "src/shop/line/UseNested.scala": [],
+}
+
+
+SCALA_DEFINITION = """
+overview = "架空の店の Scala のサービス。API が注文を受け、注文の層が商品と金額を読む。"
+
+[[boxes]]
+id = "front"
+summary = "外からの要求と道具"
+
+  [[boxes.children]]
+  id = "api"
+  summary = "要求を受ける"
+  paths = ["src/shop/api/**"]
+
+  [[boxes.children]]
+  id = "kit"
+  summary = "道具と補助"
+  paths = ["src/shop/tools/**", "src/shop/util/**"]
+
+[[boxes]]
+id = "core"
+summary = "注文の決まりを持つ"
+
+  [[boxes.children]]
+  id = "order"
+  summary = "注文を扱う"
+  paths = ["src/shop/order/**"]
+
+  [[boxes.children]]
+  id = "catalog"
+  summary = "商品と金額"
+  paths = ["src/shop/*.scala", "src/shop/money/**", "src/shop/stock/**", "src/shop/line/**"]
+
+[[edges]]
+from = "front"
+to = "core"
+
+[[edges]]
+from = "order"
+to = "catalog"
+"""
+
+
+def write_tree(root, files):
+    for name, text in files.items():
+        path = os.path.join(root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+
+def scala_cli(cwd, *directories):
+    done = subprocess.run(
+        [sys.executable, os.path.join(HERE, "scala_dependencies.py"), *directories],
+        cwd=cwd, capture_output=True, text=True,
+    )
+    return done.returncode, done.stdout, done.stderr
+
+
+def depcruise_shape(edges):
+    return {
+        "modules": [
+            {"source": source, "dependencies": [{"resolved": t} for t in sorted(targets)]}
+            for source, targets in sorted(edges.items())
+        ]
+    }
+
+
+class ScalaDependenciesTest(unittest.TestCase):
+    def test_edges_follow_imports_and_package_names_outside_comments_and_strings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_tree(tmp, {**SCALA_SOURCES, **SCALA_IGNORED})
+            code, out, err = scala_cli(tmp, "src")
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(json.loads(out), depcruise_shape(SCALA_EXPECTED))
+            self.assertEqual(scala_cli(tmp), (0, out, ""))
+
+    def test_extracted_json_writes_the_map_in_the_contract_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_tree(tmp, SCALA_SOURCES)
+            _, out, _ = scala_cli(tmp, "src")
+        dep = json.loads(out)
+        doc, _ = am.build(definition(SCALA_DEFINITION), dep, COMMIT)
+        self.assertEqual(doc["findings"], [])
+        self.assertTrue(conserved(doc, SCALA_EXPECTED))
+        self.assertEqual(
+            sorted(s["id"] for s in small_boxes(doc)),
+            ["src/shop", "src/shop/api", "src/shop/line", "src/shop/money", "src/shop/order", "src/shop/stock", "src/shop/tools", "src/shop/util"],
+        )
+        self.assertEqual(
+            doc["edges"]["actual"],
+            [
+                {"from": "src/shop/api", "to": "src/shop", "count": 1},
+                {"from": "src/shop/api", "to": "src/shop/order", "count": 1},
+                {"from": "src/shop/order", "to": "src/shop/money", "count": 4},
+                {"from": "src/shop/order", "to": "src/shop/stock", "count": 2},
+                {"from": "src/shop/tools", "to": "src/shop", "count": 1},
+                {"from": "src/shop/tools", "to": "src/shop/money", "count": 1},
+            ],
+        )
+        self.assertEqual({e["origin"] for e in doc["edges"]["intended"]}, {"definition"})
+
+    def test_missing_directory_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = scala_cli(tmp, "src")
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(len(err.splitlines()), 1)
+
+
 def git(cwd, *args, date=None):
     env = {
         **os.environ,
