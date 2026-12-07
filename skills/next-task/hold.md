@@ -9,7 +9,7 @@
    3. 決まったら、`tw show T-xxx` の本文の `## 決まっていること（蒸し返さない）` に答えを日付と
       「ユーザー決定」を添えて書き足し（「なし」なら置き換える。front matter は除く）、
       `tw edit T-xxx --status todo --body-file -` で渡す（コミットも `ship` も要らない）
-   4. `tw claim T-xxx` で着手の印を立てる。`CLAIMED` なら、その行を受け取った印として `SKILL.md` の手順5へ進む
+   4. `tw claim T-xxx` で着手を登録する。`CLAIMED` なら、その行を受け取った印として `SKILL.md` の手順5へ進む
       （決めた答えが本文にあるので、ここからは通常のタスクと同じく委譲してよい）。
       `CLAIMED` 以外なら、行を添えて終了する（`DIRTY`・`UNSHIPPED` などの意味は `task-model` の `tw-reference.md` の表）。
       「やらない」と決まったときも同じく `todo` に戻し、`claim` のあと `ship.md` の手順 1 で `--dropped` にする

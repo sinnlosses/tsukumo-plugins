@@ -38,7 +38,7 @@ def git_common_dir(cwd: str | None = None) -> str:
 
 def git_dir(cwd: str | None = None) -> str:
     """この作業ツリー**だけ**の git dir（共有の `git_common_dir` とは違う。連結した
-    作業ツリーでは `<共通の git dir>/worktrees/<名前>`）。作業ツリーの控えの最も古い置き場。"""
+    作業ツリーでは `<共通の git dir>/worktrees/<名前>`）。作業ツリーの記録の最も古い置き場。"""
     return _git(["rev-parse", "--path-format=absolute", "--git-dir"], cwd)
 
 
@@ -88,7 +88,7 @@ def dirty_paths(cwd: str | None = None) -> list[str]:
 
 
 def head_sha_or_none(cwd: str | None = None) -> str | None:
-    """`git rev-parse HEAD`。引けなければ `None`（`claim` が `head` を控えずに済ませる）。"""
+    """`git rev-parse HEAD`。引けなければ `None`（`claim` が `head` を記録せずに済ませる）。"""
     r = gitcmd.run(["rev-parse", "HEAD"], cwd)
     return r.stdout.strip() if r.returncode == 0 else None
 

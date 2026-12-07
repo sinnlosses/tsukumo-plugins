@@ -33,7 +33,7 @@ def test_verify_refuses_unplanned_work() -> None:
         write(os.path.join(wt1, "work.txt"), "x\n")
         r = run_task(wt1, "verify")
         r2 = run_task(wt1, "verify-check")
-        check("空のまま作業があれば PLAN_MISSING（終了コード10）で、検証コマンドを打たず控えを消す", r.returncode == 10
+        check("空のまま作業があれば PLAN_MISSING（終了コード10）で、検証コマンドを打たず記録を消す", r.returncode == 10
               and r.stdout.startswith("PLAN_MISSING\tT-110\t") and "--after-work" in r.stdout
               and "verified" not in r.stdout and r2.stdout.strip() == "NOT_VERIFIED\tnone", r.stdout + r2.stdout + r.stderr)
 
@@ -71,7 +71,7 @@ VERIFY_SCRIPT = (
 
 @weight(22)
 def test_verify_stamp() -> None:
-    say("task.py verify・verify-check: 検証が通った中身の鍵を控え、同じなら省いてよいと判定する")
+    say("task.py verify・verify-check: 検証が通った中身の鍵を記録し、同じなら省いてよいと判定する")
     with tempfile.TemporaryDirectory() as tmp:
         _main, wt1, wt2 = make_repo(tmp, branch="切らない", verify="`sh verify.sh`")
         write(os.path.join(wt1, "verify.sh"), VERIFY_SCRIPT)
@@ -86,7 +86,7 @@ def test_verify_stamp() -> None:
                 raise RuntimeError(f"verify-check が失敗: {r.stdout}{r.stderr}")
             return r.stdout.strip()
 
-        check("控えが無ければ NOT_VERIFIED none", verify_check() == "NOT_VERIFIED\tnone")
+        check("記録が無ければ NOT_VERIFIED none", verify_check() == "NOT_VERIFIED\tnone")
 
         write(os.path.join(wt1, "staged.txt"), "stage\n")
         git(wt1, "add", "staged.txt")
@@ -109,7 +109,7 @@ def test_verify_stamp() -> None:
         check("最後の行だけで判定が取れる", r.stdout.splitlines()[-1] == first, r.stdout)
         check("本物の index（中身・stage）は変わらない", index_state() == before)
         tree = first.split("\t")[1]
-        check("控えた中身と同じなら VERIFIED_SAME", verify_check() == f"VERIFIED_SAME\t{tree}")
+        check("記録した中身と同じなら VERIFIED_SAME", verify_check() == f"VERIFIED_SAME\t{tree}")
 
         write(os.path.join(wt1, "ignored", "cache.bin"), "x\n")
         check("gitignore の対象を足しても鍵は変わらない", verify_check() == f"VERIFIED_SAME\t{tree}")
@@ -136,7 +136,7 @@ def test_verify_stamp() -> None:
         check("追跡中のファイルの削除で鍵が変わる", verify_check() == "NOT_VERIFIED\tcontent")
         write(os.path.join(wt1, "shared.txt"), "line1\nline2\n")
         check("index はここまでの照合でも変わらない", index_state() == before)
-        check("別の作業ツリーは控えを共有しない", verify_check(wt2) == "NOT_VERIFIED\tnone")
+        check("別の作業ツリーは記録を共有しない", verify_check(wt2) == "NOT_VERIFIED\tnone")
 
         write(os.path.join(wt1, "ignored", "fail"), "x\n")
         r = run_task(wt1, "verify")
@@ -144,18 +144,18 @@ def test_verify_stamp() -> None:
               and r.stdout.startswith("VERIFY_NOT_PASSED\t") and "fail" in r.stdout, r.stdout + r.stderr)
         check("落ちた回も最後の行だけで判定が取れる", r.stdout.splitlines()[-1] == r.stdout.splitlines()[0]
               and r.stdout.splitlines()[-1].startswith("VERIFY_NOT_PASSED\t"), r.stdout)
-        check("落ちた回は控えを消す", verify_check() == "NOT_VERIFIED\tnone")
+        check("落ちた回は記録を消す", verify_check() == "NOT_VERIFIED\tnone")
         os.remove(os.path.join(wt1, "ignored", "fail"))
         r = run_task(wt1, "verify")
-        check("打ち直して通れば同じ木で控える", r.returncode == 0 and r.stdout.startswith(f"VERIFIED\t{tree}\t"), r.stdout)
+        check("打ち直して通れば同じ木で記録する", r.returncode == 0 and r.stdout.startswith(f"VERIFIED\t{tree}\t"), r.stdout)
 
         write(os.path.join(wt1, "ignored", "touch"), "x\n")
         r = run_task(wt1, "verify")
-        check("検証のあいだに中身が変われば VERIFIED_UNSTAMPED（控えない）", r.returncode == 0
+        check("検証のあいだに中身が変われば VERIFIED_UNSTAMPED（記録しない）", r.returncode == 0
               and r.stdout.startswith("VERIFIED_UNSTAMPED\t"), r.stdout + r.stderr)
         check("VERIFIED_UNSTAMPED も最後の行だけで判定が取れる",
               r.stdout.splitlines()[-1].startswith("VERIFIED_UNSTAMPED\t"), r.stdout)
-        check("VERIFIED_UNSTAMPED のあとは控えが無い", verify_check() == "NOT_VERIFIED\tnone")
+        check("VERIFIED_UNSTAMPED のあとは記録が無い", verify_check() == "NOT_VERIFIED\tnone")
         os.remove(os.path.join(wt1, "ignored", "touch"))
         os.remove(os.path.join(wt1, "out.txt"))
 
@@ -228,7 +228,7 @@ def _commit_and_ship(wt: str, tmp: str, *paths: str) -> subprocess.CompletedProc
 
 
 def test_verify_folds_base_before_check() -> None:
-    say("task.py verify: main が進んでいれば未コミットの中身ごと取り込んでから検証し、受け入れの検証は1回で済む")
+    say("task.py verify: main が進んでいれば未コミットの中身ごと取り込んでから検証し、レビューの検証は1回で済む")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1 = _fold_repo(tmp)
         claim_head = git(wt1, "rev-parse", "HEAD").stdout.strip()
@@ -249,7 +249,7 @@ def test_verify_folds_base_before_check() -> None:
         check("同じファイルの別の行の変更は両方残る", notes == "A\nb\nc\nd\nE\n", notes)
         check("main だけのファイルも取り込む", os.path.exists(os.path.join(wt1, "other.txt")))
         r = run_task(wt1, "verify-check")
-        check("取り込んだあとの中身の控えで VERIFIED_SAME", r.stdout.startswith("VERIFIED_SAME\t"), r.stdout)
+        check("取り込んだあとの中身の記録で VERIFIED_SAME", r.stdout.startswith("VERIFIED_SAME\t"), r.stdout)
 
         r = _commit_and_ship(wt1, tmp, "notes.txt", "work.txt")
         check("ship は付け替えずに送る（verify=skipped）", r.returncode == 0 and r.stdout.startswith("SHIPPED\t")
@@ -278,7 +278,7 @@ def _object_files(main_path: str) -> list[str]:
 
 
 def test_verify_uses_preship_command_for_stamp() -> None:
-    say("task.py verify: 送る前の検証コマンドの行があっても、検証コマンド（verify）を打ち、その控えで verify-check が判定する")
+    say("task.py verify: 送る前の検証コマンドの行があっても、検証コマンド（verify）を打ち、その記録で verify-check が判定する")
     with tempfile.TemporaryDirectory() as tmp:
         write(os.path.join(tmp, "preship.sh"), "echo x >> ../preship-count.log\n")
         _main, wt1 = _fold_repo(tmp, preship="`sh ../preship.sh`")
@@ -306,7 +306,7 @@ def _commit_work_and_ship(wt: str, *paths: str) -> subprocess.CompletedProcess:
 
 @weight(24)
 def test_ship_skips_preship_verify_when_stamp_matches() -> None:
-    say("task.py ship: 付け替えの無い回は送る前の検証を打ち（控えが verify なので飛ばない）、付け替えた回は verify を打って送る前の検証を打たない")
+    say("task.py ship: 付け替えの無い回は送る前の検証を打ち（記録が verify なので飛ばない）、付け替えた回は verify を打って送る前の検証を打たない")
 
     def prepare(tmp: str) -> tuple[str, str]:
         write(os.path.join(tmp, "preship.sh"), "echo x >> ../preship-count.log\n")
@@ -317,7 +317,7 @@ def test_ship_skips_preship_verify_when_stamp_matches() -> None:
         write(os.path.join(wt1, "work.txt"), "x\n")
         run_task(wt1, "verify")
         r = _commit_work_and_ship(wt1, "work.txt")
-        check("verify の控えがあっても付け替えの無い回は preship=ran で送る",
+        check("verify の記録があっても付け替えの無い回は preship=ran で送る",
               r.returncode == 0 and r.stdout.startswith("SHIPPED\t") and "preship=ran" in r.stdout
               and "rebased=no" in r.stdout and "verify=skipped" in r.stdout, r.stdout + r.stderr)
         check("送る前の検証コマンドは ship の1回", _preship_count(tmp) == 1, str(_preship_count(tmp)))
@@ -329,7 +329,7 @@ def test_ship_skips_preship_verify_when_stamp_matches() -> None:
         git(wt1, "add", "work.txt")
         stamps.write_verify_stamp(stamps.content_key("sh ../preship.sh", cwd=wt1), cwd=wt1)
         r = _commit_work_and_ship(wt1, "work.txt")
-        check("送る前の検証コマンドで控えた同じ中身は preship=skipped で送る",
+        check("送る前の検証コマンドで記録した同じ中身は preship=skipped で送る",
               r.returncode == 0 and "preship=skipped" in r.stdout and "rebased=no" in r.stdout, r.stdout + r.stderr)
         check("どちらのコマンドも打たれない", _preship_count(tmp) == 0 and _verify_count(tmp) == 0)
 
@@ -337,7 +337,7 @@ def test_ship_skips_preship_verify_when_stamp_matches() -> None:
         _main, wt1 = prepare(tmp)
         write(os.path.join(wt1, "work.txt"), "x\n")
         r = _commit_work_and_ship(wt1, "work.txt")
-        check("控えが無ければ preship=ran", "preship=ran" in r.stdout, r.stdout + r.stderr)
+        check("記録が無ければ preship=ran", "preship=ran" in r.stdout, r.stdout + r.stderr)
         check("送る前の検証コマンドは1回", _preship_count(tmp) == 1, str(_preship_count(tmp)))
         check("検証コマンドは打たれない", _verify_count(tmp) == 0, str(_verify_count(tmp)))
 
@@ -379,18 +379,18 @@ def test_ship_skips_preship_verify_when_stamp_matches() -> None:
 
 @weight(5)
 def test_ship_runs_preship_verify_when_work_changes_tree() -> None:
-    say("task.py ship: 送る前の検証コマンドの行があり、控えのあとに作業の木が変わったなら、主ブランチへ入れる直前に打つ")
+    say("task.py ship: 送る前の検証コマンドの行があり、記録のあとに作業の木が変わったなら、主ブランチへ入れる直前に打つ")
     for passes in (True, False):
         with tempfile.TemporaryDirectory() as tmp:
             write(os.path.join(tmp, "preship.sh"), "echo x >> ../preship-count.log\n[ ! -f ../preship-fail ]\n")
             main_path, wt1 = _fold_repo(tmp, preship="`sh ../preship.sh`")
             write(os.path.join(wt1, "work.txt"), "x\n")
             r = run_task(wt1, "verify")
-            check("verify は VERIFIED（控えた）", r.returncode == 0 and "VERIFIED\t" in r.stdout, r.stdout + r.stderr)
+            check("verify は VERIFIED（記録した）", r.returncode == 0 and "VERIFIED\t" in r.stdout, r.stdout + r.stderr)
             check("verify は検証コマンドを1回打つ", _verify_count(tmp) == 1, str(_verify_count(tmp)))
             check("verify は送る前の検証コマンドを打たない", _preship_count(tmp) == 0)
             r = run_task(wt1, "verify-check")
-            check("控えは VERIFIED_SAME", r.stdout.startswith("VERIFIED_SAME\t"), r.stdout)
+            check("記録は VERIFIED_SAME", r.stdout.startswith("VERIFIED_SAME\t"), r.stdout)
 
             write(os.path.join(wt1, "work.txt"), "y\n")
             if not passes:
@@ -448,11 +448,11 @@ def test_verify_conflict_before_check() -> None:
         with open(os.path.join(wt1, "notes.txt"), encoding="utf-8") as f:
             check("手元の変更はそのまま", f.read() == NOTES.replace("e\n", "E\n"))
         r = run_task(wt1, "verify-check")
-        check("前の控えを消す", r.stdout.strip() == "NOT_VERIFIED\tnone", r.stdout)
+        check("前の記録を消す", r.stdout.strip() == "NOT_VERIFIED\tnone", r.stdout)
 
 
 def test_verify_check_reports_base() -> None:
-    say("task.py verify-check: 控えのあとに main が進めば NOT_VERIFIED base で、verify が取り込んで打てば ship は打たない")
+    say("task.py verify-check: 記録のあとに main が進めば NOT_VERIFIED base で、verify が取り込んで打てば ship は打たない")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1 = _fold_repo(tmp)
         write(os.path.join(wt1, "work.txt"), "x\n")
@@ -469,7 +469,7 @@ def test_verify_check_reports_base() -> None:
 
         r = _commit_and_ship(wt1, tmp, "work.txt")
         check("ship は verify=skipped", r.returncode == 0 and "verify=skipped" in r.stdout, r.stdout + r.stderr)
-        check("検証コマンドは委譲先の1回と受け入れの1回", _verify_count(tmp) == 2, str(_verify_count(tmp)))
+        check("検証コマンドは委譲先の1回とレビューの1回", _verify_count(tmp) == 2, str(_verify_count(tmp)))
 
 
 @weight(10)
@@ -534,7 +534,7 @@ def _set_registry(home: str, registry: str) -> None:
 
 
 def test_verify_registry_fallback() -> None:
-    say("task.py verify・verify-check: 作業先に設定が無ければ work-home の指すホームの登録簿の verify で控えを取り、決まらなければ NOTHING")
+    say("task.py verify・verify-check: 作業先に設定が無ければ work-home の指すホームの登録簿の verify で記録を取り、決まらなければ NOTHING")
     with tempfile.TemporaryDirectory() as tmp:
         home, _work, tree = make_work_tree(tmp, 'verify = "sh ../verify-count.sh"\n')
         r = run_task(tree, "verify")
@@ -581,7 +581,7 @@ def test_verify_work_home_config_wins() -> None:
             write(config, toml)
             r = run_task(tree, "verify")
             check(f"設定の {name} を打つ", r.returncode == 0 and r.stdout.startswith("VERIFIED\t"), r.stdout + r.stderr)
-            check(f"設定の {name} の控えで VERIFIED_SAME", run_task(tree, "verify-check").stdout.startswith("VERIFIED_SAME\t"))
+            check(f"設定の {name} の記録で VERIFIED_SAME", run_task(tree, "verify-check").stdout.startswith("VERIFIED_SAME\t"))
         check("設定の検証コマンドが2回", _verify_count(tmp) == 2, str(_verify_count(tmp)))
         check("登録簿の verify は打たない", _count_lines(os.path.join(tmp, "registry-count.log")) == 0)
 

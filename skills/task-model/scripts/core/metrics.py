@@ -44,10 +44,10 @@ HIGHER_IS_WORSE = (
 OPEN_LIMIT = 5
 FIX_WINDOW = timedelta(days=7)
 LOWER_IS_WORSE = ("shipped", "reflection_none_ratio")
-STAGE_ORDER = ("計画", "直し", "委譲", "検証", "受け入れ", "レビュー", "振り返り", "合流", "送り出し", "反映")
+STAGE_ORDER = ("計画", "直し", "委譲", "検証", "レビュー", "レビュー役", "振り返り", "合流", "マージ", "反映")
 ROUTES = ("direct", "normal", "split", "escalated")
-LAP_STAGE_NAMES = {"direct": "直し", "delegate": "委譲", "accept": "受け入れ", "review": "レビュー", "retro": "振り返り", "land": "合流", "sync": "反映"}
-KIND_STAGE_NAMES = {"claim": "計画", "step": "委譲", "verify": "検証", "done": "送り出し"}
+LAP_STAGE_NAMES = {"direct": "直し", "delegate": "委譲", "accept": "レビュー", "review": "レビュー役", "retro": "振り返り", "land": "合流", "sync": "反映"}
+KIND_STAGE_NAMES = {"claim": "計画", "step": "委譲", "verify": "検証", "done": "マージ"}
 JOURNAL_LAP_STAGES = ("delegate", "review", "retro")
 
 
@@ -116,7 +116,7 @@ def shipped_run(events: list[Event], ship: Event) -> list[Event] | None:
 
 
 def fix_tasks(events: list[Event], shipped: list[Event]) -> set[str]:
-    """`shipped` のどれかを、送り出しから7日以内に `fixes` で結んだ直しのタスク。1本の直しは複数の元を指しても1本。"""
+    """`shipped` のどれかを、マージから7日以内に `fixes` で結んだ直しのタスク。1本の直しは複数の元を指しても1本。"""
     return {
         n.task
         for n in events
@@ -171,7 +171,7 @@ def reverts_of(cwd: str) -> list[Revert] | None:
 
 
 def revert_tasks(shipped: list[Event], reverts: list[Revert]) -> set[str]:
-    """`shipped` のうち、送り出しから7日以内に revert されたタスク。1つの元が何度 revert されても1本。"""
+    """`shipped` のうち、マージから7日以内に revert されたタスク。1つの元が何度 revert されても1本。"""
     return {
         s.task for s in shipped for r in reverts if r.task == s.task and s.at <= r.at <= s.at + FIX_WINDOW
     }
@@ -197,10 +197,10 @@ def escape_candidates(
     reverts: list[Revert] | None = None,
     now: datetime | None = None,
 ) -> list[str]:
-    """直近 `days` 日に送り出した元ごとの、`fixes` の候補の `ESCAPE` の行。結ぶかは決めない。
+    """直近 `days` 日にマージした元ごとの、`fixes` の候補の `ESCAPE` の行。結ぶかは決めない。
 
     `ESCAPE\trevert\t<元>\t<SHA>`（7日以内の revert）と
-    `ESCAPE\tbug\t<元>\t<bug>\t<共通のファイル,…>`（元の送り出しのあと7日以内に送った、
+    `ESCAPE\tbug\t<元>\t<bug>\t<共通のファイル,…>`（元のマージのあと7日以内に送った、
     元と同じファイルを変えた種類 `bug` のタスクで、まだ元と結ばれていないもの）。
     """
     now = now or datetime.now(timezone.utc)
@@ -256,9 +256,9 @@ def flaky_tests(events: list[Event], start: datetime, end: datetime) -> dict[str
 
 
 def finding_kind_lines(events: list[Event], start: datetime, end: datetime) -> list[str]:
-    """`[start, end)` の受け入れ役の `flow_stage` から、差し戻しのあった着手の数と、指摘の種類ごとの件数の行を返す。
+    """`[start, end)` のレビュー役の `flow_stage` から、差し戻しのあった着手の数と、指摘の種類ごとの件数の行を返す。
 
-    `kinds` の欄が無い旧い `flow_stage` は種類の件数に数えない。受け入れ役の `flow_stage` が無ければ空の一覧。
+    `kinds` の欄が無い旧い `flow_stage` は種類の件数に数えない。レビュー役の `flow_stage` が無ければ空の一覧。
     """
     reviews = [e for e in events if e.kind == "flow_stage" and e.fields.get("stage") == "review" and start <= e.at < end]
     if not reviews:

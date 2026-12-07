@@ -1,9 +1,9 @@
-"""`tw accept`: 受け入れの機械的な並びを1回で打つ。
+"""`tw accept`: レビューの機械的な並びを1回で打つ。
 
 打つ部品の出力の行はそのまま並べ、止まる行が出たらそこで以降を打たない（終了コードは部品のもの）。
-`REVIEW` は止まる行ではなく、レビューを挟むための区切りで、木の控えを出して終了コード0で返す。
+`REVIEW` は止まる行ではなく、レビューを挟むための区切りで、木のコピーを出して終了コード0で返す。
 `review_needed.py`・`review_snapshot.py` は同じ `scripts/` にあり、subprocess で打つ。
-作業先が別のリポジトリなら、判定・木の控え・`verify-check` は作業先の作業ツリー（枝はタスクIDの小文字）で打つ。
+作業先が別のリポジトリなら、判定・木のコピー・`verify-check` は作業先の作業ツリー（枝はタスクIDの小文字）で打つ。
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import tw_verify
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "core")
 STOP_WORDS = ("NOT_CLAIMED", "NOT_OWNER")
 FORMAT_TAIL_LINES = 40
-ACCEPTED_EVENT = "accepted"  # 受け入れの終わりの (HEAD, 木)。`tw finish` が受け入れより後ろの独自の段の変更を見つけるのに読む
+ACCEPTED_EVENT = "accepted"  # レビューの終わりの (HEAD, 木)。`tw finish` がレビューより後ろの独自の段の変更を見つけるのに読む
 
 
 @dataclass(frozen=True)
@@ -69,12 +69,12 @@ def cmd_accept(toplevel: str, task_id: str, after_review: bool) -> None:
 
 
 def snapshot(tree_root: str) -> tuple[str, str]:
-    """作業ツリーの `(HEAD, 中身の木)`。受け入れの終わりの控えと、`tw finish` の入口の照らし合わせが同じ物差しで取る。"""
+    """作業ツリーの `(HEAD, 中身の木)`。レビューの終わりの記録と、`tw finish` の入口の照らし合わせが同じ物差しで取る。"""
     return gitcmd.out(["rev-parse", "HEAD"], tree_root), stamps.content_tree(tree_root)
 
 
 def _check_last_step(toplevel: str, shown: str, issue: beads.Issue | None) -> None:
-    """段が2つ以上の計画で、着手側の段の控え（`step`・`pause`）が `1..N-1` のどれかを欠けば `NOT_LAST_STEP` で終了コード4。
+    """段が2つ以上の計画で、着手側の段の記録（`step`・`pause`）が `1..N-1` のどれかを欠けば `NOT_LAST_STEP` で終了コード4。
 
     着手していない・`loopable: N`（メインで行う流れ）・段が読めないか1つの計画は見ない。
     """
@@ -109,9 +109,9 @@ def _other_repo(toplevel: str, shown: str, issue: beads.Issue | None) -> _OtherR
 
 
 def _check_main_dirty(toplevel: str, shown: str, other: _OtherRepo) -> None:
-    """作業先の本体の汚れたパスを、着手の控え・委譲先の枝と比べて行で出す。
+    """作業先の本体の汚れたパスを、着手の記録・委譲先の枝と比べて行で出す。
 
-    控えにあれば `MAIN_DIRTY_BEFORE`、中身が枝の同じパスと同じなら `MAIN_DIRTY_FROM_DELEGATE`、
+    記録にあれば `MAIN_DIRTY_BEFORE`、中身が枝の同じパスと同じなら `MAIN_DIRTY_FROM_DELEGATE`、
     どちらでもなければ `MAIN_DIRTY_UNKNOWN`。後ろ2つが1行でもあれば全部出してから終了コード4で止まる。
     """
     before = stamps.read_main_dirty(shown, cwd=toplevel)
@@ -156,7 +156,7 @@ def _run_part(part: Callable[[], None]) -> None:
 
 
 def _review_gate(toplevel: str, task_id: str, issue: beads.Issue | None, other: _OtherRepo | None) -> bool:
-    """レビューが要るなら `lap review` と木の控えを出して `True`。要らなければ判定の行だけ出して `False`。"""
+    """レビューが要るなら `lap review` と木のコピーを出して `True`。要らなければ判定の行だけ出して `False`。"""
     difficulty = _difficulty(issue)
     tree = toplevel if other is None else other.tree
     span = () if other is None else (f"{other.base}...{other.branch}",)

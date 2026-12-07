@@ -1,4 +1,4 @@
-"""同時の sync で着手の印が消えないことの自己テスト（`selftest_beads.py` の部品）。"""
+"""同時の sync で着手の登録が消えないことの自己テスト（`selftest_beads.py` の部品）。"""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _claim_and_push(fake: "FakeGitHub", main_path: str, wt: str, summary: str, *
 
 
 def test_claim_kept_through_concurrent_syncs() -> None:
-    say("着手の印: 2本・3本を同時に打つ sync で消えない")
+    say("着手の登録: 2本・3本を同時に打つ sync で消えない")
     with github() as (fake, tmp, main_path, wt1):
         wt2 = os.path.join(tmp, "wt2")
         a, bd_id, n = _claim_and_push(fake, main_path, wt1, "同時の sync")

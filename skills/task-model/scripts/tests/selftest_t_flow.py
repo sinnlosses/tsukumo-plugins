@@ -147,7 +147,7 @@ def test_config_flow_values() -> None:
         check("そのときの tw config も落ちず、flow の行は script",
               _config_rows(repo)["flow"][1] == "script", repr(_config_rows(repo).get("flow")))
         old_name = lambda step: "tsukumo-workflow:" + step + "-step"
-        check("旧いスキルの全名で書いた steps もワークフロースクリプトの段の名前に読み替えられ、送り出しは落ちる",
+        check("旧いスキルの全名で書いた steps もワークフロースクリプトの段の名前に読み替えられ、マージは落ちる",
               layout.script_steps([old_name("implement"), old_name("ship"), "retrospect"]) == ["implement", "retrospect"])
 
 
@@ -163,7 +163,7 @@ def test_config_schema_step_candidates() -> None:
         steps = _schema_key(repo, "steps")
         values = [(v["value"], v["title"]) for v in steps["values"]]
         check("候補は3段の後ろに印のあるスキルが並び、印が false・印の無いスキルは出ない",
-              values == [("implement", "実装"), ("accept", "受け入れ"), ("retrospect", "振り返り"), ("lint", "静的検査"), ("note", "note")],
+              values == [("implement", "実装"), ("accept", "レビュー"), ("retrospect", "振り返り"), ("lint", "静的検査"), ("note", "note")],
               repr(values))
         check("既定の並びは3段のまま", steps["default"] == ["implement", "accept", "retrospect"], repr(steps["default"]))
 
@@ -365,7 +365,7 @@ def test_flow_result_writes_relays_and_releases() -> None:
         check("実装・再開は書かれない",
               _relay_out(wt1, "T-100", "実装").startswith("NONE") and _relay_out(wt1, "T-100", "再開").startswith("NONE"))
         again = run_task(wt1, "relay", "T-100", "受け入れ", "--body-file", "-", stdin="x")
-        check("通ったあとも着手の印は残る", again.stdout.startswith("RELAYED\tT-100"), again.stdout + again.stderr)
+        check("通ったあとも着手の登録は残る", again.stdout.startswith("RELAYED\tT-100"), again.stdout + again.stderr)
         run_task(wt1, "release", "T-100")
 
         run_task(wt1, "claim", "T-101")
@@ -379,7 +379,7 @@ def test_flow_result_writes_relays_and_releases() -> None:
         run_task(wt1, "claim", "T-102")
         patch = os.path.join(tmp, "stopped.patch")
         r = flow(wt1, "T-102", {"stopped": True, "phase": "accept", "reason": "差し戻し\t3回"}, "--patch", patch)
-        check("受け入れで止まると最後の行が段と理由つきの RELEASED",
+        check("レビューで止まると最後の行が段と理由つきの RELEASED",
               r.returncode == 0 and r.stdout.splitlines()[-1] == "RELEASED\tT-102\taccept\t差し戻し 3回", r.stdout + r.stderr)
         check("再開は1行目が段、2行目が patch のパス",
               _relay_out(wt1, "T-102", "再開") == f"RELAY\tT-102\t再開\naccept\n- patch: {patch}\n",
@@ -412,10 +412,10 @@ def test_flow_result_writes_relays_and_releases() -> None:
         check("壊れた JSON は終了コード2で何も書かない",
               r.returncode == 2 and _relay_out(wt1, "T-105", "再開").startswith("NONE")
               and _relay_out(wt1, "T-105", "受け入れ").startswith("NONE"), r.stdout + r.stderr)
-        check("壊れた JSON のあとも着手の印は残る",
+        check("壊れた JSON のあとも着手の登録は残る",
               run_task(wt1, "relay", "T-105", "受け入れ", "--body-file", "-", stdin="x").stdout.startswith("RELAYED"))
         r = flow(wt2, "T-105", _flow_passed())
-        check("着手の印を持たない作業ツリーは NOT_OWNER・終了コード4で何も書かない",
+        check("着手を登録していない作業ツリーは NOT_OWNER・終了コード4で何も書かない",
               r.returncode == 4 and r.stdout.strip() == "NOT_OWNER\tT-105"
               and _relay_out(wt1, "T-105", "振り返り").startswith("NONE"), r.stdout + r.stderr)
 
@@ -443,7 +443,7 @@ def test_claim_holds_task_stopped_twice() -> None:
         check("status が hold で、解除の条件と最後の止まりの 再開 が書かれる",
               "status: hold" in shown and "止まった理由を人が読み、計画を直すか分けたら `todo` に戻す" in shown
               and "accept" in shown.split("## 注意")[-1], shown)
-        check("着手の印は立たない", run_task(wt1, "release", "T-107").stdout.startswith("NOT_CLAIMED\tT-107"))
+        check("着手は登録されない",run_task(wt1, "release", "T-107").stdout.startswith("NOT_CLAIMED\tT-107"))
         run_task(wt1, "edit", "T-107", "--status", "todo")
         r = run_task(wt1, "claim", "T-107")
         check("todo に戻したあとは数え直して CLAIMED", r.stdout.startswith("CLAIMED\tT-107"), r.stdout + r.stderr)
@@ -484,7 +484,7 @@ def _write_run(root: str, agents: list[tuple[str, str, object, tuple[float, floa
 
 _PASSED_RUN = [
     ("a1", "実装", {"stopped": False}, (0, 120.5)),
-    ("a3", "受け入れ 1", {"verdict": "reject", "notes": "秘密の本文XYZ", "findings": ["秘密の指摘P", "秘密の指摘Q"],
+    ("a3", "レビュー 1",{"verdict": "reject", "notes": "秘密の本文XYZ", "findings": ["秘密の指摘P", "秘密の指摘Q"],
                           "findingKinds": ["正しさ", "規約"]}, (150, 210)),
     ("a4", "直し 1", {"stopped": False}, (220, 250)),
     ("a5", "受け入れ 2", {"verdict": "accept"}, (260, 300)),
@@ -513,14 +513,14 @@ def test_flow_result_writes_journal_stages() -> None:
         rows = stages_of("T-110")
         check("flow_stage は journal の順に delegate・review・delegate・review・retro",
               [(row["stage"], row["label"]) for row in rows]
-              == [("delegate", "実装"), ("review", "受け入れ 1"), ("delegate", "直し 1"), ("review", "受け入れ 2"),
+              == [("delegate", "実装"), ("review", "レビュー 1"), ("delegate", "直し 1"), ("review", "受け入れ 2"),
                   ("retro", "振り返り")], repr(rows))
         check("seconds は transcript の先頭行と末尾行の時刻の差（秒未満は切り捨て）",
               [row["seconds"] for row in rows] == [120, 60, 30, 40, 15], repr(rows))
         check("start・end は transcript の時刻、source は journal",
               rows[0]["start"] == _iso(0) and rows[0]["end"] == _iso(120.5) and all(row["source"] == "journal" for row in rows),
               repr(rows[0]))
-        check("verdict は受け入れ役の行だけで reject・accept（差し戻し1回）",
+        check("verdict はレビュー役の行だけで reject・accept（差し戻し1回）",
               [row.get("verdict") for row in rows] == [None, "reject", None, "accept", None], repr(rows))
         check("差し戻しの行だけ findings（件数）と kinds（種類ごとの件数）を持ち、accept などは持たない",
               [(row.get("findings"), row.get("kinds")) for row in rows]
@@ -542,7 +542,7 @@ def test_flow_result_writes_journal_stages() -> None:
         check("flow_stopped に phase と result の無い最後の agent の label",
               [(row["phase"], row["label"]) for row in stops] == [("accept", "fix-2")], repr(stops))
         check("止まっても届いた段は書き、result の無い fix-2 は区間にしない",
-              [row["label"] for row in stages_of("T-111")] == ["実装", "受け入れ 1", "直し 1", "acceptor-2"],
+              [row["label"] for row in stages_of("T-111")] == ["実装", "レビュー 1", "直し 1", "acceptor-2"],
               repr(stages_of("T-111")))
 
         run_task(wt1, "claim", "T-114")
@@ -735,12 +735,12 @@ def test_metrics_counts_flow_stage_once() -> None:
     durations, opens = metrics.stage_durations(new_run, 7)
     check("新しい着手の委譲は flow_stage の1回だけ（lap と足して2回にならない）",
           durations.get(("委譲", "opus", "normal")) == [85.0], repr(durations))
-    check("新しい着手のレビューは flow_stage の1回だけ", durations.get(("レビュー", "opus", "normal")) == [60.0], repr(durations))
+    check("新しい着手のレビュー役の回は flow_stage の1回だけ", durations.get(("レビュー役", "opus", "normal")) == [60.0], repr(durations))
     check("新しい着手の計画は claim から最初の lap までのまま", durations.get(("計画", "opus", "normal")) == [10.0], repr(durations))
     check("新しい着手では lap の閉じ残り（review の start）を OPEN に数えない", opens == {}, repr(opens))
     durations, opens = metrics.stage_durations(old_run, 7)
     check("flow_stage の無い旧い着手は lap の対から委譲を数える", durations.get(("委譲", "opus", "normal")) == [60.0], repr(durations))
-    check("旧い着手は lap の閉じ残りを OPEN に数える", opens == {"レビュー": 1}, repr(opens))
+    check("旧い着手は lap の閉じ残りを OPEN に数える", opens == {"レビュー役": 1}, repr(opens))
     spans = metrics.task_stage_spans(new_run, "T-1")
     check("task_stage_spans も委譲の区間を flow_stage の1つだけ返す",
           spans is not None and [p for p in spans[0] if p[0] == "委譲"] == [
@@ -748,7 +748,7 @@ def test_metrics_counts_flow_stage_once() -> None:
 
 
 def test_metrics_counts_finding_kinds() -> None:
-    say("finding_kind_lines: 期間内の受け入れ役の flow_stage から差し戻しの着手の数と種類ごとの件数を出し、旧い行・期間外は種類に数えない")
+    say("finding_kind_lines: 期間内のレビュー役の flow_stage から差し戻しの着手の数と種類ごとの件数を出し、旧い行・期間外は種類に数えない")
     now = datetime.now(timezone.utc).replace(microsecond=0)
     start, end = now - timedelta(days=28), now + timedelta(seconds=1)
 
@@ -768,12 +768,12 @@ def test_metrics_counts_finding_kinds() -> None:
           metrics.finding_kind_lines(events, start, end) == [
               "REJECTED_RUNS\t2\t3", "FINDING_KIND\t完了条件\t0", "FINDING_KIND\t正しさ\t2", "FINDING_KIND\t規約\t1",
               "FINDING_KIND\t簡素化\t0", "FINDING_KIND\t不明\t1"], repr(metrics.finding_kind_lines(events, start, end)))
-    check("flow_stage が無い・期間に受け入れ役の行が無ければ空の一覧",
+    check("flow_stage が無い・期間にレビュー役の行が無ければ空の一覧",
           metrics.finding_kind_lines([], start, end) == [] and metrics.finding_kind_lines(events[5:], start, end) == [])
 
 
 def test_metrics_counts_reverts() -> None:
-    say("tw metrics: revert_within_7d は送り出しから7日以内に revert されたタスクを1本ずつ数え、reverts が無ければ - を返す")
+    say("tw metrics: revert_within_7d はマージから7日以内に revert されたタスクを1本ずつ数え、reverts が無ければ - を返す")
     tmp = tempfile.mkdtemp()
     try:
         repo = os.path.join(tmp, "repo")
@@ -816,7 +816,7 @@ def test_metrics_counts_reverts() -> None:
 
 
 def test_metrics_escapes_lists_candidates() -> None:
-    say("tw metrics --escapes: 元の送り出しから7日以内の bug で同じファイルを変えたもの・revert を候補に出し、結び済みなどは出さない")
+    say("tw metrics --escapes: 元のマージから7日以内の bug で同じファイルを変えたもの・revert を候補に出し、結び済みなどは出さない")
     now = datetime.now(timezone.utc).replace(microsecond=0)
     base = now - timedelta(days=20)
 

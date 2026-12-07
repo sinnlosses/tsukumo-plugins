@@ -43,7 +43,7 @@ description: "タスク運用に要る .tw/ （.gitignore）をプロジェク�
 
    ```toml
    # タスク運用の設定（tw が読む）
-   verify = "pnpm check"        # 受け入れ判定に使う。打つものが無ければ "なし"
+   verify = "pnpm check"        # レビューの判定に使う。打つものが無ければ "なし"
    # verify_before_ship = ""    # 送る前に tw ship が打つ重い検証
    # format = "pnpm format"     # あれば tw verify が検証の前に打つ
    # branch = "既定"            # 既定 / 作業ブランチを切る / 切らない

@@ -106,7 +106,7 @@ min_dependents = 10
 min_commits = 60
 [measures.reason-gap]           # 理由の網羅
 min_commits = 50
-[measures.outcome]              # 成果（受け入れのやり直しが多いモジュール）
+[measures.outcome]              # 成果（レビューのやり直しが多いモジュール）
 min_tasks = 10
 min_rework_percent = 70         # 100 以下
 
@@ -153,7 +153,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/architecture_map.py \
 
 物差しと兆候の集計のため、スクリプトは `--root` で `source.commit` から辿れるコミットを `git log --no-merges --no-renames --name-only` 相当で読む（日時・変えたパス・題で、題は `task_pattern` で ID を取り出すのに読むだけで書かず、作者は読まない。起こす側から履歴は渡さない）。git が打てない・`source.commit` のコミットが `--root` に無いときは `measures` を書かない。浅い履歴で集計期間の始まりまで遡れなければ、ある分で集計して `measures.window.complete` を `false` にする。兆候は `findings` に入らず、終了コードも変えない（1 は error のずれだけ）。承知した兆候は `measures.acknowledged` に、兆候の欄に `reason`（定義の字のまま）と `acknowledgedCount` を足して書く。傾向は `measures.trend` に、種類ごとに `{ kind, points: [{ end, count }] }` を書く。点は `window.end` から7日ずつ4回遡った最大5点で新しい順、`count` はその点で変更履歴だけを数え直した兆候の件数（承知した兆候も数える）。浅い履歴でその点の集計期間の始まりまで遡れない点と、`outcome` の `since` 以前の点は書かない。同じ入力から同じ字を書く。欄の形・判定は tsukumo の `docs/architecture/architecture-map-measure.md`（「承知した兆候」「傾向」）と `docs/architecture/adr/0101-architecture-map-acknowledgment-and-trend.md` に従う。
 
-成果（`outcome`）を数えるときだけ、任意の引数 `--outcomes <JSON のファイル>` を足す。形は `{"since": "<ISO 8601、時差つき>", "tasks": [{"id": "<タスクの ID>", "rounds": <受け入れの回数。1以上の整数>}]}`。タスクの台帳は作り手が読まず、入力は起こす側が作って渡す。`--outcomes` を渡さないとき、形が違うとき（JSON でない・欄が欠ける・型が違う・`id` が重なる）、定義に `task_pattern` が無いときは、`outcome` だけを `measures` に書かず、標準エラーに理由を1行出して続ける（地図のファイルは書き、終了コードも変わらない）。地図のファイルに書くのは数とモジュールの ID だけで、タスクの ID・題は書かない。欄の形・閾値の決まりは tsukumo の `docs/architecture/architecture-map-measure.md`（「成果の入力」）と `docs/architecture/adr/0099-architecture-map-outcome-measure.md` に従う。
+成果（`outcome`）を数えるときだけ、任意の引数 `--outcomes <JSON のファイル>` を足す。形は `{"since": "<ISO 8601、時差つき>", "tasks": [{"id": "<タスクの ID>", "rounds": <レビューの回数。1以上の整数>}]}`。タスクの台帳は作り手が読まず、入力は起こす側が作って渡す。`--outcomes` を渡さないとき、形が違うとき（JSON でない・欄が欠ける・型が違う・`id` が重なる）、定義に `task_pattern` が無いときは、`outcome` だけを `measures` に書かず、標準エラーに理由を1行出して続ける（地図のファイルは書き、終了コードも変わらない）。地図のファイルに書くのは数とモジュールの ID だけで、タスクの ID・題は書かない。欄の形・閾値の決まりは tsukumo の `docs/architecture/architecture-map-measure.md`（「成果の入力」）と `docs/architecture/adr/0099-architecture-map-outcome-measure.md` に従う。
 
 終了コードは次のとおり。
 

@@ -1,11 +1,11 @@
-"""ドラフトの行方（直近 `WINDOW_DAYS` 日に積んだドラフトが、観点ごとに採用・却下・未決のどれになったか）を数える。
+"""ドラフトの行方（直近 `WINDOW_DAYS` 日に登録したドラフトが、観点ごとに採用・却下・未決のどれになったか）を数える。
 あわせて、黄1件で留めた候補（label `candidate` のドラフト）の同じ兆候と失効を引く。
 
 出す行（節の中。先頭語で読む）:
 
 - `WINDOW\t<N>d\t<絞りの決まり>`（いつも1行目）
-- `FATE\t<観点>\t<積んだ>\t<採用>\t<却下>\t<未決>\t<絞り中|->`（観点の名前順）
-- `TOTAL\t<積んだ>\t<採用>\t<却下>\t<未決>\t<絞り中の観点を・でつなぐ|なし>`
+- `FATE\t<観点>\t<登録した>\t<採用>\t<却下>\t<未決>\t<絞り中|->`（観点の名前順）
+- `TOTAL\t<登録した>\t<採用>\t<却下>\t<未決>\t<絞り中の観点を・でつなぐ|なし>`
 - 該当が無ければ `WINDOW` の行のあとに `EMPTY`。Beads が読めなければ `-\t<理由>` の1行だけ
 
 ドラフトに数えるのは metadata `draft`=`Y` か `from_draft` を持つ課題で、`created_at` が期間の中のもの。
@@ -13,8 +13,8 @@ label `candidate` の課題（候補のままのものと、再発せずに閉�
 採用は閉じた課題（label `cancelled` なし）、却下は label `cancelled` つきで閉じた課題、ほかは未決。
 観点は `from_draft`、無ければ本文の `- 観点:` の行、どちらも無ければ `不明`。
 
-候補の節（`print_candidates`）の行は `<先頭語>\t<ID>\t<観点>\t<SIGNAL の種類>\t<場所>\t<積んでからの日数>d`
-（積んだ順。該当が無ければ `EMPTY`）。
+候補の節（`print_candidates`）の行は `<先頭語>\t<ID>\t<観点>\t<SIGNAL の種類>\t<場所>\t<登録してからの日数>d`
+（登録した順。該当が無ければ `EMPTY`）。
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ THROTTLED = "絞り中"
 RECUR_SECTION_TITLE = f"同じ兆候の候補（直近{beads.CANDIDATE_WINDOW_DAYS}日）"
 EXPIRED_SECTION_TITLE = f"再発しなかった候補（{beads.CANDIDATE_WINDOW_DAYS}日より前）"
 
-# `(ID, (観点, SIGNAL の種類, 場所), 積んでからの日数)`
+# `(ID, (観点, SIGNAL の種類, 場所), 登録してからの日数)`
 CandidateRow = Tuple[str, Tuple[str, str, str], int]
 
 
@@ -96,7 +96,7 @@ def recurring_candidates(issues: list[beads.Issue], signals: set[str], now: date
 
 
 def expired_candidates(issues: list[beads.Issue], now: datetime) -> list[CandidateRow]:
-    """期間より前に積んで、再発せずに候補のまま残ったもの（週ごとの振り返りが閉じる）。"""
+    """期間より前に登録して、再発せずに候補のまま残ったもの（週ごとの振り返りが閉じる）。"""
     return _rows([c for c in beads.candidates(issues, now) if not c.recent], now)
 
 

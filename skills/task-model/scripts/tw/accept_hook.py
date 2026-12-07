@@ -1,15 +1,15 @@
-"""`tw accept-hook`: Claude Code の hook の入力（stdin の JSON）から、受け入れ役（`acceptor`）の準備と締めを打つ。
+"""`tw accept-hook`: Claude Code の hook の入力（stdin の JSON）から、レビュー役（`acceptor`）の準備と締めを打つ。
 
 - `SubagentStart` で、`agent_type` の最後の `:` より後ろが `acceptor` のもの → 準備。開いた周回が無ければ1周目として
   `tw accept <ID>` と `tw brief acceptor <ID> --accept-file -`、あれば `tw lap <ID> review start` と
-  `tw brief acceptor <ID> --round <n+1> --since <前の木>` を打ち、出力を `additionalContext` で受け入れ役に渡す。
+  `tw brief acceptor <ID> --round <n+1> --since <前の木>` を打ち、出力を `additionalContext` でレビュー役に渡す。
   `REVIEW` の周（2周目以降を含む）だけ、台帳に `accept_round`（`round`・`tree`）を書く。
 - `SubagentStop` で、同じく `acceptor` のもの → 締め。`agent_transcript_path` の末尾の `StructuredOutput` の
   `verdict` が `accept` で、開いた周回があれば `tw accept <ID> --after-review` を打つ。最後の行が `VERIFIED` で始まれば
-  周回を閉じ（`round` が 0 の `accept_round`）、それ以外なら受け入れ役を `decision: block` で差し戻させる。
+  周回を閉じ（`round` が 0 の `accept_round`）、それ以外ならレビュー役を `decision: block` で差し戻させる。
 
 周回は最後の `claim` 以降の最後の `accept_round` で読む（`claim` し直すと周回は無い）。
-打つのは入力の `cwd` の作業ツリーの着手の控えがちょうど1件のときだけ（設定 `flow` は見ない）。終了コードはいつも0。
+打つのは入力の `cwd` の作業ツリーの着手の記録がちょうど1件のときだけ（設定 `flow` は見ない）。終了コードはいつも0。
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def _last_line(output: str) -> str:
 
 
 def _prepare(toplevel: str, task_id: str) -> str:
-    """受け入れ役の `additionalContext`。1行目は判定の行（止まったら `STOP\\t<行>`）、続けて木と依頼文。"""
+    """レビュー役の `additionalContext`。1行目は判定の行（止まったら `STOP\\t<行>`）、続けて木と依頼文。"""
     opened = open_round(toplevel, task_id)
     if opened is not None:
         number, since = opened[0] + 1, opened[1]

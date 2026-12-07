@@ -89,7 +89,7 @@ def main() -> int:
     check("`brief` の役の語は拾わない",
           mentions("`tw brief acceptor T-xxx`・`brief implementer`", skills, agents) == [])
     check("裸の `acceptor` は拾う",
-          mentions("受け入れ役は `acceptor` に渡す。brief の前の acceptor", skills, agents) == ["acceptor"])
+          mentions("レビュー役は `acceptor` に渡す。brief の前の acceptor", skills, agents) == ["acceptor"])
 
     unknown = check_repo.unknown_qualified_names
     known = {"retrospect", "acceptor"}

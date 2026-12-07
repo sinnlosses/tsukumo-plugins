@@ -21,7 +21,7 @@ def _no_merge_commits(repo: str, base: str = "main") -> str:
 
 
 def _closed(repo: str, task_id: str) -> bool:
-    """`tw show` で `task_id` が done になり、作業ツリーの着手の控えも消えているか。"""
+    """`tw show` で `task_id` が done になり、作業ツリーの着手の記録も消えているか。"""
     shown = run_task(repo, "show", task_id).stdout
     return "\nstatus: done\n" in shown and task_id not in ledger.open_claims(cwd=repo)
 
@@ -41,7 +41,7 @@ def test_ship_fast_forward() -> None:
         check("releasedにT-100を含む", "released=T-100" in r.stdout, r.stdout)
         check("main にmerge commitが無い", _no_merge_commits(main_path).strip() == "")
 
-        check("タスクが done で閉じ、着手の印は消える", _closed(wt1, "T-100"), run_task(wt1, "show", "T-100").stdout)
+        check("タスクが done で閉じ、着手の登録は消える", _closed(wt1, "T-100"), run_task(wt1, "show", "T-100").stdout)
 
 
 def test_ship_rebases_when_main_advances() -> None:
@@ -58,12 +58,12 @@ def test_ship_rebases_when_main_advances() -> None:
 
         _claim_work_and_done(wt1, "T-100")
         r = run_task(wt1, "verify")
-        check("付け替え前の中身を控える", r.stdout.startswith("VERIFIED\t"), r.stdout + r.stderr)
+        check("付け替え前の中身を記録する", r.stdout.startswith("VERIFIED\t"), r.stdout + r.stderr)
 
         r = run_task(wt1, "ship")
         check("SHIPPEDで返る", r.returncode == 0 and r.stdout.startswith("SHIPPED\t"), r.stdout + r.stderr)
         check("rebasedはyes", "rebased=yes" in r.stdout, r.stdout)
-        check("verifyはran（控えがあっても付け替えたら打つ）", "verify=ran" in r.stdout, r.stdout)
+        check("verifyはran（記録があっても付け替えたら打つ）", "verify=ran" in r.stdout, r.stdout)
         check("main にmerge commitが無い", _no_merge_commits(main_path).strip() == "")
 
         log = git(main_path, "log", "--oneline", "main").stdout
@@ -334,7 +334,7 @@ def _branches(main_path: str) -> list[str]:
 
 
 def test_land_fold_verifies_at_most_once() -> None:
-    say("task.py land --fold: 取り込みが要らず控えが今の中身と同じなら検証を省き、控えが無い・鍵が違えば1回打つ")
+    say("task.py land --fold: 取り込みが要らず記録が今の中身と同じなら検証を省き、記録が無い・鍵が違えば1回打つ")
     with tempfile.TemporaryDirectory() as tmp:
         verify, count = _counting_verify(tmp)
         main_path, wt1, wt2 = make_repo(tmp, verify=verify)
@@ -344,7 +344,7 @@ def test_land_fold_verifies_at_most_once() -> None:
         r = run_task(wt1, "land", "wt1-branch", "--fold")
         lines = r.stdout.splitlines()
         check(
-            "控えが同じなら VERIFIED_SAME …verify=skipped を出して検証を打たず、LANDED・REMOVED・DELETED",
+            "記録が同じなら VERIFIED_SAME …verify=skipped を出して検証を打たず、LANDED・REMOVED・DELETED",
             r.returncode == 0
             and lines[0].startswith("VERIFIED_SAME\t")
             and lines[0].endswith("\tverify=skipped")
@@ -352,13 +352,13 @@ def test_land_fold_verifies_at_most_once() -> None:
             and lines[2:] == [f"REMOVED\t{os.path.realpath(wt1)}", "DELETED\twt1-branch"],
             r.stdout + r.stderr,
         )
-        check("検証は控えを取った1回だけ", _verify_runs(count) == 1, str(_verify_runs(count)))
+        check("検証は記録を取った1回だけ", _verify_runs(count) == 1, str(_verify_runs(count)))
 
         git(wt2, "merge", "-q", "--ff-only", "main")
         head = _commit(wt2, "b.txt", "b\n", "枝の作業")
         r = run_task(wt2, "land", "wt2-branch", "--fold")
         check(
-            "控えが無ければ取り込みの行なしで検証を1回打ってから LANDED",
+            "記録が無ければ取り込みの行なしで検証を1回打ってから LANDED",
             r.returncode == 0
             and not any(line.startswith(("FOLDED", "VERIFIED_SAME")) for line in r.stdout.splitlines())
             and any(line.startswith("VERIFIED\t") for line in r.stdout.splitlines())
@@ -371,10 +371,10 @@ def test_land_fold_verifies_at_most_once() -> None:
         git(main_path, "worktree", "add", "-q", "-b", "wt3-branch", wt3, "main")
         _commit(wt3, "c.txt", "c\n", "枝の作業")
         run_task(wt3, "verify")
-        head = _commit(wt3, "c.txt", "c2\n", "控えのあとの作業")
+        head = _commit(wt3, "c.txt", "c2\n", "記録のあとの作業")
         r = run_task(wt3, "land", "wt3-branch", "--fold")
         check(
-            "控えの鍵が今と違えば検証を1回打ってから LANDED",
+            "記録の鍵が今と違えば検証を1回打ってから LANDED",
             r.returncode == 0
             and any(line.startswith("VERIFIED\t") for line in r.stdout.splitlines())
             and f"LANDED\twt3-branch\tmain\t{head}" in r.stdout.splitlines()
@@ -403,7 +403,7 @@ def test_land_fold_advanced() -> None:
             and lines[-2:] == [f"REMOVED\t{os.path.realpath(wt1)}", "DELETED\twt1-branch"],
             r.stdout + r.stderr,
         )
-        check("控えがあっても取り込んだら検証を1回打つ", _verify_runs(count) == 2, str(_verify_runs(count)))
+        check("記録があっても取り込んだら検証を1回打つ", _verify_runs(count) == 2, str(_verify_runs(count)))
         parents = git(main_path, "rev-list", "--parents", "-n", "1", "main").stdout.split()[1:]
         check("主ブランチの先端は枝と主ブランチを親に持つマージコミット", parents == [head, base_head], repr(parents))
 
@@ -630,7 +630,7 @@ def test_ship_skips_send_on_main_worktree() -> None:
         )
         check("releasedにT-100を含む", "released=T-100" in r.stdout, r.stdout)
         check("main にmerge commitが無い", _no_merge_commits(main_path).strip() == "")
-        check("タスクが done で閉じ、着手の印は消える", _closed(main_path, "T-100"), run_task(main_path, "show", "T-100").stdout)
+        check("タスクが done で閉じ、着手の登録は消える", _closed(main_path, "T-100"), run_task(main_path, "show", "T-100").stdout)
 
 
 def _shipped_range(repo: str, task_id: str) -> str:

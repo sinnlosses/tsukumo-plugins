@@ -42,7 +42,7 @@ def display_width(s: str) -> int:
 
 
 def cmd_status_claims(toplevel: str) -> None:
-    """この作業ツリーが着手の印を持つタスクを 1行の JSON で出す（読むだけ）。
+    """この作業ツリーが着手を登録したタスクを 1行の JSON で出す（読むだけ）。
 
     `claim` は Beads の `started_at`（`claim` のたびに変わる）、`stage` は最後の `claim` 以降の最後の `lap` の段（無ければ `null`）。
     """
@@ -299,7 +299,7 @@ def _print_retrospect_due(toplevel: str) -> None:
 
 
 def _classify_claim(toplevel: str, issue: beads.Issue, worktree_names: set[str], base: str) -> tuple[str, str]:
-    """着手の印の判定（WORKFLOW.md「status と着手の印」の取り残しの表）。"""
+    """着手の登録の判定（WORKFLOW.md「status と着手の登録」の取り残しの表）。"""
     owner = issue.assignee
     if owner is None:
         return "STALE:no-owner", ""

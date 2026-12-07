@@ -22,7 +22,7 @@ from selftest_support import check, local, refuse_direct_run, say  # noqa: E402
 
 
 def _sends(counted: str) -> list[str]:
-    """控えた `bd` の起動のうち、`bd github sync --push-only` の行。"""
+    """記録した `bd` の起動のうち、`bd github sync --push-only` の行。"""
     return [l for l in open(counted).read().splitlines() if l.startswith("github sync --push-only")]
 
 

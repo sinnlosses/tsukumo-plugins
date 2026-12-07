@@ -14,7 +14,7 @@
 
 GraphQL の枠（1時間に5000点、アカウント単位）は要求の上限で数えられる。`gh project item-list` は
 入れ子の上限で1回約101点かかったので使わない。Project・Status 欄・選択肢の ID と、Issue ごとの
-項目 ID・最後に書いた Status は `bd kv` に控え、Status が変わらない課題には触らない。
+項目 ID・最後に書いた Status は `bd kv` に記録し、Status が変わらない課題には触らない。
 Issue の読み書き（`bd github push` と、二重に立てないための一覧）は REST で、GraphQL の枠を食わない。
 """
 
@@ -373,7 +373,7 @@ class Session:
         return beads.parse_time(self._load_synced().get(str(n))) if n is not None else None
 
     def _mark_synced(self, bd_ids: list[str]) -> None:
-        """送った時刻を控え、その場で `bd kv` へ書く（あとの Status 欄の書き込みが落ちても残す）。
+        """送った時刻を記録し、その場で `bd kv` へ書く（あとの Status 欄の書き込みが落ちても残す）。
 
         触った番号のキーだけを書く（別の作業ツリーが書いた別の番号の時刻を戻さない）。
         """
@@ -414,7 +414,7 @@ class Session:
                 self._kv_all = {**self._kv_listing(), key: sent[issue.bd_id]}
 
     def _adopt_existing(self, bd_ids: list[str]) -> None:
-        """番号の無い課題と題・本文が同じ Issue が既にあれば、その番号を `external_ref` に控える。
+        """番号の無い課題と題・本文が同じ Issue が既にあれば、その番号を `external_ref` に記録する。
 
         `bd github push` が Issue を立てた直後に上限で殺されると番号が Beads に書かれず、
         そのまま送り直すともう1つ立つ。

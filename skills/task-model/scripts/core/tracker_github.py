@@ -1,6 +1,6 @@
 """GitHub の REST・GraphQL と Project の Status 欄の読み書き（`tracker.Session` が呼ぶ）。
 
-状態（Project・項目の控え・期限）は `Session` が持ち、ここの関数は必要な値を引数で受けて結果を返す。
+状態（Project・項目の記録・期限）は `Session` が持ち、ここの関数は必要な値を引数で受けて結果を返す。
 `remaining` は呼ぶたびに操作の残りの秒数（`None` は上限なし）を返し、尽きていれば `_Failed` にする。
 `gh` を打つたびに呼び直す。失敗は `_Failed`。
 """
@@ -29,14 +29,14 @@ ISSUE_NUMBER = re.compile(r"^(?:gh-|#)?(\d+)$")
 
 TIMED_OUT = 124
 
-# `bd kv` の控え。値はどれも JSON。
+# `bd kv` の記録。値はどれも JSON。
 PROJECT_KEY = "task-workflow.project"  # {"project": "<owner>/<番号>", "id", "field", "options": {名前: ID}}
 # 課題ごとのキー `<これ><Issue 番号>`。値は {"item": 項目 ID, "status": 最後に書いた名前}。
 ITEMS_KEY_PREFIX = "task-workflow.project-item."
-# 全課題を1つの JSON に入れていた旧い控え。1値の上限を超えるので、最初の読み込みで課題ごとのキーへ移して消す。
+# 全課題を1つの JSON に入れていた旧い記録。1値の上限を超えるので、最初の読み込みで課題ごとのキーへ移して消す。
 LEGACY_ITEMS_KEY = "task-workflow.project-items"
 
-# 控えの無い課題がこれより多ければ、Issue ごとに引かず Project を一巡して控えを埋める（最初の1回）。
+# 記録の無い課題がこれより多ければ、Issue ごとに引かず Project を一巡して記録を埋める（最初の1回）。
 BULK_LOOKUP_THRESHOLD = 10
 
 
@@ -72,7 +72,7 @@ def write_status(
     remaining: Remaining,
     content_id: str | None = None,
 ) -> None:
-    """Issue の Status 欄を `want` に書き、控え（`items`・`dirty`）を更新する。控えが古ければ `project` を読み直した版に差し替える。
+    """Issue の Status 欄を `want` に書き、記録（`items`・`dirty`）を更新する。記録が古ければ `project` を読み直した版に差し替える。
 
     `content_id`（Issue の node_id。REST の一覧から分かる）があれば、Issue 側の引きを飛ばして Project へ足す。
     """
@@ -80,7 +80,7 @@ def write_status(
     try:
         set_field(toplevel, project, item_id, want, remaining)
     except _Failed:
-        # 控えが古い（欄・選択肢を作り直したか、Project から項目を外した）。1回だけ読み直す。
+        # 記録が古い（欄・選択肢を作り直したか、Project から項目を外した）。1回だけ読み直す。
         fresh = fetch_project(toplevel, tracker, remaining)
         project.clear()
         project.update(fresh)
@@ -124,7 +124,7 @@ def find_item(toplevel: str, project: dict, url: str, remaining: Remaining, cont
 
 
 def fill_items(toplevel: str, project: dict, items: dict, dirty: set[str], repo: str, remaining: Remaining) -> None:
-    """Project の項目を一巡して、項目 ID と今の Status を控える（要る欄だけを取る）。"""
+    """Project の項目を一巡して、項目 ID と今の Status を記録する（要る欄だけを取る）。"""
     prefix = f"https://github.com/{repo}/issues/"
     after = None
     while True:
@@ -145,7 +145,7 @@ def fill_items(toplevel: str, project: dict, items: dict, dirty: set[str], repo:
 
 
 def load_project(toplevel: str, tracker, cached_raw: object, remaining: Remaining) -> dict:
-    """`bd kv` の控えの Project（設定の Project と合うもの）。無ければ GitHub から引く。
+    """`bd kv` の記録の Project（設定の Project と合うもの）。無ければ GitHub から引く。
 
     `cached_raw` は `bd kv list` で読んだ `PROJECT_KEY` の値。
     """
@@ -175,7 +175,7 @@ def fetch_project(toplevel: str, tracker, remaining: Remaining) -> dict:
 
 
 def load_items(listed: dict, repo: str | None) -> dict:
-    """`bd kv list` の課題ごとの控えから `{Issue の URL: {"item", "status"}}` を作る。"""
+    """`bd kv list` の課題ごとの記録から `{Issue の URL: {"item", "status"}}` を作る。"""
     items: dict = {}
     for key, raw in listed.items():
         suffix = key[len(ITEMS_KEY_PREFIX):]

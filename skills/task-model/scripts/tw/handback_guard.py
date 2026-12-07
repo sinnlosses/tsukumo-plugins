@@ -7,7 +7,7 @@
 通すときは何も出さない。終了コードはいつも0（hook の取り決め。`tw` の「stdout は先頭語の TSV」の例外）。
 
 `--agent-scoped` では、サブエージェントが `Edit`・`Write`・`NotebookEdit` を使う `PreToolUse` で、`cwd` の作業ツリーに
-着手の控えがあれば `agent_id` ごとの書いた印を残し、返却はその印のあるサブエージェントのものだけを判定する。
+着手の記録があれば `agent_id` ごとの書いた印を残し、返却はその印のあるサブエージェントのものだけを判定する。
 書き先が作業ツリーとタスクの作業先の外（`/tmp` など）なら印は残さない。
 """
 
@@ -132,7 +132,7 @@ def _record_long_delegation(payload: dict, cwd: str) -> None:
 
 
 def _record_count(payload: dict, cwd: str, kind: str, **fields: int) -> None:
-    """着手の控えがちょうど1件なら、件数として数える出来事を台帳へ残す（落ちても返却を変えない）。"""
+    """着手の記録がちょうど1件なら、件数として数える出来事を台帳へ残す（落ちても返却を変えない）。"""
     try:
         claims = ledger.open_claims(cwd=cwd)
         if len(claims) == 1:

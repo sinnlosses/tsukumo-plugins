@@ -1,7 +1,7 @@
 """共有の `.git` の中（か `TW_STATE_DIR`）に置く台帳の流れの記録（`flow/`）、`tw sync` の錠、作業ツリーごとの着手の一覧。
 
 台帳はクローンに1つ（`git rev-parse --path-format=absolute --git-common-dir` の下）で、コミットしないので主ブランチを動かさない。
-git の情報は `gitinfo.py`、作業ツリーごとの控えの置き場は `stamps.py`。
+git の情報は `gitinfo.py`、作業ツリーごとの記録の置き場は `stamps.py`。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-# --- flow（着手・検証・送り出し・完了の出来事。月ごとの JSONL）-------------
+# --- flow（着手・検証・マージ・完了の出来事。月ごとの JSONL）-------------
 
 FLOW_DIR_NAME = "flow"
 
@@ -132,7 +132,7 @@ def _pid_alive(pid: int) -> bool:
 @contextlib.contextmanager
 def sync_lock(cwd: str | None = None) -> Iterator[None]:
     """`tw sync` の錠（台帳の `sync.lock`。作成に失敗した側が負け）。待たずに `SyncBusy` を上げる。
-    持ち主のプロセスが消えた古い錠は壊さず、`SyncBusy` の文面に添えて人に預ける。"""
+    持ち主のプロセスが消えた古い錠は壊さず、`SyncBusy` の文面に添えて人に委譲する。"""
     root = ledger_root(cwd)
     os.makedirs(root, exist_ok=True)
     path = os.path.join(root, SYNC_LOCK_NAME)
@@ -158,7 +158,7 @@ def sync_lock(cwd: str | None = None) -> Iterator[None]:
             os.unlink(path)
 
 
-# --- open-claim（`claim` から `done` までの作業ツリー固有の控え）------------
+# --- open-claim（`claim` から `done` までの作業ツリー固有の記録）------------
 
 
 def mark_open_claim(task_id: str, cwd: str | None = None) -> None:
@@ -170,7 +170,7 @@ def mark_open_claim(task_id: str, cwd: str | None = None) -> None:
 
 
 def clear_open_claim(task_id: str, cwd: str | None = None) -> None:
-    """控えが1つも残らなければ、書いた印（`mark_agent_writer`）も消す。"""
+    """記録が1つも残らなければ、書いた印（`mark_agent_writer`）も消す。"""
     path = os.path.join(stamps.worktree_state_dir(cwd), stamps.OPEN_CLAIMS_DIR_NAME, task_id)
     if os.path.exists(path):
         os.remove(path)
@@ -198,7 +198,7 @@ def mark_agent_writer(agent_id: str, cwd: str | None = None) -> None:
 
 
 def record_agent_task(agent_id: str, session_id: str, cwd: str | None = None) -> bool:
-    """着手の控えがちょうど1件の作業ツリーで、サブエージェントの最初の呼び出しに `agent` の出来事を台帳へ1回だけ残す。
+    """着手の記録がちょうど1件の作業ツリーで、サブエージェントの最初の呼び出しに `agent` の出来事を台帳へ1回だけ残す。
 
     `agent_id`・`session_id` はファイル名に使える文字だけのものを渡す。残したら `True`。
     """

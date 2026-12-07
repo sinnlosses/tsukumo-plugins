@@ -1,6 +1,6 @@
 export const meta = {
   name: "pstack-flow",
-  description: "flow=pstack で着手したタスク1件を、pstack の poteto-agent で 設計 → 実装 → 検証 の段で進める（送り出しは呼んだ側が tw finish で行う）",
+  description: "flow=pstack で着手したタスク1件を、pstack の poteto-agent で 設計 → 実装 → 検証 の段で進める（マージは呼んだ側が tw finish で行う）",
   whenToUse: "tw config の flow が pstack で、tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直し、pstack の置き場の解決は呼ぶ側が済ませてから）",
   phases: [
     { title: "Architect", detail: "poteto-agent がプレイブックの筋を辿り、architect で形を2つ描いて1つ選び、tw relay <ID> 設計 に書く。段の数と並びは変えない" },
@@ -122,7 +122,7 @@ const kickoff = (role) =>
 // tsukumo の口。worker.md の「依頼文の基準が全て」に載せるため、基準として書く
 const BAR_COMMON = [
   "## 基準",
-  `- タスク ${taskId} は着手の印が立っている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行い、シェルで書かない。コミットしない（送り出しはメインの tw finish がする）。`,
+  `- タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行い、シェルで書かない。コミットしない（マージはメインの tw finish がする）。`,
   "- Agent ツールで別の agent を起動しない（入れ子の agent は起動しない。調査も自分の Read・Grep・Bash で行う）。",
   "- tsukumo の phase_result がツール一覧に無いときは ToolSearch で select:mcp__tsukumo__phase_result を引いてから呼ぶ。返そうとして phase_result の関門に残りの段の申告を求めて拒否されても、自分の段の phase_result 以外は呼ばず、同じ返却を返し直す。",
   "- 段の区切りと長いコマンドの前に、SendMessage({ to: \"main\" }) で `状況 | 何をした・何が分かった` の1行を送信する。",
@@ -205,7 +205,7 @@ const runImplement = async () => {
     return {
       stopped: true,
       phase: "implement",
-      reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中の段の控えが欠けている`,
+      reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中の段の記録が欠けている`,
       implement: out,
     }
   }

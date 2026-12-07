@@ -17,7 +17,7 @@ const PHASES = [
   { id: "impl-1", name: "段1" },
   { id: "impl-2", name: "段2" },
   { id: "verify", name: "検証" },
-  { id: "ship", name: "送り出し" },
+  { id: "ship", name: "マージ" },
 ]
 const ROOT = "/opt/pstack"
 const ARCH_OK = { stopped: false, summary: "形を決めた" }
@@ -32,7 +32,7 @@ const IMPL_OK = {
 }
 const verdict = (v, notes = []) => ({ verdict: v, reason: `${v} のわけ`, notes, checked: ["1: 確かめた"] })
 
-// answer(label, call) が返す値を agent() の戻り値にする。呼びは calls に積む
+// answer(label, call) が返す値を agent() の戻り値にする。呼びは calls に登録する
 const run = async (args, answer) => {
   const calls = []
   const phases = []

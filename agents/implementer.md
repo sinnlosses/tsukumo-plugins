@@ -26,7 +26,7 @@ Bash で読むものは 1 つのコマンドにつなげ、前の結果を見な
 ファイルの作成・書き換えは `Edit`・`Write` で行い（置換は `Edit`、全面の作り直しは `Write`）、シェル（python・node・sed・heredoc のリダイレクト）で書かない。
 設定の検証コマンド（`./check.sh` など）は直に打たず `tw verify` で打つ。対象を絞った単体テストの実行は打ってよい。
 
-着手の印（`tw claim`）が立った作業ツリーでは、`tw commit-guard` が次を拒む。拒まれたら回避しない。
+着手（`tw claim`）が登録された作業ツリーでは、`tw commit-guard` が次を拒む。拒まれたら回避しない。
 
 - シェルでの書き換えと検証コマンドの直打ち。拒まれたら `Edit`・`Write` で書き、`tw verify` で打つ
 - `git stash`（`list`・`show` は通る）・`git add -A`/`--all`/`.`・`git push`・`git worktree remove`・`git branch -d`、書き込みの `bd`（`update`・`close` など。`bd show`・`bd list` は通る）。作業ツリーの片付けは `tw land`、Beads の書き込みは `tw` がする

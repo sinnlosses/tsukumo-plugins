@@ -173,19 +173,19 @@ def claimed_issues(toplevel: str) -> list[beads.Issue]:
 
 
 def claimed_here(toplevel: str) -> list[str]:
-    """この作業ツリーが着手の印を持つタスク（`done` にしたあと `ship` までのものも含む）。引けなければ空。"""
+    """この作業ツリーが着手を登録したタスク（`done` にしたあと `ship` までのものも含む）。引けなければ空。"""
     return [beads.to_task_id(i.bd_id) for i in claimed_issues(toplevel)]
 
 
 def owns(toplevel: str, shown: str) -> bool:
-    """この作業ツリーが `shown`（表示のタスクID）の着手の印を持つか。"""
+    """この作業ツリーが `shown`（表示のタスクID）の着手を登録したか。"""
     return shown in claimed_here(toplevel)
 
 
 def require_claimed(toplevel: str, task_id: str) -> None:
-    """引数で渡されたタスクIDが、この作業ツリーの着手の印と一致するか確かめる。違えば `NOT_OWNER`（終了コード4）。"""
+    """引数で渡されたタスクIDが、この作業ツリーの着手の登録と一致するか確かめる。違えば `NOT_OWNER`（終了コード4）。"""
     if not beads.is_initialized(toplevel):
-        print("usage: この作業ツリーには着手の印が無い。タスクIDを付けずに打つ", file=sys.stderr)
+        print("usage: この作業ツリーには着手の登録が無い。タスクIDを付けずに打つ", file=sys.stderr)
         raise SystemExit(2)
     shown = beads.to_task_id(bd_task_id(task_id))
     if not owns(toplevel, shown):
@@ -204,7 +204,7 @@ def print_lines(lines: list[str]) -> None:
 
 
 def actor(toplevel: str) -> str:
-    """Beads の actor（着手の印の持ち主）は作業ツリーの名前。"""
+    """Beads の actor（着手の登録の持ち主）は作業ツリーの名前。"""
     return os.path.basename(toplevel)
 
 

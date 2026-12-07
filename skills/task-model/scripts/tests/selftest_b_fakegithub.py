@@ -218,7 +218,7 @@ else:
     sys.exit(1)
 """)
     os.chmod(os.path.join(bin_dir, "gh"), 0o755)
-    # `BD_COUNT_FILE` があるときだけ、`bd` の起動を1行ずつ控える。
+    # `BD_COUNT_FILE` があるときだけ、`bd` の起動を1行ずつ記録する。
     write(os.path.join(bin_dir, "bd"),
           f'#!/bin/sh\n[ -n "$BD_COUNT_FILE" ] && echo "$*" >> "$BD_COUNT_FILE"\nexec {shutil.which("bd")} "$@"\n')
     os.chmod(os.path.join(bin_dir, "bd"), 0o755)

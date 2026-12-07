@@ -1,4 +1,4 @@
-"""`## やること` の判定の部品（登録時の計画の控えと着手時の比べ・作業より先に書いたか）。"""
+"""`## やること` の判定の部品（登録時の計画の記録と着手時の比べ・作業より先に書いたか）。"""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def refuse_unregistered_work_repo(toplevel: str, body: str) -> None:
 
 
 def registered_plan_base(toplevel: str, body: str) -> str:
-    """登録時に控える SHA（計画のリポジトリの `HEAD` と主ブランチの分かれ目）。
+    """登録時に記録する SHA（計画のリポジトリの `HEAD` と主ブランチの分かれ目）。
 
     名指すファイルがその木に無い、または `### 作業先` が git のリポジトリの根でなければ終了コード2。
     """
@@ -196,9 +196,9 @@ def _plan_repo(toplevel: str, body: str) -> str | None:
 
 
 def registered_plan_drift(toplevel: str, base_sha: str | None, tip: str | None, body: str) -> tuple[list[str], str] | None:
-    """登録時の計画が古いか。控えが無ければ `None`、あれば `(変わったファイル, 理由)`。ファイルが空なら古くない（理由も空）。
+    """登録時の計画が古いか。記録が無ければ `None`、あれば `(変わったファイル, 理由)`。ファイルが空なら古くない（理由も空）。
 
-    名指すファイルが控えた `base_sha` から `tip` までに変わっていても、覆いが保たれ（`PLAN_UNCOVERED` が出ない）、
+    名指すファイルが記録した `base_sha` から `tip` までに変わっていても、覆いが保たれ（`PLAN_UNCOVERED` が出ない）、
     名指すパスが `tip` の木に残り、差分の追加・削除行に段の本文の識別子（`taskfile.plan_identifiers`）が出なければ古くない。
     理由は `touched:<語,…>`・`legacy`（満たす完了条件の欄が無い旧い計画）・`uncovered`・`path-missing`・`no-identifier`・`unreadable`。
     """
@@ -208,7 +208,7 @@ def registered_plan_drift(toplevel: str, base_sha: str | None, tip: str | None, 
     if repo is None:
         return ["(作業先が読めない)"], "unreadable"
     if tip is None or tw_base.run_git(repo, ["cat-file", "-e", f"{base_sha}^{{commit}}"]).returncode != 0:
-        return ["(控えた SHA が無い)"], "unreadable"
+        return ["(記録した SHA が無い)"], "unreadable"
     paths, _ = taskfile.plan_files(body)
     if not paths:
         return ["(名指すファイルが読めない)"], "unreadable"

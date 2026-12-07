@@ -1,4 +1,4 @@
-"""`tw claim`・`release`・`done`（着手の印を立てる・外す・閉じる）。"""
+"""`tw claim`・`release`・`done`（着手を登録する・登録を解除する・閉じる）。"""
 
 from __future__ import annotations
 
@@ -154,7 +154,7 @@ def _stuck_count(toplevel: str, shown: str) -> int:
 def _hold_stuck(toplevel: str, bd_id: str, shown: str, stuck: int) -> None:
     import tw_hold
 
-    relay = beads.last_relay(beads.comments(toplevel, bd_id), "再開") or "止まりの申し送りが読めなかった"
+    relay = beads.last_relay(beads.comments(toplevel, bd_id), "再開") or "止まりの引き継ぎが読めなかった"
     reason = "\n".join(f" {l}" if l.startswith("## ") else l for l in relay.split("\n"))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -164,7 +164,7 @@ def _hold_stuck(toplevel: str, bd_id: str, shown: str, stuck: int) -> None:
 
 
 def _stuck_release(toplevel: str, bd_id: str, issue: beads.Issue) -> bool:
-    """いまの着手の始まり以後に、`再開` の申し送りが書かれているか（止まった release か）。"""
+    """いまの着手の始まり以後に、`再開` の引き継ぎが書かれているか（止まった release か）。"""
     heading = f"{beads.RELAY_HEADING_PREFIX}再開"
     started = _parse_iso(issue.started_at)
     try:
@@ -263,7 +263,7 @@ def _last_verify_passed(toplevel: str, shown: str) -> bool:
 
 
 def _close_draft(toplevel: str, shown: str, issue: beads.Issue, result: str) -> None:
-    """却下したドラフトを、着手の印なしでその場で閉じる（`## 結果` の comment・label `cancelled`・`bd close`）。"""
+    """却下したドラフトを、着手を登録せずにその場で閉じる（`## 結果` の comment・label `cancelled`・`bd close`）。"""
     actor = tw_base.actor(toplevel)
     bd_id = issue.bd_id
     beads.run_ok(toplevel, ["comment", bd_id, "--stdin"], actor, f"{beads.RESULT_HEADING}\n\n{result}\n")
@@ -324,7 +324,7 @@ def _claim_branch_out(
 def _prepare_work_tree(toplevel: str, shown: str, plan_body: str) -> None:
     """`### 作業先` が別のリポジトリなら、枝の作業ツリーを作り（在れば作らない）、その `work-home` を書く。
 
-    印を立てる前に打つ。作れなければ `INVALID\\t作業先の作業ツリーを作れない（<理由>）`・終了コード3で止め、印も控えも書かない。
+    印を立てる前に打つ。作れなければ `INVALID\\t作業先の作業ツリーを作れない（<理由>）`・終了コード3で止め、印も記録も書かない。
     印の取り合いに負けても作った木は消さない（勝った側の `claim` も同じ木を受ける）。
     """
     try:
@@ -361,14 +361,14 @@ def other_repo_main(toplevel: str, plan_body: str) -> str | None:
 
 
 def _snapshot_work_main_dirty(toplevel: str, shown: str, plan_body: str) -> None:
-    """作業先が別のリポジトリなら、その本体の汚れたパスを控える。読めなければ標準エラーに1行出すだけ。"""
+    """作業先が別のリポジトリなら、その本体の汚れたパスを記録する。読めなければ標準エラーに1行出すだけ。"""
     main = other_repo_main(toplevel, plan_body)
     if main is None:
         return
     try:
         stamps.write_main_dirty(shown, gitinfo.dirty_paths(cwd=main), cwd=toplevel)
     except (OSError, gitinfo.GitCommandError) as e:
-        print(f"main-dirty: 作業先の本体 {main} の汚れを控えられない（{type(e).__name__}: {e}）", file=sys.stderr)
+        print(f"main-dirty: 作業先の本体 {main} の汚れを記録できない（{type(e).__name__}: {e}）", file=sys.stderr)
 
 
 def _install_ref_guard(toplevel: str) -> None:
@@ -393,7 +393,7 @@ def _resolved(toplevel: str, bd_id: str) -> bool:
 
 
 def _clear_open_claim_in(worktree: str, task_id: str) -> None:
-    """`worktree` の作業ツリー固有の控えを消す。作業ツリーが消えていれば何もしない。"""
+    """`worktree` の作業ツリー固有の記録を消す。作業ツリーが消えていれば何もしない。"""
     if not os.path.isdir(worktree):
         return
     try:
@@ -415,7 +415,7 @@ def _reflection_of(result: str) -> str:
 def _print_commits_since_claim(toplevel: str, shown_id: str, head: str | None) -> None:
     """claim から今までに委譲先が作ったコミットがあれば `COMMITS_SINCE_CLAIM` の行で知らせる。
 
-    受け入れの段向けの通知で、`DONE` の判定・終了コードは変えない。
+    レビューの段向けの通知で、`DONE` の判定・終了コードは変えない。
     """
     commits = tw_plan.commits_since_claim(toplevel, head)
     if commits:

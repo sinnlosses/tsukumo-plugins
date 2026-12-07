@@ -1,4 +1,4 @@
-"""`tw verify`・`verify-check`（検証コマンドが通った中身の控え）。"""
+"""`tw verify`・`verify-check`（検証コマンドが通った中身の記録）。"""
 
 from __future__ import annotations
 

@@ -422,11 +422,11 @@ def test_done_required_lines() -> None:
 
 
 def test_done_commits_since_claim() -> None:
-    say("task.py done: claim 後のコミットを COMMITS_SINCE_CLAIM で知らせる（控えの無い印は出さない）")
+    say("task.py done: claim 後のコミットを COMMITS_SINCE_CLAIM で知らせる（記録の無い印は出さない）")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp)
         commit_task(main_path, taskfile.Task("T-100", "コミットを知らせる", "todo", "sonnet", "Y", (), BODY))
-        commit_task(main_path, taskfile.Task("T-101", "控えの無い印", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-101", "記録の無い印", "todo", "sonnet", "Y", (), BODY))
 
         run_task(wt1, "claim", "T-100")
         write(os.path.join(wt1, "illicit.txt"), "x\n")
@@ -452,7 +452,7 @@ def test_done_commits_since_claim() -> None:
         result_path2 = write(os.path.join(wt2, "result2.md"), "bun run check: 1 pass\n" + RESULT_FULL)
         r2 = run_task(wt2, "done", "T-101", "--result-file", result_path2)
         check(
-            "控え（task_claim_head）の無い印はコミットがあっても落ちず、知らせない",
+            "記録（task_claim_head）の無い印はコミットがあっても落ちず、知らせない",
             r2.returncode == 0 and r2.stdout.strip() == "DONE\tT-101\tbeads:t-101\tship で閉じる",
             r2.stdout,
         )
@@ -462,7 +462,7 @@ DRAFT_BODY = "## 目的・背景\n\n振り返りで見つけた改善\n"
 
 
 def test_draft_register_and_refuse_claim() -> None:
-    say("task.py new --draft（目的・背景だけで積み、一覧は DRAFT、着手は拒む）")
+    say("task.py new --draft（目的・背景だけで登録し、一覧は DRAFT、着手は拒む）")
     with tempfile.TemporaryDirectory() as tmp:
         _main_path, wt1, _wt2 = make_repo(tmp)
 
@@ -587,15 +587,15 @@ def _brief_always_section(role_file: str) -> str:
 
 
 def test_brief_head_fixed_lines() -> None:
-    say("依頼文の型: `常に` の頭に書き込みの正しい形（実装・受け入れ）と tw を打たない旨（受け入れ）が固定の行である")
+    say("依頼文の型: `常に` の頭に書き込みの正しい形（実装・レビュー）と tw を打たない旨（レビュー）が固定の行である")
     implementer = _brief_always_section("implementer-request.md")
     acceptor = _brief_always_section("acceptor-request.md")
-    for name, head in (("実装", implementer), ("受け入れ", acceptor)):
+    for name, head in (("実装", implementer), ("レビュー", acceptor)):
         check(f"{name}: 書き先を変数・コマンド置換にせず絶対パスのリテラルで Write する",
               "変数" in head and "絶対パスのリテラル" in head and "Write" in head, head)
     check("実装: 一時ファイルと tw edit の下書きはスクラッチへ Write して --body-file で渡す",
           "--body-file" in implementer and "スクラッチ" in implementer, implementer)
-    check("受け入れ: tw（tw verify-check・tw verify を含む）を打たず、判定だけを返す",
+    check("レビュー: tw（tw verify-check・tw verify を含む）を打たず、判定だけを返す",
           "`tw` を打たない" in acceptor and "tw verify-check" in acceptor and "判定だけ" in acceptor, acceptor)
 
 

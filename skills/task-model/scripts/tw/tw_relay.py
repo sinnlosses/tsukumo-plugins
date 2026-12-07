@@ -1,4 +1,4 @@
-"""`tw relay`（段の申し送りを Beads の comment に書く・読む）。"""
+"""`tw relay`（段の引き継ぎを Beads の comment に書く・読む）。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import tw_base
 
 
 def cmd_relay(toplevel: str, task_id: str, key: str, body_path: str | None) -> None:
-    """`body_path` があれば鍵 `key` の申し送りを書き、無ければ最後のものを読む。"""
+    """`body_path` があれば鍵 `key` の引き継ぎを書き、無ければ最後のものを読む。"""
     if key.strip() == "" or any(c in key for c in "\t\r\n"):
         print(f"usage: 鍵 {key!r} が空かタブ・改行を含む", file=sys.stderr)
         raise SystemExit(2)
@@ -33,7 +33,7 @@ def cmd_relay(toplevel: str, task_id: str, key: str, body_path: str | None) -> N
 
 
 def write_relay(toplevel: str, bd_id: str, shown: str, key: str, body: str) -> None:
-    """鍵 `key` の申し送りを書いて `RELAYED` を出す（持ち主かどうかは呼ぶ側が確かめる）。"""
+    """鍵 `key` の引き継ぎを書いて `RELAYED` を出す（持ち主かどうかは呼ぶ側が確かめる）。"""
     body = body.strip("\n")
     text = f"{beads.RELAY_HEADING_PREFIX}{key}\n\n{body}\n" if body else f"{beads.RELAY_HEADING_PREFIX}{key}\n"
     beads.run_ok(toplevel, ["comment", bd_id, "--stdin"], tw_base.actor(toplevel), text)

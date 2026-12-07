@@ -17,13 +17,13 @@ Issue 番号（`gh-5` ↔ `GH-5`）、`t` なら `task` の採番（`t-123` ↔ 
 | `deferred`（切り替え前の独自の状態 `pending` も） | `hold` |
 | `open`・`deferred` ＋ metadata `draft`（値 `Y`） | `draft` |
 | metadata `from_draft`（ドラフトから進めた課題の観点） | 振り返りが数えるドラフトの出自（`Task` には写さない） |
-| `in_progress` | `todo` ＋ 着手の印（assignee が作業ツリー名） |
+| `in_progress` | `todo` ＋ 着手の登録（assignee が作業ツリー名） |
 | `closed` | `done`（label `cancelled` があれば `dropped`） |
 | metadata `difficulty`・`loopable` | `difficulty`・`loopable` |
 | label `direct:`（旧い近道の印。読み捨てる） | （写さない） |
 | `blocks` の依存 | `dependencies` |
 | `title` | `summary` |
-| `## 申し送り: <鍵>` で始まる comment | 段の申し送り（`tw relay`。`Task` には写さない） |
+| `## 申し送り: <鍵>` で始まる comment | 段の引き継ぎ（`tw relay`。`Task` には写さない） |
 
 読み手は例外を投げず `(値, 理由)` の対を返す。`bd` そのものが落ちたときだけ
 `BeadsError`（環境の故障。呼ぶ側は traceback にせず終了コード1にする）。
@@ -118,7 +118,7 @@ MARK_KEYS = (
     CANDIDATE_PLACE_KEY,
 )
 RESULT_HEADING = taskfile.RESULT_HEADING
-# 段の申し送りの comment の頭（あとに鍵が付く）。
+# 段の引き継ぎの comment の頭（あとに鍵が付く）。
 RELAY_HEADING_PREFIX = "## 申し送り: "
 
 # 本文の節のうち、`description` 以外へ入るもの。
@@ -373,7 +373,7 @@ def last_result(comment_list: list[dict]) -> str | None:
 
 
 def last_relay(comment_list: list[dict], key: str) -> str | None:
-    """鍵 `key` の申し送りの comment のうち最後のものの本文（見出しの行を除く）。無いか空なら `None`。"""
+    """鍵 `key` の引き継ぎの comment のうち最後のものの本文（見出しの行を除く）。無いか空なら `None`。"""
     heading = f"{RELAY_HEADING_PREFIX}{key}"
     found = None
     for c in comment_list:
@@ -465,7 +465,7 @@ def candidate_key(issue: Issue) -> tuple[str, str, str] | None:
 
 @dataclass(frozen=True)
 class Candidate:
-    """候補1件。`recent` は積んでから `CANDIDATE_WINDOW_DAYS` 日以内か（同じ兆候の2件目で上がりうる期間）。"""
+    """候補1件。`recent` は登録してから `CANDIDATE_WINDOW_DAYS` 日以内か（同じ兆候の2件目で上がりうる期間）。"""
 
     issue: Issue
     key: tuple[str, str, str]
@@ -474,7 +474,7 @@ class Candidate:
 
 
 def candidates(issues: list[Issue], now: datetime) -> list[Candidate]:
-    """候補（兆候と積んだ時刻が読めるもの）を積んだ順に。"""
+    """候補（兆候と登録した時刻が読めるもの）を登録した順に。"""
     since = now - timedelta(days=CANDIDATE_WINDOW_DAYS)
     found = []
     for issue in issues:

@@ -39,7 +39,7 @@ class ShipOutcome:
 
 
 def read_stamp_command(toplevel: str) -> str | None:
-    """`tw verify` が打ち、控えの鍵に入れるコマンド。
+    """`tw verify` が打ち、記録の鍵に入れるコマンド。
 
     (1) 木の検証コマンド（`verify`。無ければ送る前の検証コマンド）、(2) 作業先の作業ツリーならホームの登録簿の `verify`
     （`repos.registry_verify`）、(3) どちらも無ければ `None`。
@@ -92,7 +92,7 @@ def attempt(
 
     `preship_command` があれば、借りの1回目は付け替えの有無によらずこれを送る直前に打つ。
     借りが無いときは、付け替えた回は上の検証（`verify_command`。無ければこれ）を打ち、
-    付け替えの無い回は `preship_stamped`（控えの木とコマンドが今の中身と同じ）が偽のときにこれを打つ。落ちたら `VERIFY_FAILED`（打ったほうのコマンド）。
+    付け替えの無い回は `preship_stamped`（記録の木とコマンドが今の中身と同じ）が偽のときにこれを打つ。落ちたら `VERIFY_FAILED`（打ったほうのコマンド）。
     """
     rebased_any = False
     preship_ran = False

@@ -1,4 +1,4 @@
-"""`tw brief`: 委譲先・受け入れ役への依頼文を、plugin の `workflow-briefs/` の型から場合に当たる節を選んで出す。
+"""`tw brief`: 委譲先・レビュー役への依頼文を、plugin の `workflow-briefs/` の型から場合に当たる節を選んで出す。
 
 型は `## <節名>` の節の並びで、`{{名前}}` を値で埋める。どの節を選ぶかと値はここが決め、文面は型が持つ。
 """
@@ -154,8 +154,8 @@ _VERIFY_WAY = re.compile(r"^[ \t]*- 確かめ方:[ \t]*(.+?)[ \t]*$", re.MULTILI
 
 
 def _verify_ways(toplevel: str, shown: str, plan_body: str) -> str:
-    """申し送り `確かめ方`（受け入れ役が実装の前に決めた控え）の行を ` / ` でつないだ1行。
-    控えが無ければ計画の段の `- 確かめ方:` の欄をつなぎ、それも無ければ `無い`。"""
+    """引き継ぎ `確かめ方`（レビュー役が実装の前に決めた記録）の行を ` / ` でつないだ1行。
+    記録が無ければ計画の段の `- 確かめ方:` の欄をつなぎ、それも無ければ `無い`。"""
     relayed = beads.last_relay(beads.comments(toplevel, beads.to_bd_id(shown)), RELAY_VERIFY_KEY) or ""
     lines = [line.strip() for line in relayed.splitlines() if line.strip()]
     return " / ".join(lines or _VERIFY_WAY.findall(plan_body)) or "無い"
@@ -180,7 +180,7 @@ def _snapshot(tree: str) -> str:
 
 
 def _relay_images(toplevel: str, shown: str) -> list[str]:
-    """申し送り `実装`・`直し` の最後の本文の `- 画像: <パス>` の行のパス（重なりを除いて出た順）。"""
+    """引き継ぎ `実装`・`直し` の最後の本文の `- 画像: <パス>` の行のパス（重なりを除いて出た順）。"""
     comment_list = beads.comments(toplevel, beads.to_bd_id(shown))
     paths: list[str] = []
     for key in (RELAY_IMPLEMENT_KEY, RELAY_FIX_KEY):
@@ -192,7 +192,7 @@ def _relay_images(toplevel: str, shown: str) -> list[str]:
 
 
 def _friction_value(toplevel: str, shown: str) -> str:
-    """申し送り `実装` から材料の `friction` の値（`none`・`some`・`missing`）を決める。委譲先の報告の行は返さない。
+    """引き継ぎ `実装` から材料の `friction` の値（`none`・`some`・`missing`）を決める。委譲先の報告の行は返さない。
     `- ドラフト:`（子項目ごと）・`- 規約:`・`- 実装 計画:` の行は数えない。`- 規約: 委譲なし` は friction log の行が無くても `none`。"""
     body = beads.last_relay(beads.comments(toplevel, beads.to_bd_id(shown)), RELAY_IMPLEMENT_KEY)
     if body is None:

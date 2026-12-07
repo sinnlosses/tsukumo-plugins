@@ -558,9 +558,9 @@ def parallel_files(specs: tuple[PlanStep, ...], n: int) -> tuple[str, ...]:
 
 PHASE_PLAN = "計画"
 PHASE_IMPLEMENT = "実装"
-PHASE_ACCEPT = "受け入れ"
+PHASE_ACCEPT = "レビュー"
 PHASE_RETRO = "振り返り"
-PHASE_SHIP = "送り出し"
+PHASE_SHIP = "マージ"
 PHASE_ARCHITECT = "設計"
 PHASE_VERIFY = "検証"
 
@@ -579,7 +579,7 @@ STEP_RETRO = "retrospect"
 STEP_SHIP = "ship"
 STEP_ARCHITECT = "architect"
 STEP_VERIFY = "verify"
-# pstack 流（設定の flow = pstack）の段の並び。受け入れ・振り返りは出さない
+# pstack 流（設定の flow = pstack）の段の並び。レビュー・振り返りは出さない
 PSTACK_STEP_NAMES = (STEP_ARCHITECT, STEP_IMPLEMENT, STEP_VERIFY, STEP_SHIP)
 # ワークフロースクリプトの段の名前。この4つのほかは名前がそのままプログレスバーの段の名前になる
 DEFAULT_STEP_NAMES = (STEP_IMPLEMENT, STEP_ACCEPT, STEP_RETRO, STEP_SHIP)
@@ -624,12 +624,12 @@ def work_plan_phases(
     `flow` は `FLOW_DELEGATE`・`FLOW_MAIN`。振り返りの段は `steps` に `retrospect` があるときだけ。`through` はその段までと、それ以前を済ませた位置（省略は何も済んでいない）。
     `also` は並列のまとまりの中で、`through` の後ろにあるが先に済んだ段の番号。
     `steps` は段の名前（旧いスキルの全名も短い名前に読む）で、空なら `DEFAULT_STEP_NAMES` の順。`skipped` は済んだ段のうち飛ばした段の名前。
-    `widen_range` が真なら、範囲が確定しているとき、実装の直後に続く受け入れ・振り返りの段も `delegatedRange` の `count` に数える。
+    `widen_range` が真なら、範囲が確定しているとき、実装の直後に続くレビュー・振り返りの段も `delegatedRange` の `count` に数える。
     `task_flow`（設定の `flow`。`flow` の `delegate`／`main` とは別）が `pstack` なら `steps`・`titles`・`widen_range` を読まず、
     `architect`・`impl-<n>`・`verify`・`ship` の並び（計画が要るときは `plan` を設計の前）にし、`delegatedRange` は設計から検証まで
-    （`first` は設計の位置、`count` は実装の段の数 + 2）。受け入れ・振り返りの段は出さない。
+    （`first` は設計の位置、`count` は実装の段の数 + 2）。レビュー・振り返りの段は出さない。
     `titles` は独自の段（`workflow-step` の印のあるスキル）の全名 → 段の名前。`steps` の値が `titles` にあれば id が全名・名前が
-    `titles[値]`・`through` で指す名前が全名の1段にし、`delegatedRange` には数えない。`titles` に無く組み込みの段でも送り出しでもない値は段にしない。
+    `titles[値]`・`through` で指す名前が全名の1段にし、`delegatedRange` には数えない。`titles` に無く組み込みの段でもマージでもない値は段にしない。
     """
     custom = titles or {}
     entries: list[str | list[str]] = []

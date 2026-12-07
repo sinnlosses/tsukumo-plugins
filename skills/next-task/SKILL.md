@@ -1,12 +1,12 @@
 ---
 name: next-task
-description: "Beads に置いた未着手タスクを1件選び、tw コマンドで着手の印を立て、ワークフロースクリプト（`flow` の設定が決める。script なら task-flow で difficulty に応じたモデルに委譲し受け入れてから main へ送る流れ、pstack なら pstack-flow で設計・実装・検証を進めて main へ送る流れ）に渡す。ユーザーが「次のタスクを進めて」「タスクをやって」と言ったとき、または /loop と組み合わせて全タスク完了までの自動進行に使う。ID を名指して「タスク GH-123 を進めて（bd show GH-123 で読める）」「T-001 をやって」のように頼まれたときも使う（選ばずにその ID で着手する）。「不具合修正のどれか」「表示まわりを1つ」のように、ID は無いが対象の種類・範囲を言って頼まれたときも使う（`READY` を頼み文の語と種類で `tw find` に絞らせて1件に決める）。タスクの一覧を見たいだけのとき・対象の種類を言わない雑談には使わない（一覧は list-tasks）。"
+description: "Beads に置いた未着手タスクを1件選び、tw コマンドで着手を登録し、ワークフロースクリプト（`flow` の設定が決める。script なら task-flow で difficulty に応じたモデルに委譲しレビューしてから main へ送る流れ、pstack なら pstack-flow で設計・実装・検証を進めて main へ送る流れ）に渡す。ユーザーが「次のタスクを進めて」「タスクをやって」と言ったとき、または /loop と組み合わせて全タスク完了までの自動進行に使う。ID を名指して「タスク GH-123 を進めて（bd show GH-123 で読める）」「T-001 をやって」のように頼まれたときも使う（選ばずにその ID で着手する）。「不具合修正のどれか」「表示まわりを1つ」のように、ID は無いが対象の種類・範囲を言って頼まれたときも使う（`READY` を頼み文の語と種類で `tw find` に絞らせて1件に決める）。タスクの一覧を見たいだけのとき・対象の種類を言わない雑談には使わない（一覧は list-tasks）。"
 metadata:
   workflow-entry: "true"
   workflow-entry-title: "タスクの実行"
 ---
 
-タスクを1件に決めて着手の印を立て、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件進めたいときは
+タスクを1件に決めて着手を登録し、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件進めたいときは
 `/loop /next-task`。続行/停止は `/loop` が決める）。ルールは `task-model` スキルの `WORKFLOW.md`（以下「正典」）。`tw` は
 `task-model` のタスク運用のコマンド（`tw-reference.md`「`tw` コマンドの参照」）。
 **`tw` の代わりに `bd` や台帳を手で操作しない。**
@@ -42,7 +42,7 @@ metadata:
    | --- | --- | --- |
    | `READY` で `loopable: Y` | 選ぶ | 選ぶ |
    | `READY` で `loopable: N` | 選ばない | 選んでよい（着手前に判断の要る点を確かめる） |
-   | `HOLD` | 選ばない | ユーザーが ID か「hold を」と指したとき、または `READY` が無いときに、依存がすべて解決済み（正典「status と着手の印」）のものを選んでよい（選んだら手順4を飛ばし、印を立てずに手順5で `HOLD` と添えて渡す） |
+   | `HOLD` | 選ばない | ユーザーが ID か「hold を」と指したとき、または `READY` が無いときに、依存がすべて解決済み（正典「status と着手の登録」）のものを選んでよい（選んだら手順4を飛ばし、印を立てずに手順5で `HOLD` と添えて渡す） |
    | 頼み文に ID がある（「タスク GH-123 を進めて」の形も含む） | （頼み文は無い） | `READY` から選ばずにその ID を対象にする |
    | 頼み文に ID は無いが、対象の種類・範囲を言う語がある（「不具合修正のどれか」「表示まわりを1つ」） | （頼み文は無い） | 下の「頼み文の語で絞るとき」に従う |
    | 候補が無い | `${CLAUDE_SKILL_DIR}/no-candidate.md` を読んで従う | 同左 |
@@ -60,7 +60,7 @@ metadata:
    | `MANY` | 続く `CANDIDATE` の行（ID・`loopable`・summary）を `AskUserQuestion` で見せて聞く。`MORE` の行があれば「ほかにもある」と添える |
    | `NONE` | `${CLAUDE_SKILL_DIR}/no-candidate.md` を読んで従う。別のタスクへ勝手に切り替えない |
 
-4. **着手の印を立てる**: `tw claim T-xxx`。
+4. **着手を登録する**: `tw claim T-xxx`。
 
    | 出力 | すること |
    | --- | --- |
@@ -70,9 +70,9 @@ metadata:
 
 5. **流れを選ぶ**: `HOLD` を選んだなら `${CLAUDE_SKILL_DIR}/hold.md`。ほかは上の `tw config` の `flow` の値で分ける。`script` なら `${CLAUDE_SKILL_DIR}/script-flow.md`、`pstack` なら `${CLAUDE_SKILL_DIR}/pstack-flow.md` に従う。
 
-## 送り出し
+## マージ
 
-送り出しは `${CLAUDE_SKILL_DIR}/ship.md`、完了報告と `/loop` の続行判断は `${CLAUDE_SKILL_DIR}/completion-report.md`。
+マージは `${CLAUDE_SKILL_DIR}/ship.md`、完了報告と `/loop` の続行判断は `${CLAUDE_SKILL_DIR}/completion-report.md`。
 
 ## 手順5より前で止まったとき
 

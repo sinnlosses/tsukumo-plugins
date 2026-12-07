@@ -166,7 +166,7 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
 
 
 def own_plan(toplevel: str, task_id: str) -> tuple[str, beads.Issue, str, str | None, str | None, tuple[list[str], str] | None]:
-    """自分の着手の印のタスクの `(表示ID, 課題, 計画の本文, 印, 控えた SHA, 変わったファイルと古い理由)`。持ち主でなければ `NOT_OWNER`（終了コード4）。"""
+    """自分が着手を登録したタスクの `(表示ID, 課題, 計画の本文, 印, 記録した SHA, 変わったファイルと古い理由)`。持ち主でなければ `NOT_OWNER`（終了コード4）。"""
     bd_id = tw_base.bd_task_id(task_id)
     shown = beads.to_task_id(bd_id)
     issue = beads.listed(toplevel, bd_id) if tw_base.owns(toplevel, shown) else None

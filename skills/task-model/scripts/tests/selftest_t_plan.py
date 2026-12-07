@@ -225,16 +225,16 @@ def test_edit_section() -> None:
               and r.stdout.splitlines()[:2] == ["EDITED\tT-111", "PLAN_AFTER_WORK\tT-111\t作業の後に書いた"]
               and r2.stdout.strip() == "PLAN_NOT_FIRST\tT-111\tafter-work", r.stdout + r2.stdout + r.stderr)
 
-        r = run_task(wt1, "edit", "T-110", "--section", "注意", "--body-file", "-", stdin="- 申し送り\n")
+        r = run_task(wt1, "edit", "T-110", "--section", "注意", "--body-file", "-", stdin="- 引き継ぎ\n")
         r2 = run_task(wt1, "plan-check", "T-110")
         check("作業のあとでも ## やること を変えない --section 注意 は拒まず、記録も変えない", r.returncode == 0
-              and r.stdout.strip() == "EDITED\tT-110" and "- 申し送り" in read("T-110")
+              and r.stdout.strip() == "EDITED\tT-110" and "- 引き継ぎ" in read("T-110")
               and r2.stdout.strip() == "PLAN_FIRST\tT-110", r.stdout + r2.stdout + r.stderr)
-        stdin = shown_body(wt1, "T-110").replace("- 申し送り", "- 別の申し送り")
+        stdin = shown_body(wt1, "T-110").replace("- 引き継ぎ", "- 別の引き継ぎ")
         r = run_task(wt1, "edit", "T-110", "--body-file", "-", stdin=stdin)
         r2 = run_task(wt1, "plan-check", "T-110")
         check("本文ごと渡しても ## やること が同じなら同じ", r.returncode == 0 and r.stdout.strip() == "EDITED\tT-110"
-              and "- 別の申し送り" in read("T-110") and r2.stdout.strip() == "PLAN_FIRST\tT-110", r.stdout + r2.stdout + r.stderr)
+              and "- 別の引き継ぎ" in read("T-110") and r2.stdout.strip() == "PLAN_FIRST\tT-110", r.stdout + r2.stdout + r.stderr)
 
 
 @weight(4)
@@ -302,7 +302,7 @@ def test_edit_keeps_plan_sections() -> None:
         r = run_task(wt1, "edit", "T-121", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n\nz\n\n" + files)
         check("書き直し前に ### 作業先 が無い本文は、無いまま書き直しても通る", r.returncode == 0 and r.stdout.startswith("EDITED\tT-121"),
               r.stdout + r.stderr)
-        r = run_task(wt1, "edit", "T-121", "--section", "注意", "--body-file", "-", stdin="- 申し送り\n")
+        r = run_task(wt1, "edit", "T-121", "--section", "注意", "--body-file", "-", stdin="- 引き継ぎ\n")
         r2 = run_task(wt1, "edit", "T-121", "--summary", "別の要約")
         check("## やること を変えない tw edit は通る", r.returncode == 0 and r2.returncode == 0, r.stdout + r.stderr + r2.stdout + r2.stderr)
 
@@ -394,7 +394,7 @@ def test_plan_phases_ids() -> None:
 
 @weight(1)
 def test_plan_phases_pstack() -> None:
-    say("taskfile.work_plan_phases: flow=pstack は設計・実装・検証・送り出しで、範囲は設計から検証まで")
+    say("taskfile.work_plan_phases: flow=pstack は設計・実装・検証・マージで、範囲は設計から検証まで")
     one = (taskfile.PlanStep("a", (), ("x",)),)
     three = (
         taskfile.PlanStep("a", (), ("x",)),
@@ -409,7 +409,7 @@ def test_plan_phases_pstack() -> None:
 
     for specs, count in ((one, 3), (three, 5)):
         result, error = taskfile.work_plan_phases(specs, delegate, registered, None, (), ("x:lint",), task_flow="pstack")
-        check(f"実装の段が{len(specs)}つ: 受け入れ・振り返りが無く、steps は読まない",
+        check(f"実装の段が{len(specs)}つ: レビュー・振り返りが無く、steps は読まない",
               result is not None and flat_ids(result)[0] == "architect" and flat_ids(result)[-2:] == ["verify", "ship"]
               and "accept" not in flat_ids(result) and "retrospect" not in flat_ids(result), f"{result} {error}")
         check(f"実装の段が{len(specs)}つ: delegatedRange は first 0・count {count}",
@@ -425,7 +425,7 @@ def test_plan_phases_pstack() -> None:
 
 @weight(1)
 def test_plan_phases_widen_range() -> None:
-    say("taskfile.work_plan_phases: widen_range で実装の直後に続く受け入れ・振り返りも delegatedRange の count に数える")
+    say("taskfile.work_plan_phases: widen_range で実装の直後に続くレビュー・振り返りも delegatedRange の count に数える")
     serial = (
         taskfile.PlanStep("a", (), ("x",)),
         taskfile.PlanStep("b", (1,), ("y",)),
@@ -448,7 +448,7 @@ def test_plan_phases_widen_range() -> None:
     narrow = run(serial, widen=False)
     wide = run(serial)
     check("widen_range 無しは実装の段だけ", narrow.get("delegatedRange") == {"first": 0, "count": 2}, str(narrow))
-    check("既定の並びは受け入れ・振り返りの2つを足す", wide.get("delegatedRange") == {"first": 0, "count": 4}, str(wide))
+    check("既定の並びはレビュー・振り返りの2つを足す", wide.get("delegatedRange") == {"first": 0, "count": 4}, str(wide))
     check("phases の id の並びは widen_range で変わらない", flat_ids(narrow) == flat_ids(wide), f"{narrow} {wide}")
     written = run(serial, state=taskfile.PLAN_WRITTEN_STATE)
     check("計画の段がある並びは first が 1", written.get("delegatedRange") == {"first": 1, "count": 4}, str(written))
@@ -456,15 +456,15 @@ def test_plan_phases_widen_range() -> None:
     check("並列の群は平らにした要素の数で数える",
           grouped.get("delegatedRange") == {"first": 0, "count": 5} and isinstance(grouped["phases"][0], list), str(grouped))
     accept_only = run(serial, steps=(taskfile.STEP_IMPLEMENT, taskfile.STEP_ACCEPT, taskfile.STEP_SHIP))
-    check("受け入れだけの並びは1つ足す", accept_only.get("delegatedRange") == {"first": 0, "count": 3}, str(accept_only))
+    check("レビューだけの並びは1つ足す", accept_only.get("delegatedRange") == {"first": 0, "count": 3}, str(accept_only))
     retro_only = run(serial, steps=(taskfile.STEP_IMPLEMENT, taskfile.STEP_RETRO, taskfile.STEP_SHIP))
     check("振り返りだけの並びは1つ足す", retro_only.get("delegatedRange") == {"first": 0, "count": 3}, str(retro_only))
     custom_steps = (taskfile.STEP_IMPLEMENT, "x:lint", taskfile.STEP_ACCEPT, "gone", taskfile.STEP_SHIP)
     broken = run(serial, steps=custom_steps, titles={"x:lint": "静的検査"})
     check("間に独自の段が入れば数えない", broken.get("delegatedRange") == {"first": 0, "count": 2}, str(broken))
     check("独自の段は id が全名・名前が title の1段で、titles に無い値は段にならない",
-          broken.get("phases", [])[2:] == [{"id": "x:lint", "name": "静的検査"}, {"id": "accept", "name": "受け入れ"},
-                                           {"id": "ship", "name": "送り出し"}], str(broken))
+          broken.get("phases", [])[2:] == [{"id": "x:lint", "name": "静的検査"}, {"id": "accept", "name": "レビュー"},
+                                           {"id": "ship", "name": "マージ"}], str(broken))
     untitled = run(serial, steps=custom_steps)
     check("titles を渡さなければ独自の段も段にならず、範囲は切れない",
           flat_ids(untitled) == ["impl-1", "impl-2", "accept", "ship"] and untitled.get("delegatedRange") == {"first": 0, "count": 3},

@@ -345,7 +345,7 @@ def _candidate_refusal(draft: bool, body: str, candidate: list[str]) -> str | No
         return "--candidate は --draft と一緒に使う"
     color = taskfile.draft_color(body)
     if color != "黄" or not taskfile.draft_viewpoint(body):
-        found = "赤（赤は1件でも承認の列へ積む。--candidate を外す）" if color == "赤" else "色か観点の無い行"
+        found = "赤（赤は1件でも承認の列へ登録する。--candidate を外す）" if color == "赤" else "色か観点の無い行"
         return f"--candidate は `- 観点: 黄 <観点>` の行を持つドラフトだけ（{found}）"
     signal, place = candidate[0].strip(), beads.candidate_place(candidate[1])
     if not signal or not place or any(c in s for s in (signal, place) for c in "\t\n"):

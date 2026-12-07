@@ -4,8 +4,8 @@
 `tw ship` の `SHIPPED`・`NOTHING` 以外）が出たら以降を打たない。
 最初に、`--dropped` でなければ、作業先が別のリポジトリでその枝が合流していないとき `WORK_NOT_LANDED`（終了コード4）で何も書かずに止まる
 （登録簿の `land` が `branch`・`pr` なら、枝の先端が metadata `work_landed` の SHA と同じでないとき。それ以外は主ブランチに入っていないとき）。
-続けて、並びの `accept` より後ろに独自の段があり、最後の `claim` 以降に受け入れの終わりの控え（出来事 `accepted`）があれば、
-着手した作業ツリーと（あれば）作業先の枝の作業ツリーの今の `(HEAD, 中身の木)` を控えと比べ、違えば `CHANGED_AFTER_ACCEPT`（終了コード4）で何も書かずに止まる。コミットは対象のファイルを個別に `git add` した1つだけで、
+続けて、並びの `accept` より後ろに独自の段があり、最後の `claim` 以降にレビューの終わりの記録（出来事 `accepted`）があれば、
+着手した作業ツリーと（あれば）作業先の枝の作業ツリーの今の `(HEAD, 中身の木)` を記録と比べ、違えば `CHANGED_AFTER_ACCEPT`（終了コード4）で何も書かずに止まる。コミットは対象のファイルを個別に `git add` した1つだけで、
 差分が無ければ打たない。対象は `--add` で渡したファイル。渡さなければ作業ツリーの変更のうち通常のファイルで、`.tw/local`・symlink・サブモジュールは除く。
 件名の `T-xxx:` は tw が付ける。設定 `commit_task_id = "付けない"` なら付けず、`--message` の先頭の `T-xxx:` も外す。
 """
@@ -80,9 +80,9 @@ def cmd_finish(
 
 
 def _changed_after_accept(toplevel: str, shown: str, plan_body: str) -> tuple[str, str] | None:
-    """受け入れより後ろの独自の段が作業ツリーを変えていれば `(作業ツリーのパス, head|content)`。
+    """レビューより後ろの独自の段が作業ツリーを変えていれば `(作業ツリーのパス, head|content)`。
 
-    並びの `accept` より後ろに組み込みでない段が無い・最後の `claim` 以降に `accepted` の控えが無いときは `None`。
+    並びの `accept` より後ろに組み込みでない段が無い・最後の `claim` 以降に `accepted` の記録が無いときは `None`。
     作業先が別のリポジトリなら、枝（タスクIDの小文字）の作業ツリーが残っているときだけそちらも比べる。
     """
     steps = tw_config.script_steps(toplevel, layout.read_config(toplevel))

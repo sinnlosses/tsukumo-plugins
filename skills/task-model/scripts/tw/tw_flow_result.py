@@ -1,4 +1,4 @@
-"""`tw flow-result`（ワークフロースクリプトの戻り値の JSON から、申し送りを書き、止まっていれば release までを行う）。"""
+"""`tw flow-result`（ワークフロースクリプトの戻り値の JSON から、引き継ぎを書き、止まっていれば release までを行う）。"""
 
 from __future__ import annotations
 

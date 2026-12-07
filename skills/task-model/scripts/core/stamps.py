@@ -1,4 +1,4 @@
-"""作業ツリーの根の `.tw/local/` に置く作業ツリーごとの控え（検証の借り・検証・中断・段の鍵、着手の控えの置き場、ログ）。"""
+"""作業ツリーの根の `.tw/local/` に置く作業ツリーごとの記録（検証の借り・検証・中断・段の鍵、着手の記録の置き場、ログ）。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import gitcmd
 import gitinfo
 import layout
 
-# --- 作業ツリーごとの控えの置き場（作業ツリーの根の `.tw/local/`）----------
+# --- 作業ツリーごとの記録の置き場（作業ツリーの根の `.tw/local/`）----------
 
 WORKTREE_STATE_DIR_NAME = ".tw"
 VERIFY_OWED_FILE_NAME = "task-ship-verify-owed"
@@ -44,14 +44,14 @@ def _is_state_log(name: str) -> bool:
 
 
 def legacy_state_entries(tw_dir: str) -> list[str]:
-    """`.tw/` 直下にある旧い控えとログの名前。"""
+    """`.tw/` 直下にある旧い記録とログの名前。"""
     if not os.path.isdir(tw_dir):
         return []
     return sorted(n for n in os.listdir(tw_dir) if n in _CARRIED_OVER or _is_state_log(n))
 
 
 def worktree_state_dir(cwd: str | None = None) -> str:
-    """書く・消す側の置き場 `.tw/local/`。無ければ、`.gitignore`（`*`）と旧い置き場の控え（名前ごとに `.tw/` 直下、
+    """書く・消す側の置き場 `.tw/local/`。無ければ、`.gitignore`（`*`）と旧い置き場の記録（名前ごとに `.tw/` 直下、
     無ければ `git_dir`）と `.tw/` 直下のログの写しを `.tw/` の下の一時ディレクトリに揃えてから `.tw/local` へ
     `rename` し、写した旧い側を両方の置き場から消す（消せなければ残す）。`.tw/.gitignore` は書かない。"""
     toplevel = gitinfo.git_toplevel(cwd)
@@ -102,7 +102,7 @@ def worktree_state_dir(cwd: str | None = None) -> str:
 
 
 def worktree_state_read_dir(cwd: str | None = None) -> str:
-    """読む側の置き場。`.tw/local/` → `.tw/` 直下（旧い控えがあれば）→ `git_dir` の順。"""
+    """読む側の置き場。`.tw/local/` → `.tw/` 直下（旧い記録があれば）→ `git_dir` の順。"""
     toplevel = gitinfo.git_toplevel(cwd)
     target = os.path.join(toplevel, layout.LOCAL_DIR)
     if os.path.isdir(target):
@@ -137,7 +137,7 @@ def clear_verify_owed(cwd: str | None = None) -> None:
         os.remove(path)
 
 
-# --- verify-stamp（検証コマンドが通った作業ツリーの中身の控え）------------
+# --- verify-stamp（検証コマンドが通った作業ツリーの中身の記録）------------
 
 
 @dataclass(frozen=True)
@@ -274,14 +274,14 @@ class StepStamp:
 
 
 def write_step_stamp(stamp: StepStamp, cwd: str | None = None) -> None:
-    """段ごとに1つ（`<タスクID>.<段の番号>`）書き、同じ段の前の控えを置き換える。"""
+    """段ごとに1つ（`<タスクID>.<段の番号>`）書き、同じ段の前の記録を置き換える。"""
     d = os.path.join(worktree_state_dir(cwd), STEP_STAMPS_DIR_NAME)
     os.makedirs(d, exist_ok=True)
     _write_key(os.path.join(d, f"{stamp.task_id}.{stamp.step}"), stamp.key, (stamp.task_id, str(stamp.step), stamp.kind))
 
 
 def read_step_stamps(cwd: str | None = None) -> list[StepStamp]:
-    """段の控えを全部。読めない控えは飛ばす。"""
+    """段の記録を全部。読めない記録は飛ばす。"""
     d = os.path.join(worktree_state_read_dir(cwd), STEP_STAMPS_DIR_NAME)
     if not os.path.isdir(d):
         return []
@@ -300,7 +300,7 @@ def read_step_stamps(cwd: str | None = None) -> list[StepStamp]:
 
 
 def remove_step_stamps(task_ids: list[str], cwd: str | None = None) -> None:
-    """`task_ids` のタスクの段の控えを消す。"""
+    """`task_ids` のタスクの段の記録を消す。"""
     d = os.path.join(worktree_state_dir(cwd), STEP_STAMPS_DIR_NAME)
     for stamp in read_step_stamps(cwd):
         if stamp.task_id in task_ids:
@@ -310,7 +310,7 @@ def remove_step_stamps(task_ids: list[str], cwd: str | None = None) -> None:
 
 
 def write_main_dirty(task_id: str, paths: list[str], cwd: str | None = None) -> None:
-    """着手した時点の、作業先（別のリポジトリ）の本体の汚れたパス。タスクごとに1つで、前の控えを置き換える。"""
+    """着手した時点の、作業先（別のリポジトリ）の本体の汚れたパス。タスクごとに1つで、前の記録を置き換える。"""
     d = os.path.join(worktree_state_dir(cwd), MAIN_DIRTY_DIR_NAME)
     os.makedirs(d, exist_ok=True)
     path = os.path.join(d, task_id)
@@ -320,7 +320,7 @@ def write_main_dirty(task_id: str, paths: list[str], cwd: str | None = None) -> 
 
 
 def read_main_dirty(task_id: str, cwd: str | None = None) -> list[str] | None:
-    """`write_main_dirty` の控え。無ければ `None`。"""
+    """`write_main_dirty` の記録。無ければ `None`。"""
     path = os.path.join(worktree_state_read_dir(cwd), MAIN_DIRTY_DIR_NAME, task_id)
     if not os.path.isfile(path):
         return None

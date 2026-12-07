@@ -1,7 +1,7 @@
 # pstack 流の流れ（`tw config` の `flow` が `pstack`）
 
-手順4で着手の印を立てたあと、plugin のワークフロースクリプト `pstack-flow` で 設計 → 実装 → 検証 を進め、完了の通知を受けて送り出す。
-受け入れ役と1件ごとの振り返りは走らせない。PR は作らない。形の正典は tsukumo の ADR 0107（`docs/architecture/adr/0107-pstack-task-flow.md`）。
+手順4で着手を登録したあと、plugin のワークフロースクリプト `pstack-flow` で 設計 → 実装 → 検証 を進め、完了の通知を受けてマージする。
+レビュー役と1件ごとの振り返りは走らせない。PR は作らない。形の正典は tsukumo の ADR 0107（`docs/architecture/adr/0107-pstack-task-flow.md`）。
 `Workflow` を呼べるのはメインだけで、委譲先には呼べない。`args`・戻り値は plugin の README「ワークフロースクリプト `workflows/pstack-flow.js`」。
 
 1. **再開の位置を読む**: `tw relay T-xxx 再開` が `NONE` でなければ、本文の1行目の段の名前（`architect`・`implement`・`verify`）をワークフロースクリプトの `from` に渡す。
@@ -43,6 +43,6 @@
      先に未コミットの変更を作業ツリーの外へ退避し、`tw flow-result T-xxx --json-file - --patch <保存したパス> --transcript-dir <dir>` に戻り値の JSON を標準入力で渡し、`RELEASED` を確かめて、止まった段（`phase`）と `reason` を `workPlanClosing: stopped` の `report` に書く。
    - 通ったとき: 戻り値の JSON を `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に標準入力で渡し、最後の行が `FINISH_READY` なら続ける。
      戻り値の `verify.verdict` が `PASS+NOTES` なら、`verify.notes` の注を直さずに完了報告へ写す。
-     `### 作業先` が別のリポジトリなら、`${CLAUDE_SKILL_DIR}/other-repo-land.md` に従って合流し、`LANDED`・`KEPT` を確かめてから送り出しへ進む。続けて `${CLAUDE_SKILL_DIR}/ship.md` の手順で `tw finish` を打つ（受け入れの控えは要らない。並びに振り返りの段が無いので `--reflection skipped`）。
+     `### 作業先` が別のリポジトリなら、`${CLAUDE_SKILL_DIR}/other-repo-land.md` に従って合流し、`LANDED`・`KEPT` を確かめてからマージへ進む。続けて `${CLAUDE_SKILL_DIR}/ship.md` の手順で `tw finish` を打つ（レビューの記録は要らない。並びに振り返りの段が無いので `--reflection skipped`）。
 
 6. **完了報告**は `${CLAUDE_SKILL_DIR}/completion-report.md`（`/loop` の続行判断も同じ）で書く。tsukumo のレポートの記法と日本語で書く（pstack の返答の書き方より先）。

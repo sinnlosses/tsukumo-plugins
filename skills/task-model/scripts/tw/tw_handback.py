@@ -32,10 +32,10 @@ HANDBACK_VERIFY_OK = ("VERIFIED_SAME", "NOTHING")
 
 
 def cmd_pause(toplevel: str, task_id: str | None = None, step: str | None = None) -> None:
-    """いまの中身の鍵を、着手した作業ツリーと着手中のタスクの作業先の作業ツリーそれぞれに控える。
+    """いまの中身の鍵を、着手した作業ツリーと着手中のタスクの作業先の作業ツリーそれぞれに記録する。
 
-    タスクIDだけなら着手の印と突き合わせて、引数なしと同じに控える。
-    段を名指せば、段の控え（`_write_step_stamps`）を種類 `pause` で残す。
+    タスクIDだけなら着手の登録と突き合わせて、引数なしと同じに記録する。
+    段を名指せば、段の記録（`_write_step_stamps`）を種類 `pause` で残す。
     """
     if task_id is not None:
         if step is None:
@@ -56,7 +56,7 @@ def cmd_pause(toplevel: str, task_id: str | None = None, step: str | None = None
 
 
 def cmd_step(toplevel: str, task_id: str, step: str) -> None:
-    """途中の段（`## やること` の最後でない段）を済ませた印を、段の控え（`_write_step_stamps`）で残す。"""
+    """途中の段（`## やること` の最後でない段）を済ませた印を、段の記録（`_write_step_stamps`）で残す。"""
     shown, specs, n = _owned_step(toplevel, task_id, step)
     if n == len(specs):
         print(f"LAST_STEP\t{shown}\t{n}/{len(specs)}\t最後の段は tw verify を通してから返す")
@@ -113,8 +113,8 @@ def _owned_step(toplevel: str, task_id: str, step: str) -> tuple[str, tuple[task
 def _write_step_stamps(
     toplevel: str, shown: str, specs: tuple[taskfile.PlanStep, ...], n: int, kind: str
 ) -> stamps.ContentKey:
-    """段 `n` の控えを、タスクの作業ツリー（`task_trees`）それぞれに、段 `n` と並列の組になる段の触るファイルを
-    外したいまの鍵で書き、着手中でないタスクの段の控えを消す。着手した作業ツリーの鍵を返す。"""
+    """段 `n` の記録を、タスクの作業ツリー（`task_trees`）それぞれに、段 `n` と並列の組になる段の触るファイルを
+    外したいまの鍵で書き、着手中でないタスクの段の記録を消す。着手した作業ツリーの鍵を返す。"""
     excluded = taskfile.parallel_files(specs, n)
     claimed = tw_base.claimed_here(toplevel)
     key = _current_key(toplevel, excluded)
@@ -303,15 +303,15 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | N
     `_OTHER`（印はあるが、矢印の片側が空などエッジの形に合わない）。
 
     `body`（返却の本文。読める経路でだけ渡る）があり、計画・検証が揃った最後の段の返却（`tw step` の印も
-    `tw pause` の控えも使わず `verify-check` が `VERIFIED_SAME`）で、本文に `## 構造の変更` の節が無いか、中身が形（各行が `+|-|~ A -> B`・`+|-|~ A -.> B`・`+|-|~ A`〔ノードだけ〕・`[群の名]`/`[]`〔囲み〕のどれかか、全体が `なし: <理由>` の1行）に合わなければ構造の規則のキーを返す。
+    `tw pause` の記録も使わず `verify-check` が `VERIFIED_SAME`）で、本文に `## 構造の変更` の節が無いか、中身が形（各行が `+|-|~ A -> B`・`+|-|~ A -.> B`・`+|-|~ A`〔ノードだけ〕・`[群の名]`/`[]`〔囲み〕のどれかか、全体が `なし: <理由>` の1行）に合わなければ構造の規則のキーを返す。
 
-    控えのタスクごとに、その作業ツリー（`task_trees`）を1つずつ見る。作業ツリーを通すのは、作業が無い
+    記録のタスクごとに、その作業ツリー（`task_trees`）を1つずつ見る。作業ツリーを通すのは、作業が無い
     （着手した作業ツリーでは `claim` 時の `HEAD` より後のコミットも、変更も無い。
     作業先の作業ツリーでは主ブランチとの分かれ目より後のコミットも、変更も無い）か、`plan-check` が通ったうえで
     その作業ツリーの `verify-check` が通っているか `tw step` の印が最後でない段をいまの中身で指しているか、
-    その作業ツリーの `tw pause` の控えがいまの中身と同じとき。段の印のいまの中身は、その段と並列の組になる段の
+    その作業ツリーの `tw pause` の記録がいまの中身と同じとき。段の印のいまの中身は、その段と並列の組になる段の
     触るファイルを外して取る。
-    検証が通る返却でも、計画の段が2つ以上でその作業ツリーにも着手した作業ツリーにも段の控えが1つも無ければ、段を飛ばしたとして拒む。
+    検証が通る返却でも、計画の段が2つ以上でその作業ツリーにも着手した作業ツリーにも段の記録が1つも無ければ、段を飛ばしたとして拒む。
     """
     if not os.path.isdir(where):
         return None
@@ -325,7 +325,7 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | N
     if not gaps:
         if body is not None and worked and FRICTION_LOG_LINE.search(body) is None:
             return "FRICTION_LOG_MISSING", (
-                f"返却の本文に friction log の行が無い（着手の印 {','.join(claims)}）。"
+                f"返却の本文に friction log の行が無い（着手の登録 {','.join(claims)}）。"
                 "段ごとの返却に `- friction log: なし`（何も無ければ）か `- <色>: <何が起きたか>（<根拠の場所>）` を"
                 "1行以上書く（implementer-brief.md の `## 報告` の friction log の項）"
             )
@@ -333,14 +333,14 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | N
         if found is not None:
             rule, problem = found
             return rule, (
-                f"{problem}（着手の印 {','.join(claims)}）。"
+                f"{problem}（着手の登録 {','.join(claims)}）。"
                 f"この返却は拒まれずに通った。最終レポートの graph の source に写せないので、"
                 f"図は figure を none の理由で言う"
             )
         return None
     shown = ",".join(claims)
     return "PLAN_OR_VERIFY_MISSING", (
-        f"着手の印（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返そうとした"
+        f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返そうとした"
         f"（{' / '.join(gaps)}）。## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
         f"tw verify を通してから返す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
         f"最後でない段を済ませて返すときは tw step <ID> <段の番号> を打ってから返す。目視待ちで返すとき・判断が要って止めて返すとき・計画を作業の後に書いたときは、"
@@ -380,11 +380,11 @@ def _handback_gaps(
         verify_line = _tree_verify_line(tree)
         if verify_line.split("\t")[0] not in HANDBACK_VERIFY_OK:
             if verify_line.startswith("NOT_VERIFIED\tscheme"):
-                verify_line += "（別の版の tw が控えた。クローンと取り込みの版を揃えてから tw verify を打ち直す）"
+                verify_line += "（別の版の tw が記録した。クローンと取り込みの版を揃えてから tw verify を打ち直す）"
             gaps.append(verify_line if tree == toplevel else f"{verify_line}（{tree}）")
         elif plan_ok and verify_line.startswith("VERIFIED_SAME") and _skipped_steps(toplevel, tree, task_id):
             gaps.append(
-                f"段の控えが無い。渡された段だけを進めて tw step {task_id} <段の番号> を打って返す"
+                f"段の記録が無い。渡された段だけを進めて tw step {task_id} <段の番号> を打って返す"
                 + ("" if tree == toplevel else f"（{tree}）")
             )
         elif last_stage is not None and verify_line.startswith("VERIFIED_SAME"):
@@ -393,7 +393,7 @@ def _handback_gaps(
 
 
 def _skipped_steps(toplevel: str, tree: str, task_id: str) -> bool:
-    """計画の段が2つ以上なのに、`tree` にも着手した作業ツリー `toplevel` にもこのタスクの段の控えが1つも無い。"""
+    """計画の段が2つ以上なのに、`tree` にも着手した作業ツリー `toplevel` にもこのタスクの段の記録が1つも無い。"""
     specs, _ = taskfile.plan_step_specs(_claimed_plan_body(toplevel, task_id))
     if len(specs) < 2:
         return False
@@ -403,7 +403,7 @@ def _skipped_steps(toplevel: str, tree: str, task_id: str) -> bool:
 
 
 def _tree_verify_line(tree: str) -> str:
-    """`tree` の `verify-check` の行。`tw verify` がそこで形式のために打てない（`tw_base.format_refusal`）なら、控えを書けないので `NOTHING`。"""
+    """`tree` の `verify-check` の行。`tw verify` がそこで形式のために打てない（`tw_base.format_refusal`）なら、記録を書けないので `NOTHING`。"""
     if tw_base.format_refusal(tree, registry=True) is not None:
         return "NOTHING\t(tw verify が打てない形式)"
     return _first_output_line(lambda: tw_verify.cmd_verify_check(tree))
@@ -416,10 +416,10 @@ def _fork_point(tree: str) -> str | None:
 
 
 def _current_stamp_kinds(toplevel: str, tree: str, task_id: str) -> set[str]:
-    """`tree` の控えのうち、いまの中身と同じものの種類（`pause`・`step`）。
+    """`tree` の記録のうち、いまの中身と同じものの種類（`pause`・`step`）。
 
-    `tw pause` の控えはいまの鍵と、段の控えはその段と並列の組になる段の触るファイルを外したいまの鍵と照らす。
-    段の `step` の控えは段がいまの計画の最後より前のときだけ効く。
+    `tw pause` の記録はいまの鍵と、段の記録はその段と並列の組になる段の触るファイルを外したいまの鍵と照らす。
+    段の `step` の記録は段がいまの計画の最後より前のときだけ効く。
     """
     keys: dict[tuple[str, ...], stamps.ContentKey] = {}
 

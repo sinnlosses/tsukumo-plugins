@@ -1,10 +1,10 @@
 export const meta = {
   name: "task-flow",
-  description: "着手の印が立ったタスク1件を、実装 → 受け入れ → 振り返りの段で進める（送り出しは呼んだ側が tw finish で行う）",
+  description: "着手が登録されたタスク1件を、実装 → レビュー → 振り返りの段で進める（マージは呼んだ側が tw finish で行う）",
   whenToUse: "tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直しは呼ぶ側が済ませてから）",
   phases: [
-    { title: "Implement", detail: "model が opus なら先に contract-writer が完了条件の行ごとの確かめ方を申し送りに置き、implementer が ## やること の段を順に実装し、段ごとに phase_result を呼ぶ" },
-    { title: "Accept", detail: "acceptor の起動と停止で hook（tw accept-hook）が tw accept の準備と締めを打ち、acceptor が判定する。差し戻しは上限2回。受け入れより後ろで最初に走る agent（独自の段か振り返り）が受け入れの phase_result も呼ぶ" },
+    { title: "Implement", detail: "model が opus なら先に contract-writer が完了条件の行ごとの確かめ方を引き継ぎに置き、implementer が ## やること の段を順に実装し、段ごとに phase_result を呼ぶ" },
+    { title: "Accept", detail: "acceptor の起動と停止で hook（tw accept-hook）が tw accept の準備と締めを打ち、acceptor が判定する。差し戻しは上限2回。レビューより後ろで最初に走る agent（独自の段か振り返り）がレビューの phase_result も呼ぶ" },
     { title: "Retrospect", detail: "retrospector が retrospect スキルで兆候を判定し、phase_result を呼ぶ" },
     { title: "Custom step", detail: "並びの独自の段（workflow-step の印のあるスキル）ごとに step-runner を1体起こし、スキルを呼ばせる。stopped なら並びを止める" },
   ],
@@ -136,20 +136,20 @@ const STOP_GATE =
   "返そうとして phase_result の関門に残りの段の申告を求めて止められても、自分の段の phase_result 以外は呼ばず、同じ返却を返し直す。"
 
 const COMMON =
-  `タスク ${taskId} は着手の印が立っている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行う。` +
+  `タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行う。` +
   "tsukumo の phase_result がツール一覧に無いときは ToolSearch で select:mcp__tsukumo__phase_result を引いてから呼ぶ。" +
   "`vendor/tsukumo-plugins` は読み込み元なので、`git submodule update`・`git checkout` などで動かさない（`tw` が submodule のずれで止まっても、そのまま報告する）。" +
   STOP_GATE
 
-// 受け入れ役の起動の hook（tw accept-hook）が tw brief acceptor で読む申し送り
+// レビュー役の起動の hook（tw accept-hook）が tw brief acceptor で読む引き継ぎ
 const relaySentence = (key) =>
   `返す直前に、着手した作業ツリーで \`tw relay ${taskId} ${key} --body-file -\` の標準入力（一時ファイルに書かない）へ、` +
   "frictionLines・draftLines・conventionLines の行と、images の画像ごとに `- 画像: <絶対パス>` の行をそのまま書く。"
 
 const ACCEPTOR_REQUEST =
-  `タスク ${taskId} の受け入れ役。起動時の文脈（hook が渡した追加の文脈）の1行目が判定の行、続く行が \`tw accept\` の出力と依頼文。依頼文に従って判定する。` +
+  `タスク ${taskId} のレビュー役。起動時の文脈（hook が渡した追加の文脈）の1行目が判定の行、続く行が \`tw accept\` の出力と依頼文。依頼文に従って判定する。` +
   "判定の行の最初の語を acceptKind に、`SNAPSHOT` の行の木の SHA を tree に写す（その行が無ければ tree は空）。" +
-  "1行目が `STOP` で始まるか判定の行が無ければ、acceptKind を STOP にし、reason にその行（無ければ「起動時の文脈に受け入れの準備が無い」）を入れ、verdict は reject でよい。"
+  "1行目が `STOP` で始まるか判定の行が無ければ、acceptKind を STOP にし、reason にその行（無ければ「起動時の文脈にレビューの準備が無い」）を入れ、verdict は reject でよい。"
 
 const result = { stopped: false }
 
@@ -173,13 +173,13 @@ const customTitles = Object.fromEntries(
   steps.filter((step) => !ALL_STEPS.includes(step) && runs(step)).map((step) => [step, titleOf(step, (id) => id === step)]),
 )
 
-// 受け入れ役の立場の agent が実装の前に完了条件の行ごとの確かめ方を決め、申し送り `確かめ方` に置く（実装役と受け入れ役が読む）
+// レビュー役の立場の agent が実装の前に完了条件の行ごとの確かめ方を決め、引き継ぎ `確かめ方` に置く（実装役とレビュー役が読む）
 const runContract = async () => {
   if (!CONTRACT_MODELS.includes(args.model)) {
     return null
   }
   const contract = await agent(
-    `タスク ${taskId} の実装の前の控えの回。作業ツリーのファイルは書き換えない。\`tw show ${taskId}\` の ## 完了条件 を行ごとに読み、` +
+    `タスク ${taskId} の実装の前の記録の回。作業ツリーのファイルは書き換えない。\`tw show ${taskId}\` の ## 完了条件 を行ごとに読み、` +
       `各行を実装のあとにどう確かめるか（種類は ${VERIFY_KINDS.join("・")}。コマンドなら打つコマンド、目視なら撮る場面と見るところ、差分なら読む箇所）を決める。` +
       "行番号は ## 完了条件 の番号（番号が無ければ上から 1 で数える）。決めたものを criteria に { line, kind, how } で入れ、" +
       "確かめ方を決められない行（文言が曖昧で、合否を分ける観点が1つに定まらない行）は criteria に入れず undecided に行番号を入れ、reason にわけを書く。" +
@@ -189,7 +189,7 @@ const runContract = async () => {
     { agentType: "tsukumo-workflow:contract-writer", schema: CONTRACT, label: "確かめ方", phase: implementTitle },
   )
   if (contract === null) {
-    return { stopped: true, phase: "implement", reason: "控えの回の agent が null を返した" }
+    return { stopped: true, phase: "implement", reason: "記録の回の agent が null を返した" }
   }
   if (contract.undecided.length > 0) {
     return {
@@ -246,7 +246,7 @@ const runImplement = async () => {
     return {
       stopped: true,
       phase: "implement",
-      reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中の段の控えが欠けている`,
+      reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中の段の記録が欠けている`,
       implement,
     }
   }
@@ -254,7 +254,7 @@ const runImplement = async () => {
     return {
       stopped: true,
       phase: "implement",
-      reason: "frictionLines が空（段ごとの friction log の行が返っていない）。受け入れへ進まない",
+      reason: "frictionLines が空（段ごとの friction log の行が返っていない）。レビューへ進まない",
       implement,
     }
   }
@@ -278,9 +278,9 @@ const runAccept = async () => {
     const previousTree = judgment?.tree ?? ""
     const carried = first
       ? ""
-      : `\n\n前回の受け入れ役の指摘の原文（直しが指摘に応えているかを照らす）:\n${JSON.stringify(judgment.findings)}\n` +
+      : `\n\n前回のレビュー役の指摘の原文（直しが指摘に応えているかを照らす）:\n${JSON.stringify(judgment.findings)}\n` +
         `材料の値: friction=${judgment.friction} human=${judgment.human}（前回の判定の値）`
-    // 1周目は実装役の報告を渡さない。木は起動の hook が決めるので、前の回と同じかは受け入れ役が照らす
+    // 1周目は実装役の報告を渡さない。木は起動の hook が決めるので、前の回と同じかはレビュー役が照らす
     const reports =
       !first && previousTree !== ""
         ? reportSection(`直しの報告（${fixes.length}回目）`, fixes[fixes.length - 1]) +
@@ -290,19 +290,19 @@ const runAccept = async () => {
     const unverified = (fixes[fixes.length - 1] ?? result.implement)?.unverifiedCriteria ?? []
     const unverifiedLine =
       unverified.length > 0
-        ? `\n\n実装役が確かめていない完了条件: ${unverified.join(",")}。受け入れ役が自分で確かめ、確かめられなければ \`完了条件\` の指摘にする`
+        ? `\n\n実装役が確かめていない完了条件: ${unverified.join(",")}。レビュー役が自分で確かめ、確かめられなければ \`完了条件\` の指摘にする`
         : ""
     judgment = await agent(`${ACCEPTOR_REQUEST}\n${STOP_GATE}${carried}${reports}${unverifiedLine}`, {
       agentType: "tsukumo-workflow:acceptor",
       schema: JUDGMENT,
-      label: `受け入れ ${round + 1}`,
+      label: `レビュー ${round + 1}`,
       phase: acceptTitle,
     })
     if (judgment === null) {
-      return { stopped: true, phase: "accept", reason: "受け入れ役が null を返した" }
+      return { stopped: true, phase: "accept", reason: "レビュー役が null を返した" }
     }
     if (judgment.acceptKind === "STOP") {
-      return { stopped: true, phase: "accept", reason: judgment.reason ?? "受け入れの準備（tw accept-hook）が止まった", judgment }
+      return { stopped: true, phase: "accept", reason: judgment.reason ?? "レビューの準備（tw accept-hook）が止まった", judgment }
     }
     if (judgment.verdict === "accept") {
       break
@@ -312,7 +312,7 @@ const runAccept = async () => {
     }
     round += 1
     const fix = await agent(
-      `${COMMON}\n受け入れ役の指摘を直す。指摘:\n${JSON.stringify(judgment.findings)}\n` +
+      `${COMMON}\nレビュー役の指摘を直す。指摘:\n${JSON.stringify(judgment.findings)}\n` +
         `直したら作業ツリー（着手した側。別のリポジトリのタスクなら \`tw brief implementer ${taskId}\` が言う作業先の作業ツリー）でコミットし、\`tw verify\` を打つ。` +
         "コミットのあとに打つ。打ったコマンド・結果の要点・通ったかを返す。" +
         "frictionLines には、この直しで気づいた点を `- <色>: <何が起きたか>（<根拠の場所>）` で1行以上入れる（何も無ければ `- 直し: friction log: なし`）。" +
@@ -334,7 +334,7 @@ const runAccept = async () => {
   return null
 }
 
-// 受け入れの申告は、受け入れより後ろで最初に走る agent（独自の段でも振り返りでも）が1回だけ行う
+// レビューの申告は、レビューより後ろで最初に走る agent（独自の段でも振り返りでも）が1回だけ行う
 let acceptAnnounced = false
 const acceptFinishedSentence = () => {
   if (acceptAnnounced || result.accept === undefined) {
@@ -342,9 +342,9 @@ const acceptFinishedSentence = () => {
   }
   acceptAnnounced = true
   return SKIP_KINDS.includes(result.accept.kind)
-      ? `最初に受け入れの phase_result を { step: "accept", outcome: "skipped" } で1回呼ぶ（summary は付けない。呼ぶ agent の段とは別の段なので step は明示で渡す。tw accept の判定が ${result.accept.kind}）。`
-      : `最初に受け入れの phase_result を { step: "accept", outcome: "finished", summary: <受け入れの結果を1〜2文> } で1回呼ぶ` +
-        `（呼ぶ agent の段とは別の段なので step は明示で渡す。受け入れ役は差し戻し ${result.accept.rounds} 回のあと通した。tw accept の判定は ${result.accept.kind}）。`
+      ? `最初にレビューの phase_result を { step: "accept", outcome: "skipped" } で1回呼ぶ（summary は付けない。呼ぶ agent の段とは別の段なので step は明示で渡す。tw accept の判定が ${result.accept.kind}）。`
+      : `最初にレビューの phase_result を { step: "accept", outcome: "finished", summary: <レビューの結果を1〜2文> } で1回呼ぶ` +
+        `（呼ぶ agent の段とは別の段なので step は明示で渡す。レビュー役は差し戻し ${result.accept.rounds} 回のあと通した。tw accept の判定は ${result.accept.kind}）。`
 }
 
 const runRetrospect = async () => {
@@ -354,7 +354,7 @@ const runRetrospect = async () => {
   const retro = await agent(
     `${COMMON}\n` +
       `振り返りの段。tsukumo-workflow:retrospect スキルを Skill ツールで読み、タスク ${taskId}・friction=${friction}・human=${human} で従う。` +
-      "兆候が無ければ `- 振り返り: 兆候なし`、あれば物差しを通った候補を tw new --draft で積み、`- 振り返り:` の1行（積んだドラフトの ID を添える）を line に入れて返す。" +
+      "兆候が無ければ `- 振り返り: 兆候なし`、あれば物差しを通った候補を tw new --draft で登録し、`- 振り返り:` の1行（登録したドラフトの ID を添える）を line に入れて返す。" +
       "作業ツリーのファイルは書き換えない。" +
       acceptFinishedSentence() +
       '返す前に phase_result を { outcome: "finished", summary: <line と同じ要点を1〜2文> } で1回呼ぶ（段は tsukumo が agent の段から補うので、位置の欄は渡さない）。',
@@ -378,7 +378,7 @@ const runCustom = async (step) => {
       "スキルが最後に返した結果の語（finished・skipped・stopped）を outcome に、したこと・分かったことの1〜2文を summary（止めたなら reason）に入れて schema で返す。" +
       acceptFinishedSentence() +
       "返す前に phase_result を { outcome, reason?, summary? } で1回呼ぶ（位置の欄は渡さない）。" +
-      (afterAccept ? "受け入れより後ろの段なので、作業ツリーのファイルを書き換えない。" : ""),
+      (afterAccept ? "レビューより後ろの段なので、作業ツリーのファイルを書き換えない。" : ""),
     { agentType: "tsukumo-workflow:step-runner", schema: STEP, label: step, phase: title },
   )
   if (out === null) {

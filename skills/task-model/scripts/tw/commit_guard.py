@@ -1,14 +1,14 @@
 """`tw commit-guard`: Claude Code の PreToolUse hook の入力（stdin の JSON）を読み、次の2つの実効の作業先に、
-`done` 前の着手の控え（`ledger.open_claims`）があれば拒む。
+`done` 前の着手の記録（`ledger.open_claims`）があれば拒む。
 コミットを作る git のサブコマンドと、シェルでのファイルの書き換え（`sed -i`・`perl -i`・`>`・`>>`・`tee`・
 python の書き込み）と、設定の `verify`・`verify_before_ship` と同じコマンドの直打ち
 （段を流さない読むだけの旗 `--plan`・`--help`・`-h` を含む打ち方は通す）と、`ref-guard` を外す書き方
 （`TW_REF_GUARD_ALLOW=`・`export TW_REF_GUARD_ALLOW`・`core.hooksPath` を書き換える形。読むだけのコマンドは通す）と、委譲先の `git stash`・`git add -A`・`git push`・`git worktree remove`・`git branch -d`、
-書き込みの `bd`（主のセッションも）、受け入れ役の `tw` と検証コマンド。判定しきれない書き方は通す。
+書き込みの `bd`（主のセッションも）、レビュー役の `tw` と検証コマンド。判定しきれない書き方は通す。
 コミットは、作業先で `ref-guard` が効いていれば（`ref_guard.inactive_reason` が `None`）拒まず git の hook に任せる。
 ただし委譲先（入力に `agent_id`）の `ALWAYS_NEW_COMMIT_SUBCOMMANDS` は、主ブランチの祖先にならないコミットを必ず作るので
 ここで拒み、台帳に `subagent` として残す（`ref-guard` は呼び手を見分けられない）。
-書き換えと直打ちは、入力の `cwd` の控えのタスクの `### 作業先` の作業ツリー（`tw_handback.task_trees`）にも控えがあるとみなして拒む。
+書き換えと直打ちは、入力の `cwd` の記録のタスクの `### 作業先` の作業ツリー（`tw_handback.task_trees`）にも記録があるとみなして拒む。
 コミットはそこでは拒まない。
 
 拒むときだけ stdout に deny の JSON を1行出す。通すときは何も出さない。終了コードはいつも0
@@ -113,7 +113,7 @@ def run(stdin: IO[str], stdout: IO[str], agent_scoped: bool = False, acceptor: b
 
 
 def _note_agent(payload: dict) -> None:
-    """サブエージェントの呼び出しなら、入力の `cwd` の着手の控えのタスクとの対応を台帳に残す（失敗は握る）。"""
+    """サブエージェントの呼び出しなら、入力の `cwd` の着手の記録のタスクとの対応を台帳に残す（失敗は握る）。"""
     agent_id = agent_scope.agent_id(payload)
     session_id = agent_scope.session_id(payload)
     cwd = payload.get("cwd")
@@ -145,7 +145,7 @@ def _bd_verdict(command: str, start: str) -> tuple[str, str] | None:
         claims = _open_claims_at(where)
         if claims:
             return "BD_WRITE", (
-                f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では "
+                f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"{how} を直に打たない。Beads への書き込みは `tw` が打つ（`bd show`・`bd list` など読む形は打てる）"
             )
     return None
@@ -182,7 +182,7 @@ def _bd_writes(command: str, start: str) -> list[tuple[str, str]]:
 
 
 def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
-    """`(規則のキー, 拒む理由)`。通すなら `None`。`acceptor` は受け入れ役（旗 `--acceptor` か `agent_type`）。"""
+    """`(規則のキー, 拒む理由)`。通すなら `None`。`acceptor` はレビュー役（旗 `--acceptor` か `agent_type`）。"""
     if payload.get("tool_name") != "Bash":
         return None
     tool_input = payload.get("tool_input")
@@ -196,15 +196,15 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
             claims = _open_claims_at(where)
             if claims:
                 return "ACCEPTOR_TW", (
-                    f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では、"
-                    "受け入れ役は tw を打たない。依頼文が渡した出力を読んで、判定だけを返す"
+                    f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では、"
+                    "レビュー役は tw を打たない。依頼文が渡した出力を読んで、判定だけを返す"
                 )
     if _disarms_ref_guard(command):
         for where in dict.fromkeys([start, *(s.where for s in _simple_commands(command, start) if s.where)]):
             claims = _open_claims_at(where)
             if claims:
                 return "DISARM_REF_GUARD", (
-                    f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では "
+                    f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                     f"ref-guard を外す書き方（{gitcmd.REF_GUARD_ALLOW_ENV} を付ける・core.hooksPath を指し直す）をしない。"
                     "コミットせず、変更は作業ツリーに残したまま報告で返す"
                 )
@@ -215,7 +215,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
             (subagent and subcommand in ALWAYS_NEW_COMMIT_SUBCOMMANDS) or not ref_guard.active(where)
         ):
             return "GIT_COMMIT", (
-                f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では "
+                f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"git {subcommand} を拒む。コミットせず、変更は作業ツリーに残したまま報告で返す"
             )
     for where, sub, rest in _git_invocations(command, start):
@@ -224,7 +224,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
         if danger and claims:
             rule, how, next_step = danger
             return rule, (
-                f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では "
+                f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"{how} を打たない。{next_step}"
             )
     bd_verdict = _bd_verdict(command, start) if "bd" in command else None
@@ -235,7 +235,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
         where, claims = _claims_for_write(path, work_claims)
         if claims and not _project_owns_shell_write(where):
             return "SHELL_WRITE", (
-                f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では "
+                f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"{how} でファイルを書き換えない。Edit・Write で書く（作業ツリーの外のログへの出力は通る）"
             )
     for where, configured in _verify_commands(command, start):
@@ -247,7 +247,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
                 else "`tw verify` で打つ（対象を絞った単体テストの実行は打てる）"
             )
             return "DIRECT_VERIFY", (
-                f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{where}）では "
+                f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"検証コマンド（{configured}）を直に打たない。{next_step}"
             )
     return None
@@ -434,7 +434,7 @@ def _python_writes(args: list[str], bodies: list[str]) -> bool:
 
 
 class _WorkTreeClaims:
-    """`start` の控えのタスクの作業先の作業ツリーごとの控え。初めて要るときに1回だけ引く。"""
+    """`start` の記録のタスクの作業先の作業ツリーごとの記録。初めて要るときに1回だけ引く。"""
 
     def __init__(self, start: str) -> None:
         self._start = start
@@ -454,7 +454,7 @@ class _WorkTreeClaims:
 
 
 def _work_tree_claims(start: str) -> dict[str, list[str]]:
-    """`{作業先の作業ツリーの realpath: タスクID の並び}`。`start` に控えが無いか、引けなければ空。"""
+    """`{作業先の作業ツリーの realpath: タスクID の並び}`。`start` に記録が無いか、引けなければ空。"""
     claims = _open_claims_at(start)
     if not claims:
         return {}
@@ -473,7 +473,7 @@ def _work_tree_claims(start: str) -> dict[str, list[str]]:
 
 
 def _claims_for_write(path: str, work_claims: _WorkTreeClaims) -> tuple[str, list[str]]:
-    """書き先を含む作業ツリーの `(ディレクトリ, 着手の控え)`。無視されるパスと、控えの無い所は控え無し。"""
+    """書き先を含む作業ツリーの `(ディレクトリ, 着手の記録)`。無視されるパスと、記録の無い所は記録無し。"""
     directory = path if os.path.isdir(path) else os.path.dirname(path)
     while directory != os.path.dirname(directory) and not os.path.isdir(directory):
         directory = os.path.dirname(directory)

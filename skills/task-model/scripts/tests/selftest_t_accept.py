@@ -15,7 +15,7 @@ from selftest_fixtures import PLANNED_BODY, claimed_work_tree, commit_task, flow
 
 def _claimed_repo(tmp: str, format_command: str = "`true`", body: str = PLANNED_BODY) -> str:
     main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", verify="`true`", format_command=format_command)
-    commit_task(main_path, taskfile.Task("T-100", "受け入れ", "todo", "sonnet", "Y", (), body))
+    commit_task(main_path, taskfile.Task("T-100", "レビュー", "todo", "sonnet", "Y", (), body))
     run_task(wt1, "claim", "T-100")
     return wt1
 
@@ -40,7 +40,7 @@ def test_accept_bundles_acceptance_steps() -> None:
         )
         accepted = [row for row in flow_rows(wt1) if row.get("event") == tw_accept.ACCEPTED_EVENT]
         head, tree = tw_accept.snapshot(wt1)
-        check("verify-check が通った受け入れの終わりに、着手した作業ツリーの HEAD と中身の木を accepted に控える",
+        check("verify-check が通ったレビューの終わりに、着手した作業ツリーの HEAD と中身の木を accepted に記録する",
               len(accepted) == 1 and accepted[0].get("head") == head and accepted[0].get("tree") == tree, repr(accepted))
 
         write(os.path.join(wt1, "code.py"), "x = 1\n")
@@ -80,7 +80,7 @@ def test_accept_stops_on_stop_lines() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", verify="`true`")
-        commit_task(main_path, taskfile.Task("T-100", "受け入れ", "todo", "sonnet", "Y", (), PLANNED_BODY))
+        commit_task(main_path, taskfile.Task("T-100", "レビュー", "todo", "sonnet", "Y", (), PLANNED_BODY))
         r = run_task(wt1, "accept", "T-100")
         check(
             "着手していなければ NOT_CLAIMED のあとを打たない",
@@ -119,7 +119,7 @@ def _commit(tree: str, name: str, text: str) -> None:
 
 
 def test_accept_other_repo_main_dirty() -> None:
-    say("task.py accept: 作業先の本体の汚れを、着手の控え・委譲先の枝と比べて3種類の行で出す")
+    say("task.py accept: 作業先の本体の汚れを、着手の記録・委譲先の枝と比べて3種類の行で出す")
     with tempfile.TemporaryDirectory() as tmp:
         wt1, work_main, work_tree = _other_repo_claimed(tmp, before_claim="pre.txt")
         _commit(work_tree, "note.md", "x\n")
@@ -151,7 +151,7 @@ def test_accept_other_repo_main_dirty() -> None:
         os.remove(os.path.join(wt1, ".tw", "local", "task-main-dirty", "T-100"))
         r = run_task(wt1, "accept", "T-100", "--after-review")
         check(
-            "控えの無い着手では着手の前からの汚れも MAIN_DIRTY_UNKNOWN で止まる",
+            "記録の無い着手では着手の前からの汚れも MAIN_DIRTY_UNKNOWN で止まる",
             r.returncode == 4 and r.stdout.splitlines() == ["MAIN_DIRTY_UNKNOWN\tpre.txt"],
             r.stdout + r.stderr,
         )
@@ -176,22 +176,22 @@ THREE_STEPS = (("書く", "x"), ("試す", "x"), ("直す", "x"))
 
 
 def test_accept_not_last_step() -> None:
-    say("task.py accept: 段が2つ以上の計画で 1..N-1 の段の控えが欠ければ NOT_LAST_STEP で止まり、lap も書かない")
+    say("task.py accept: 段が2つ以上の計画で 1..N-1 の段の記録が欠ければ NOT_LAST_STEP で止まり、lap も書かない")
     accept_laps = lambda wt: [e for e in flow_rows(wt) if e["event"] == "lap" and e.get("stage") == "accept"]
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", verify="`true`")
         commit_task(main_path, taskfile.Task("T-100", "段が3つ", "todo", "sonnet", "Y", (), task_body(THREE_STEPS, ["shared.txt"])))
         run_task(wt1, "claim", "T-100")
         r = run_task(wt1, "accept", "T-100")
-        check("控えが無ければ欠けた段を並べて終了コード4、accept の lap を書かない",
+        check("記録が無ければ欠けた段を並べて終了コード4、accept の lap を書かない",
               r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t1,2/3\n" and accept_laps(wt1) == [],
               r.stdout + r.stderr)
         run_task(wt1, "step", "T-100", "1")
         r = run_task(wt1, "accept", "T-100")
-        check("段1の控えのあとは段2だけが欠ける", r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t2/3\n", r.stdout + r.stderr)
+        check("段1の記録のあとは段2だけが欠ける", r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t2/3\n", r.stdout + r.stderr)
         run_task(wt1, "pause", "T-100", "2")
         r = run_task(wt1, "accept", "T-100")
-        check("pause の段の控えでも揃い、従来の並びに進む",
+        check("pause の段の記録でも揃い、従来の並びに進む",
               r.returncode == 0 and r.stdout.startswith("LAPPED\t") and "NOT_LAST_STEP" not in r.stdout, r.stdout + r.stderr)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -199,18 +199,18 @@ def test_accept_not_last_step() -> None:
         commit_task(main_path, taskfile.Task("T-100", "メインで行う", "todo", "sonnet", "N", (), task_body(THREE_STEPS, ["shared.txt"])))
         run_task(wt1, "claim", "T-100")
         r = run_task(wt1, "accept", "T-100")
-        check("loopable: N（メインで行う流れ）は控えが無くても進む",
+        check("loopable: N（メインで行う流れ）は記録が無くても進む",
               r.returncode == 0 and "NOT_LAST_STEP" not in r.stdout, r.stdout + r.stderr)
 
     with tempfile.TemporaryDirectory() as tmp:
         wt1, _work_main, work_tree = _other_repo_claimed(tmp, steps=THREE_STEPS[:2])
         _commit(work_tree, "note.md", "x\n")
         r = run_task(wt1, "accept", "T-100")
-        check("別のリポジトリの作業先でも着手側の控えで判定する", r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t1/2\n", r.stdout + r.stderr)
+        check("別のリポジトリの作業先でも着手側の記録で判定する", r.returncode == 4 and r.stdout == "NOT_LAST_STEP\tT-100\t1/2\n", r.stdout + r.stderr)
         run_task(wt1, "step", "T-100", "1")
         run_task(work_tree, "verify")
         r = run_task(wt1, "accept", "T-100")
-        check("段1の控えのあとは作業先の verify-check まで進む",
+        check("段1の記録のあとは作業先の verify-check まで進む",
               r.returncode == 0 and r.stdout.splitlines()[-1].startswith("VERIFIED_SAME\t"), r.stdout + r.stderr)
 
 
@@ -322,20 +322,20 @@ def _how_lines(stdout: str) -> list[str]:
 
 
 def test_brief_acceptor_how_reads_relay() -> None:
-    say("task.py brief acceptor: 申し送り 確かめ方 があれば、確かめ方の値はその行を ` / ` でつないだもの")
+    say("task.py brief acceptor: 引き継ぎ 確かめ方 があれば、確かめ方の値はその行を ` / ` でつないだもの")
     body = task_body([("書く", "- 確かめ方: 計画の欄QQ")], ["shared.txt"])
     with tempfile.TemporaryDirectory() as tmp:
         wt1 = _claimed_repo(tmp, body=body)
         run_task(wt1, "relay", "T-100", "確かめ方", "--body-file", "-", stdin="1\tコマンド\tmake test\n2\t目視\t狭い幅を撮る\n")
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
         how = _how_lines(r.stdout)
-        check("控えの2行がつながって載り、計画の欄は載らない",
+        check("記録の2行がつながって載り、計画の欄は載らない",
               r.returncode == 0 and len(how) == 1 and how[0].endswith(": 1\tコマンド\tmake test / 2\t目視\t狭い幅を撮る"),
               r.stdout + r.stderr)
 
 
 def test_brief_acceptor_how_without_relay() -> None:
-    say("task.py brief acceptor: 申し送り 確かめ方 も計画の欄も無ければ、確かめ方の値は 無い")
+    say("task.py brief acceptor: 引き継ぎ 確かめ方 も計画の欄も無ければ、確かめ方の値は 無い")
     with tempfile.TemporaryDirectory() as tmp:
         wt1 = _claimed_repo(tmp, body=task_body([("書く", "x")], ["shared.txt"]))
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")

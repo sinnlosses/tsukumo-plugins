@@ -16,12 +16,12 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-# 設定・作業ツリーごとの控えの置き場
+# 設定・作業ツリーごとの記録の置き場
 TW_DIR = ".tw"
 LOCAL_DIR = ".tw/local"
 TW_GITIGNORE_PATH = ".tw/.gitignore"
 TW_GITIGNORE = "local/\n"
-# `.tw/` 直下の控えを git の外に置いていたころの `.tw/.gitignore`
+# `.tw/` 直下の記録を git の外に置いていたころの `.tw/.gitignore`
 OLD_TW_GITIGNORES = ("*", "*\n", "*\n!config.toml", "*\n!config.toml\n")
 
 # docs/history/tasks.md（旧形式の履歴・採番の下限。正典5.3）
@@ -89,8 +89,8 @@ READONLY_FIELDS = {
     "store": ("保存先", "タスクを置く台帳の種類。外部の置き場が変わるので画面からは書けない"),
     "tracker": ("トラッカー", "タスクの同期先（なし・github・jira）。GitHub などへ書き込むので画面からは書けない"),
     "github_project": ("GitHub Project", "tracker が github のときの <owner>/<番号>。外部の書き込み先が変わるので画面からは書けない"),
-    "backup": ("バックアップ先", "台帳の控えを置くディレクトリ。外部の置き場が変わるので画面からは書けない"),
-    "base_branch": ("主ブランチ", "送り先の主ブランチの名前。着手と送り出しの挙動が変わるので画面からは書けない"),
+    "backup": ("バックアップ先", "台帳の記録を置くディレクトリ。外部の置き場が変わるので画面からは書けない"),
+    "base_branch": ("主ブランチ", "送り先の主ブランチの名前。着手とマージの挙動が変わるので画面からは書けない"),
     "loop_max_ships": ("連続で送る上限", "ループが続けて主ブランチへ送る件数の上限。承認なし実行の範囲が変わるので画面からは書けない"),
 }
 
@@ -638,11 +638,11 @@ def config_entries(project_root: str | None, home: str | None = None, plugin: tu
     }
 
 
-# ワークフロースクリプト（`workflows/task-flow.js`）の段。`flow` が `script` のときの `steps` の候補で、送り出しはワークフロースクリプトの段にしない。
+# ワークフロースクリプト（`workflows/task-flow.js`）の段。`flow` が `script` のときの `steps` の候補で、マージはワークフロースクリプトの段にしない。
 SCRIPT_STEPS = (
     ("implement", "実装", "`## やること` の段を順に実装する"),
-    ("accept", "受け入れ", "受け入れ役が判定し、差し戻しを回す"),
-    ("retrospect", "振り返り", "改善候補をドラフトの課題として積む"),
+    ("accept", "レビュー", "レビュー役が判定し、差し戻しを回す"),
+    ("retrospect", "振り返り", "改善候補をドラフトの課題として登録する"),
 )
 
 
@@ -662,7 +662,7 @@ def step_short_name(step: str) -> str:
 def script_steps(steps: object, custom: Iterable[str] = ()) -> list[str]:
     """並びをワークフロースクリプトの段の名前にする。`custom`（独自の段の候補の値）にある値はそのまま残し、
     ほかはスキルの全名で書いてあってもワークフロースクリプトの段（`SCRIPT_STEPS`）の名前に読み替え、
-    送り出しとどちらにも無い段は落とし、重複は先の1つにする。"""
+    マージとどちらにも無い段は落とし、重複は先の1つにする。"""
     known = {name for name, _, _ in SCRIPT_STEPS}
     allowed = set(custom)
     names = [s if s in allowed else step_short_name(s) for s in steps or ()]
@@ -700,7 +700,7 @@ def config_schema(project_root: str | None, home: str | None = None, plugin: tup
                 "default": FLOW_SCRIPT,
                 "values": [
                     {"value": FLOW_SCRIPT, "label": "ワークフロースクリプト", "description": "plugin の workflows/task-flow.js を Workflow で呼ぶ"},
-                    {"value": FLOW_PSTACK, "label": "pstack 流", "description": "設計 → 実装 → 検証 → 送り出し。1件ごとの振り返りが無い"},
+                    {"value": FLOW_PSTACK, "label": "pstack 流", "description": "設計 → 実装 → 検証 → マージ。1件ごとの振り返りが無い"},
                 ],
             },
             {

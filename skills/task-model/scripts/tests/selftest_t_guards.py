@@ -40,7 +40,7 @@ def test_commit_guard() -> None:
 
         check("claim の前は通る", run_guard(tmp, wt1, "git commit -m x") is None)
         run_task(wt1, "claim", "T-100")
-        check("claim で控えが立つ（作業ツリーごと）",
+        check("claim で記録が残る（作業ツリーごと）",
               ledger.open_claims(cwd=wt1) == ["T-100"] and ledger.open_claims(cwd=wt2) == [])
 
         reason = run_guard(tmp, wt1, "git commit -m x")
@@ -75,7 +75,7 @@ def test_commit_guard() -> None:
 
         result_path = write(os.path.join(tmp, "result.md"), RESULT_FULL)
         run_task(wt1, "done", "T-100", "--result-file", result_path)
-        check("done で控えが消える", ledger.open_claims(cwd=wt1) == [])
+        check("done で記録が消える", ledger.open_claims(cwd=wt1) == [])
         check("done のあとの git commit は通る", run_guard(tmp, wt1, "git commit -m x") is None)
 
         run_task(wt2, "claim", "T-101")
@@ -85,7 +85,7 @@ def test_commit_guard() -> None:
 
         run_task(wt2, "claim", "T-101")
         run_task(wt1, "release", "T-101", "--force")
-        check("人が --force で外すと持ち主の作業ツリーの控えも消え、コミットは通る",
+        check("人が --force で外すと持ち主の作業ツリーの記録も消え、コミットは通る",
               ledger.open_claims(cwd=wt2) == [] and run_guard(tmp, wt2, "git commit -m x") is None)
 
 
@@ -136,18 +136,18 @@ def _accept_rounds(wt: str) -> list[tuple[object, object]]:
 
 def _accept_hook_repo(tmp: str, steps: tuple = (("書く", "x"),)) -> tuple[str, str]:
     main_path, wt1, wt2 = make_repo(tmp, branch="切らない", verify="`true`", format_command="`true`")
-    commit_task(main_path, taskfile.Task("T-100", "受け入れ", "todo", "sonnet", "Y", (), task_body(steps, ["shared.txt"])))
+    commit_task(main_path, taskfile.Task("T-100", "レビュー", "todo", "sonnet", "Y", (), task_body(steps, ["shared.txt"])))
     run_task(wt1, "claim", "T-100")
     return wt1, wt2
 
 
 @weight(6)
 def test_accept_hook_prepare() -> None:
-    say("task.py accept-hook: 受け入れ役の起動で tw accept と tw brief acceptor を打ち、additionalContext で渡す")
+    say("task.py accept-hook: レビュー役の起動で tw accept と tw brief acceptor を打ち、additionalContext で渡す")
     start = _subagent_start("tsukumo-workflow:acceptor")
     with tempfile.TemporaryDirectory() as tmp:
         wt1, wt2 = _accept_hook_repo(tmp)
-        check("着手の控えが無い作業ツリーでは何も出さない", run_accept_hook(tmp, wt2, start) is None)
+        check("着手の記録が無い作業ツリーでは何も出さない", run_accept_hook(tmp, wt2, start) is None)
         check("型が acceptor でなければ何も出さない",
               all(run_accept_hook(tmp, wt1, _subagent_start(f"tsukumo-workflow:{name}")) is None
                   for name in ("implementer", "no-delegate"))
@@ -170,7 +170,7 @@ def test_accept_hook_prepare() -> None:
               context.startswith("REVIEW\t") and f"\nSNAPSHOT\t{tree}\n" in context and "BRIEF\tT-100\tacceptor\t" in context
               and len(rounds) == 1 and rounds[0][0] == 1 and isinstance(tree, str) and len(tree) == 40,
               context + repr(rounds))
-        check("実装の申し送りの - 画像: の行が依頼文の画像の欄に出る", "/abs/shot.png" in context, context)
+        check("実装の引き継ぎの - 画像: の行が依頼文の画像の欄に出る", "/abs/shot.png" in context, context)
 
         context = _accept_context(run_accept_hook(tmp, wt1, start))
         rounds = _accept_rounds(wt1)
@@ -195,7 +195,7 @@ def test_accept_hook_prepare() -> None:
 
 
 def _acceptor_transcript(tmp: str, name: str, verdict: str | None) -> str:
-    """受け入れ役の transcript を模した jsonl（`verdict` が `None` なら `StructuredOutput` の行を置かない）。"""
+    """レビュー役の transcript を模した jsonl（`verdict` が `None` なら `StructuredOutput` の行を置かない）。"""
     tool = {"type": "tool_use", "name": "StructuredOutput", "input": {"verdict": verdict, "findings": []}}
     rows = [{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "x"}]}}]
     if verdict is not None:
@@ -206,7 +206,7 @@ def _acceptor_transcript(tmp: str, name: str, verdict: str | None) -> str:
 
 @weight(6)
 def test_accept_hook_close() -> None:
-    say("task.py accept-hook: 受け入れ役の停止で判定 accept を読み、開いた周回なら tw accept --after-review を打って閉じる")
+    say("task.py accept-hook: レビュー役の停止で判定 accept を読み、開いた周回なら tw accept --after-review を打って閉じる")
     with tempfile.TemporaryDirectory() as tmp:
         wt1, _wt2 = _accept_hook_repo(tmp)
         accept_edges = lambda: [e.get("edge") for e in flow_rows(wt1) if e["event"] == "lap" and e.get("stage") == "accept"]
@@ -251,7 +251,7 @@ def test_accept_hook_close() -> None:
 
 @weight(6)
 def test_ask_guard() -> None:
-    say("task.py ask-guard: loopable: Y の着手の控えがある作業ツリーで AskUserQuestion を拒む")
+    say("task.py ask-guard: loopable: Y の着手の記録がある作業ツリーで AskUserQuestion を拒む")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp)
         commit_task(main_path, taskfile.Task("T-100", "聞かない", "todo", "sonnet", "Y", (), BODY))
@@ -260,7 +260,7 @@ def test_ask_guard() -> None:
         check("claim の前は通る", run_ask_guard(tmp, wt1) is None)
         run_task(wt1, "claim", "T-100")
         reason = run_ask_guard(tmp, wt1)
-        check("loopable: Y の控えの作業ツリーは tw hold 1つを案内して拒む",
+        check("loopable: Y の記録の作業ツリーは tw hold 1つを案内して拒む",
               reason is not None and "tw hold T-100 --reason-file -" in reason and "CONTINUE" in reason
               and "tw release" not in reason and "--status hold" not in reason and "--section 注意" not in reason,
               str(reason))
@@ -268,7 +268,7 @@ def test_ask_guard() -> None:
         check("サブエージェント（agent_id）は名前を問わず拒む", run_ask_guard(tmp, wt1, extra=subagent) is not None)
         for tool in ("Bash", "mcp__tsukumo__speak"):
             check(f"ほかのツール（{tool}）は通す", run_ask_guard(tmp, wt1, tool) is None)
-        check("控えの無い作業ツリーは通す", run_ask_guard(tmp, wt2) is None)
+        check("記録の無い作業ツリーは通す", run_ask_guard(tmp, wt2) is None)
         r = run_task(tmp, "ask-guard", stdin="not json")
         check("読めない入力は何も出さずに通す", r.returncode == 0 and r.stdout == "", r.stdout + r.stderr)
 
@@ -299,7 +299,7 @@ def test_ask_guard() -> None:
             ("hook の delegate", lambda: run_lap_hook(tmp, wt1, _subagent_start("implementer")), True),
             ("手打ちの delegate start", lambda: run_task(wt1, "lap", "T-100", "delegate", "start"), True),
             ("tw accept", lambda: run_task(wt1, "accept", "T-100"), False),
-            ("受け入れの後の hook の delegate（委譲し直し）", lambda: run_lap_hook(tmp, wt1, _subagent_start("no-delegate")), True),
+            ("レビューの後の hook の delegate（委譲し直し）", lambda: run_lap_hook(tmp, wt1, _subagent_start("no-delegate")), True),
             ("hook の retro", lambda: run_lap_hook(tmp, wt1, _subagent_start("tsukumo-workflow:retrospector")), False),
         ):
             act()
@@ -308,7 +308,7 @@ def test_ask_guard() -> None:
         run_task(wt1, "release", "T-100")
 
         run_task(wt2, "claim", "T-101")
-        check("loopable: N の控えは通す", run_ask_guard(tmp, wt2) is None)
+        check("loopable: N の記録は通す", run_ask_guard(tmp, wt2) is None)
 
 
 @weight(6)
@@ -594,7 +594,7 @@ def test_work_repo_guard() -> None:
         ):
             check(f"通す: {label}", run_work_repo_guard(tmp, where, path) is None)
         run_task(wt2, "release", "T-101")
-        check("通す: 着手の印が無い作業ツリー", run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt")) is None)
+        check("通す: 着手の登録が無い作業ツリー", run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt")) is None)
         check("通す: 読めない入力は何も出さない", run_task(tmp, "work-repo-guard", stdin="not json").stdout == "")
         check("通す: Bash など書き込みの道具でない入力",
               run_work_repo_guard(tmp, wt1, os.path.join(work_repo, "f.txt"), "Read") is None)
@@ -693,7 +693,7 @@ def test_agent_scoped_guard() -> None:
               str(lap_hooks))
         start_matcher = next((m for e, m in lap_hooks if e == "SubagentStart"), None) or ""
         stop_matcher = next((m for e, m in lap_hooks if e == "SubagentStop"), None) or ""
-        check("lap-hook の matcher は lap_hook の実装役・受け入れ役の名前（裸と plugin 付き）に当たり、ほかに当たらない",
+        check("lap-hook の matcher は lap_hook の実装役・レビュー役の名前（裸と plugin 付き）に当たり、ほかに当たらない",
               {"implementer", "no-delegate"} <= set(lap_hook.IMPLEMENTER_TYPES)
               and all(re.search(start_matcher, f"{p}{t}")
                       for t in (*lap_hook.IMPLEMENTER_TYPES, lap_hook.RETROSPECTOR_TYPE) for p in ("", "tsukumo-workflow:"))
@@ -705,7 +705,7 @@ def test_agent_scoped_guard() -> None:
               f"{start_matcher!r} {stop_matcher!r}")
         accept_hooks = [(e, m) for e, m, argv in all_hooks if argv[1:] == ["accept-hook"]]
         stop_events = [(e, argv[1:]) for e, _, argv in all_hooks if e == "SubagentStop"]
-        check("hooks/hooks.json は SubagentStart・SubagentStop で受け入れ役（裸と plugin 付き）にだけ当たる accept-hook を呼び、"
+        check("hooks/hooks.json は SubagentStart・SubagentStop でレビュー役（裸と plugin 付き）にだけ当たる accept-hook を呼び、"
               "SubagentStop では lap-hook より前に置く",
               sorted(e for e, _ in accept_hooks) == ["SubagentStart", "SubagentStop"]
               and stop_events.index(("SubagentStop", ["accept-hook"])) < stop_events.index(("SubagentStop", ["lap-hook"]))
@@ -732,7 +732,7 @@ def test_agent_scoped_guard() -> None:
         for hook in ask_hooks:
             payload = {"tool_name": "AskUserQuestion", "tool_input": {}, "cwd": wt1}
             r = _run_hook(hook, payload, env)
-            check(f"hooks.json の {hook} は agent_type が無くても loopable: Y の控えで拒む",
+            check(f"hooks.json の {hook} は agent_type が無くても loopable: Y の記録で拒む",
                   r.returncode == 0 and '"deny"' in r.stdout, r.stdout + r.stderr)
         for hook in hooks:
             fields = commit if "commit-guard" in hook else stop
@@ -745,7 +745,7 @@ def test_agent_scoped_guard() -> None:
         payload = {"hook_event_name": "SubagentStart", "cwd": wt1, "agent_id": "a-new", "agent_type": "tsukumo-workflow:implementer"}
         r = _run_hook(start_hook, payload, env)
         delegate_laps = [e for e in flow_rows(wt1) if e["event"] == "lap" and e.get("stage") == "delegate"]
-        check("hooks.json の SubagentStart の lap-hook は控え1件の作業ツリーに delegate の start を書き、stdout は空",
+        check("hooks.json の SubagentStart の lap-hook は記録1件の作業ツリーに delegate の start を書き、stdout は空",
               r.returncode == 0 and r.stdout == "" and [(e["task"], e.get("edge")) for e in delegate_laps] == [("T-100", "start")],
               repr(delegate_laps) + r.stdout + r.stderr)
         run_task(wt1, "lap", "T-100", "accept", "start")
@@ -852,7 +852,7 @@ def test_handback_guard() -> None:
         commit_task(main_path, taskfile.Task("T-100", "先に計画", "todo", "sonnet", "Y", (), BODY))
         commit_task(main_path, taskfile.Task("T-101", "計画なしで作業", "todo", "sonnet", "Y", (), BODY))
 
-        check("着手の印が無い委譲は通す", run_handback_guard(tmp, wt1) is None)
+        check("着手の登録が無い委譲は通す", run_handback_guard(tmp, wt1) is None)
         run_task(wt1, "claim", "T-100")
         check("印があっても作業が無ければ通す（前提が誤り・dropped）", run_handback_guard(tmp, wt1) is None)
         r = run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n")
@@ -879,7 +879,7 @@ def test_handback_guard() -> None:
             stamp_lines = f.read().splitlines()
         write(stamp_path, "\n".join([*stamp_lines[:-1], "scheme:other"]) + "\n")
         reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("別の版の tw が控えていれば block し、理由に scheme", "NOT_VERIFIED\tscheme" in reason, reason)
+        check("別の版の tw が記録していれば block し、理由に scheme", "NOT_VERIFIED\tscheme" in reason, reason)
         write(stamp_path, "\n".join(stamp_lines) + "\n")
         write(os.path.join(wt1, "work.txt"), "y\n")
         check("検証のあとに中身を変えると block（NOT_VERIFIED content）",
@@ -959,7 +959,7 @@ def _commit_files(repo: str, **files: str) -> None:
 
 @weight(15)
 def test_handback_guard_skipped_steps() -> None:
-    say("task.py handback-guard: 段が2つ以上の計画で tw step の控えが無いまま verify を通した返却は拒む")
+    say("task.py handback-guard: 段が2つ以上の計画で tw step の記録が無いまま verify を通した返却は拒む")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`true`")
         commit_task(main_path, taskfile.Task("T-100", "三段", "todo", "sonnet", "Y", (), BODY))
@@ -970,23 +970,23 @@ def test_handback_guard_skipped_steps() -> None:
         write(os.path.join(wt1, "work.txt"), "x\n")
         r = run_task(wt1, "verify")
         reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("step の控えが無いまま verify を通すと、tw step を打って返す旨で block",
-              r.returncode == 0 and "段の控えが無い" in reason and "tw step T-100" in reason, r.stdout + r.stderr + reason)
+        check("step の記録が無いまま verify を通すと、tw step を打って返す旨で block",
+              r.returncode == 0 and "段の記録が無い" in reason and "tw step T-100" in reason, r.stdout + r.stderr + reason)
         r = run_task(wt1, "step", "T-100", "1")
         run_task(wt1, "verify")
-        check("step の控えが1つあれば通る", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
+        check("step の記録が1つあれば通る", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
 
         run_task(wt2, "claim", "T-101")
         run_task(wt2, "edit", "T-101", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n")
         write(os.path.join(wt2, "work.txt"), "x\n")
         run_task(wt2, "verify")
-        check("段が1つの計画は控え無しで通る", run_handback_guard(tmp, wt2) is None)
+        check("段が1つの計画は記録無しで通る", run_handback_guard(tmp, wt2) is None)
 
 
 @weight(15)
 def test_handback_guard_parallel_steps() -> None:
-    say("task.py step・pause・handback-guard: 同じ作業ツリーで並列の段の担当どうしが互いの控えを崩さない")
+    say("task.py step・pause・handback-guard: 同じ作業ツリーで並列の段の担当どうしが互いの記録を崩さない")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, verify="`true`")
         commit_task(main_path, taskfile.Task("T-100", "並列の段", "todo", "sonnet", "Y", (), BODY))
@@ -1005,15 +1005,15 @@ def test_handback_guard_parallel_steps() -> None:
         write(os.path.join(wt1, "b.txt"), "2\n")
         check("段2の担当が段2の触るファイルを書き換えても、段1の返却は通る", run_handback_guard(tmp, wt1) is None)
         write(os.path.join(wt1, "a.txt"), "2\n")
-        check("段1の触るファイルを書き換えれば段1の控えは崩れる",
+        check("段1の触るファイルを書き換えれば段1の記録は崩れる",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         run_task(wt1, "step", "T-100", "1")
         r = run_task(wt1, "step", "T-100", "2")
         steps = sorted(s.step for s in stamps.read_step_stamps(cwd=wt1) if s.task_id == "T-100")
-        check("段2の担当の tw step は段1の控えを上書きせず、段ごとに残る", r.returncode == 0 and steps == [1, 2]
+        check("段2の担当の tw step は段1の記録を上書きせず、段ごとに残る", r.returncode == 0 and steps == [1, 2]
               and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr + repr(steps))
         write(os.path.join(wt1, "c.txt"), "1\n")
-        check("どの並列の段の触るファイルでもない書き換えは、どちらの控えも崩す",
+        check("どの並列の段の触るファイルでもない書き換えは、どちらの記録も崩す",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause", "T-100", "2")
         write(os.path.join(wt1, "a.txt"), "3\n")
@@ -1023,19 +1023,19 @@ def test_handback_guard_parallel_steps() -> None:
         check("tw pause <ID> 2 は段2の触るファイルの書き換えで崩れる",
               "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause", "T-100", "3")
-        check("最後の段も tw pause <ID> <n> で控えられる", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
+        check("最後の段も tw pause <ID> <n> で記録できる",r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         r = run_task(wt1, "pause", "T-100", "4")
         check("tw pause の段の外の番号は終了コード2", r.returncode == 2 and "usage:" in r.stderr, r.stdout + r.stderr)
         r = run_task(wt1, "pause", "T-100")
-        check("tw pause <ID>（着手中）は引数なしと同じに PAUSED を出して控える", r.returncode == 0
+        check("tw pause <ID>（着手中）は引数なしと同じに PAUSED を出して記録する",r.returncode == 0
               and r.stdout.startswith("PAUSED\t") and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
         r = run_task(wt1, "pause", "T-999")
         check("tw pause <ID>（着手していない）は NOT_OWNER（終了コード4）", r.returncode == 4
               and r.stdout.strip() == "NOT_OWNER\tT-999", r.stdout + r.stderr)
         stamps.write_step_stamp(stamps.StepStamp(stamps.content_key("", cwd=wt1), "T-999", 1), cwd=wt1)
         run_task(wt1, "step", "T-100", "1")
-        check("着手中でないタスクの段の控えは tw step が消す",
+        check("着手中でないタスクの段の記録は tw step が消す",
               all(s.task_id == "T-100" for s in stamps.read_step_stamps(cwd=wt1)))
 
 
@@ -1154,14 +1154,14 @@ def test_handback_guard_other_repo() -> None:
         run_task(main_wt3, "edit", "T-102", "--section", "やること", "--body-file", "-",
                  stdin=f"### 1. 書く\n\n### 作業先\n- `{ledgerless}`\n")
         reason = _block_reason(run_handback_guard(tmp, main_wt3))
-        check(".tw/config.toml が在る作業先では、控えが無ければ最後の段の返却を block し、理由に作業ツリーのパス",
+        check(".tw/config.toml が在る作業先では、記録が無ければ最後の段の返却を block し、理由に作業ツリーのパス",
               "NOT_VERIFIED\tnone" in reason and ledgerless_tree in reason, reason)
         r = run_task(ledgerless_tree, "verify")
         check(".beads の無い作業先でも tw verify が通れば最後の段の返却を通す",
               r.returncode == 0 and r.stdout.startswith("VERIFIED\t") and run_handback_guard(tmp, main_wt3) is None,
               r.stdout + r.stderr)
         write(os.path.join(ledgerless_tree, "work.txt"), "y\n")
-        check("控えのあとに中身を変えると block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, main_wt3)))
+        check("記録のあとに中身を変えると block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, main_wt3)))
 
 
 def test_readonly_git() -> None:
@@ -1260,7 +1260,7 @@ def test_ref_guard_blocks_commits() -> None:
         ):
             done = run()
             check(f"呼び手を問わず（メインが手で打っても）拒む: {label}",
-                  done.returncode != 0 and "着手の印" in done.stderr
+                  done.returncode != 0 and "が登録されていて" in done.stderr
                   and _raw_git(wt1, "rev-parse", "HEAD").stdout.strip() == head, done.stdout + done.stderr)
             if label == "git commit -m x":
                 check("拒否文は委譲先の手（報告で返す）とメインの手（tw finish）を両方言う",
@@ -1272,7 +1272,7 @@ def test_ref_guard_blocks_commits() -> None:
         write(os.path.join(main_path, "advance.txt"), "m\n")
         _raw_git(main_path, "add", "advance.txt")
         advanced = _raw_git(main_path, "commit", "-q", "-m", "main を進める")
-        check("控えの無い作業ツリーのコミットは通る（本体）", advanced.returncode == 0, advanced.stderr)
+        check("記録の無い作業ツリーのコミットは通る（本体）", advanced.returncode == 0, advanced.stderr)
         ff = _raw_git(wt1, "merge", "-q", "--ff-only", "main")
         check("主ブランチへの早送りは通る", ff.returncode == 0, ff.stderr)
         stash_name = f"gh908-selftest-{os.getpid()}"
@@ -1287,7 +1287,7 @@ def test_ref_guard_blocks_commits() -> None:
         write(os.path.join(wt2, "other.txt"), "o\n")
         _raw_git(wt2, "add", "other.txt")
         other = _raw_git(wt2, "commit", "-q", "-m", "別の作業ツリー")
-        check("控えの無い別の作業ツリーのコミットは通る", other.returncode == 0, other.stderr)
+        check("記録の無い別の作業ツリーのコミットは通る", other.returncode == 0, other.stderr)
         _raw_git(wt2, "reset", "-q", "--hard", "main")
 
         r = run_task(wt1, "finish", "T-100", "--result-file", "-", "--message", "T-100: 完了", "--add", "work.txt",
@@ -1379,7 +1379,7 @@ def _bin_with(tmp: str, name: str, links: dict[str, str]) -> str:
 
 @weight(5)
 def test_commit_guard_covers_inactive_ref_guard() -> None:
-    say("task.py commit-guard: 控えがあり ref-guard が効かないどの場面でも、commit-guard が git commit を拒む")
+    say("task.py commit-guard: 記録があり ref-guard が効かないどの場面でも、commit-guard が git commit を拒む")
     real_git = shutil.which("git") or "git"
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, branch="切らない")
@@ -1517,7 +1517,7 @@ def test_commit_guard_git_operations() -> None:
             "sh -c 'git push'",
         ):
             check(f"通す: {command}", run_guard(tmp, wt1, command) is None)
-        check("控えの無い作業ツリーでは通す", run_guard(tmp, wt2, "git push") is None)
+        check("記録の無い作業ツリーでは通す", run_guard(tmp, wt2, "git push") is None)
 
         payload = {"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": wt1}
         for agent_id, expect in ((None, False), ("a-implementer", True)):
@@ -1534,7 +1534,7 @@ def test_commit_guard_git_operations() -> None:
 
 @weight(9)
 def test_commit_guard_acceptor() -> None:
-    say("task.py commit-guard: 受け入れ役（--acceptor か agent_type）は tw と検証コマンドの直打ちを拒み、読む形は通す")
+    say("task.py commit-guard: レビュー役（--acceptor か agent_type）は tw と検証コマンドの直打ちを拒み、読む形は通す")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`./check.sh`")
         commit_task(main_path, taskfile.Task("T-100", "拒む", "todo", "sonnet", "Y", (), BODY))
@@ -1580,9 +1580,9 @@ def test_commit_guard_acceptor() -> None:
                 check(f"拒む（{label}）: {command}", denied(command, wt1, *flags, **fields) is not None)
             for command in passed:
                 check(f"通す（{label}）: {command}", denied(command, wt1, *flags, **fields) is None)
-            check(f"控えの無い木では通す（{label}）", denied("tw verify", wt2, *flags, **fields) is None)
+            check(f"記録の無い木では通す（{label}）", denied("tw verify", wt2, *flags, **fields) is None)
             reason = denied("tw verify", wt1, *flags, **fields)
-            check(f"tw の理由は受け入れ役向け（{label}）", reason is not None and "受け入れ役" in reason, str(reason))
+            check(f"tw の理由はレビュー役向け（{label}）", reason is not None and "レビュー役" in reason, str(reason))
             reason = denied("./check.sh", wt1, *flags, **fields)
             check(f"検証コマンドの理由は tw verify を案内しない（{label}）",
                   reason is not None and "tw verify" not in reason and "メイン" in reason, str(reason))
@@ -1592,7 +1592,7 @@ def test_commit_guard_acceptor() -> None:
         check("旗も agent_type も無い tw verify は通す", denied("tw verify", wt1) is None)
         reason = denied("./check.sh", wt1, "--agent-scoped", agent_type="implementer")
         check("委譲先の検証コマンドの理由は tw verify を案内する", reason is not None and "tw verify" in reason, str(reason))
-        check("受け入れ役でも git commit は拒む", denied("git commit -m x", wt1, "--acceptor") is not None)
+        check("レビュー役でも git commit は拒む", denied("git commit -m x", wt1, "--acceptor") is not None)
 
 
 
@@ -1671,7 +1671,7 @@ def test_commit_guard_bd_writes() -> None:
                 check(f"拒む（{label}）: {command}", verdict(command, wt1, *flags, agent_id=agent_id))
             for command in passed:
                 check(f"通す（{label}）: {command}", not verdict(command, wt1, *flags, agent_id=agent_id))
-            check(f"控えの無い木では通す（{label}）", not verdict("bd close x", wt2, *flags, agent_id=agent_id))
+            check(f"記録の無い木では通す（{label}）", not verdict("bd close x", wt2, *flags, agent_id=agent_id))
 
         reason = run_guard(tmp, wt1, "bd close x")
         check("理由にタスクIDと tw を案内する", reason is not None and "T-100" in reason and "tw" in reason, str(reason))

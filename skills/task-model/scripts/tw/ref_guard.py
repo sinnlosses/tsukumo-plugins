@@ -1,7 +1,7 @@
-"""`tw ref-guard`: git の `reference-transaction` hook として、着手の控え（`ledger.open_claims`）がある作業ツリーで
+"""`tw ref-guard`: git の `reference-transaction` hook として、着手の記録（`ledger.open_claims`）がある作業ツリーで
 `HEAD`・今の枝を主ブランチに無いコミットへ動かす参照の更新を拒む。
 
-hook は共有の git dir の `hooks/` に1つ置き（`install`。`tw claim` が呼ぶ）、控えの無い作業ツリーでは何もしない。
+hook は共有の git dir の `hooks/` に1つ置き（`install`。`tw claim` が呼ぶ）、記録の無い作業ツリーでは何もしない。
 `tw` 自身の git（`gitcmd.run`）は `gitcmd.REF_GUARD_ALLOW_ENV` を付けるので拒まない。
 """
 
@@ -157,7 +157,7 @@ def _refusal(updates: str) -> str | None:
         if gitcmd.run(["merge-base", "--is-ancestor", new, base], toplevel).returncode == 0:
             continue
         return (
-            f"着手の印（{','.join(claims)}）が立っていて tw done の前の作業ツリー（{toplevel}）では、"
+            f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{toplevel}）では、"
             f"主ブランチに無いコミットへ {ref} を動かさない。委譲先はコミットせず、変更は作業ツリーに残したまま報告で返す。"
             "メインは `tw finish` で送る"
         )

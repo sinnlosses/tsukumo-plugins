@@ -837,7 +837,7 @@ def check_workflow_phase_titles() -> None:
 
 
 def check_workflow_effort() -> None:
-    """task-flow.js の effort が WORKFLOW.md の対応表と合っているか（haiku は medium、sonnet・opus は渡さない、振り返りは sonnet の medium、受け入れ役は渡さない）。"""
+    """task-flow.js の effort が WORKFLOW.md の対応表と合っているか（haiku は medium、sonnet・opus は渡さない、振り返りは sonnet の medium、レビュー役は渡さない）。"""
     path = os.path.join(ROOT, "workflows", "task-flow.js")
     if not os.path.exists(path):
         return
@@ -855,7 +855,7 @@ def check_workflow_effort() -> None:
         fail('workflows/task-flow.js: 振り返りの agent() に model: "sonnet", effort: "medium" を渡していない')
     accept = [ln for ln in text.splitlines() if "acceptor" in ln and "agentType" in ln]
     if any("effort" in ln for ln in accept):
-        fail("workflows/task-flow.js: 受け入れ役の agent() に effort を渡さない")
+        fail("workflows/task-flow.js: レビュー役の agent() に effort を渡さない")
 
 
 def main() -> None:
