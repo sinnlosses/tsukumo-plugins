@@ -75,23 +75,23 @@ DEFAULT_BRANCH = "既定"
 NO_COMMAND = "なし"
 # コマンド型のキーの持ち主。`なし` を None に読む判定・`set` の対象・`--schema` の欄はここから導く。
 COMMAND_FIELDS = {
-    "step_check": ("フェーズごとの検査", "フェーズごとに安く打つ検査コマンド（1行）。なし は打たない"),
-    "verify": ("検証", "全体の検証コマンド（1行）。なし は打つものが無い"),
-    "verify_before_ship": ("送る前の検証", "主ブランチへ入れる直前に打つ検証コマンド（1行）。なし は打たない"),
-    "format": ("整形", "検証の前に打つ整形コマンド（1行）。なし は打たない"),
-    "hook_tally": ("hook の集計", "直近30日の hook ごとの拒否の回数を出すコマンド（1行）。なし は集計の観点を飛ばす"),
-    "weekly_material": ("プロジェクトの集計", "週ごとの振り返りが材料に読む集計のコマンド（1行）。先頭語 CANDIDATE の行が当たり。出力に会話の文面を含めないのはプロジェクトの責任。なし はこの観点を飛ばす"),
-    "size_budget": ("大きさの残り", "名指すファイルの上限までの残りを出すコマンド（1行）。引数にファイルを足して打ち、1行に パス<TAB>残り<TAB>上限 を出す。なし は打たない"),
+    "step_check": ("フェーズごとの検査", "フェーズを1つ終えるたびに安く打つ検査"),
+    "verify": ("検証", "実装を終えたあとに打つ全体の検証"),
+    "verify_before_ship": ("送る前の検証", "主ブランチへ入れる直前に打つ検証"),
+    "format": ("整形", "検証の前に打つ整形"),
+    "hook_tally": ("hook の集計", "直近30日の hook ごとの拒否の回数を出す"),
+    "weekly_material": ("プロジェクトの集計", "週次の振り返りの材料。CANDIDATE で始まる行が当たり。会話の文面は出さない"),
+    "size_budget": ("大きさの残り", "名指すファイルの上限までの残り。1行に パス<TAB>残り<TAB>上限"),
 }
 COMMAND_SETTABLE_KEYS = tuple(COMMAND_FIELDS)
 # 書けない設定の持ち主。--schema の readonly 欄はここから導く。set の対象には入れない。
 READONLY_FIELDS = {
-    "store": ("保存先", "タスクを置く台帳の種類。外部の保存先が変わるので画面からは書けない"),
-    "tracker": ("トラッカー", "タスクの同期先（なし・github・jira）。GitHub などへ書き込むので画面からは書けない"),
-    "github_project": ("GitHub Project", "tracker が github のときの <owner>/<番号>。外部の書き込み先が変わるので画面からは書けない"),
-    "backup": ("バックアップ先", "台帳の記録を置くディレクトリ。外部の保存先が変わるので画面からは書けない"),
-    "base_branch": ("主ブランチ", "送り先の主ブランチの名前。着手とマージの挙動が変わるので画面からは書けない"),
-    "loop_max_ships": ("連続で送る上限", "ループが続けて主ブランチへ送る件数の上限。承認なし実行の範囲が変わるので画面からは書けない"),
+    "store": ("保存先", "タスクを置く台帳の種類"),
+    "tracker": ("トラッカー", "タスクの同期先（なし・github・jira）"),
+    "github_project": ("GitHub Project", "tracker が github のときの <owner>/<番号>"),
+    "backup": ("バックアップ先", "台帳の記録を置くディレクトリ"),
+    "base_branch": ("主ブランチ", "送り先の主ブランチの名前"),
+    "loop_max_ships": ("連続で送る上限", "ループが続けて主ブランチへ送る件数の上限"),
 }
 
 CONFIG_KEYS = (
@@ -687,78 +687,119 @@ BRANCH_FIELD_DESCRIPTIONS = {
 }
 
 
+@dataclass(frozen=True)
+class ConfigGroup:
+    """`tw config --schema` の群（設定の面の見出し1つ）。`keys` は群の中の欄の順で、表に無い欄は schema に出ない。"""
+
+    id: str
+    label: str
+    note: str
+    keys: tuple[str, ...]
+
+
+CONFIG_GROUPS = (
+    ConfigGroup("progress", "進め方", "タスクを着手から送るまで、どのフェーズで進めるか", (FLOW_KEY, STEPS_KEY)),
+    ConfigGroup(
+        "checks",
+        "検査のコマンド",
+        f"上から打つ順。無効にするときは「{NO_COMMAND}」と書く",
+        ("format", "step_check", "verify", "verify_before_ship"),
+    ),
+    ConfigGroup(
+        "branch",
+        "ブランチとコミット",
+        "着手のブランチ・作業中の書き換え・送るときの件名",
+        (BRANCH_KEY, SHELL_WRITE_GUARD_KEY, COMMIT_TASK_ID_KEY),
+    ),
+    ConfigGroup(
+        "material",
+        "計画と振り返りの材料",
+        f"計画の検査と振り返りが読む集計のコマンド。無効にするときは「{NO_COMMAND}」と書く",
+        ("size_budget", "hook_tally", "weekly_material"),
+    ),
+    ConfigGroup(
+        "fixed",
+        "画面から変えられない値",
+        "外部の書き込み先や承認なしで送る範囲が変わるので、.tw/config.toml を直接書き換える",
+        tuple(READONLY_FIELDS),
+    ),
+)
+
+
 def config_schema(project_root: str | None, home: str | None = None, plugin: tuple[str, str] | None = None) -> dict:
-    """`tw config --schema` が出す欄の形（schema 2）。`steps` の候補はワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）の後ろに `step_candidates`、既定の並びは `SCRIPT_STEPS`。"""
+    """`tw config --schema` が出す欄の形（schema 2）。`keys` は `CONFIG_GROUPS` の群の順・群の中の順。`steps` の候補はワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）の後ろに `step_candidates`、既定の並びは `SCRIPT_STEPS`。"""
+    entries = [
+        {
+            "key": FLOW_KEY,
+            "label": "流れ",
+            "description": "どのワークフロースクリプトでフェーズを進めるか",
+            "kind": "choice",
+            "default": FLOW_SCRIPT,
+            "values": [
+                {"value": FLOW_SCRIPT, "label": "ワークフロースクリプト", "description": "plugin の workflows/task-flow.js を Workflow で呼ぶ"},
+                {"value": FLOW_PSTACK, "label": "pstack 流", "description": "設計 → 実装 → 検証 → マージ。1件ごとの振り返りが無い"},
+            ],
+        },
+        {
+            "key": STEPS_KEY,
+            "label": "並び",
+            "description": "タスクを進めるフェーズの並び（上から順に進める）",
+            "kind": "steps",
+            "default": default_steps(),
+            "values": [
+                {"value": c.value, "label": c.label, "title": c.title, "description": c.description}
+                for c in (*script_step_candidates(), *step_candidates(project_root, home, plugin))
+            ],
+            "when": {"key": FLOW_KEY, "values": [FLOW_SCRIPT]},
+        },
+        {
+            "key": SHELL_WRITE_GUARD_KEY,
+            "label": "シェル書き込みの判定",
+            "description": "作業ツリーでのシェルの書き換えを、どの hook が止めるか",
+            "kind": "choice",
+            "default": SHELL_WRITE_GUARD_TW,
+            "values": [
+                {"value": SHELL_WRITE_GUARD_TW, "label": "tw が止める", "description": "tw commit-guard が SHELL_WRITE で拒む"},
+                {
+                    "value": SHELL_WRITE_GUARD_PROJECT,
+                    "label": "プロジェクトが止める",
+                    "description": "プロジェクト自前の hook に任せ、tw は SHELL_WRITE を見ない",
+                },
+            ],
+        },
+        {
+            "key": COMMIT_TASK_ID_KEY,
+            "label": "コミットのタスクID",
+            "description": "送るときのコミットの件名の先頭にタスクIDを付けるか",
+            "kind": "choice",
+            "default": COMMIT_TASK_ID_ON,
+            "values": [
+                {"value": COMMIT_TASK_ID_ON, "label": "付ける", "description": "件名を T-xxx: 本文 の形にする"},
+                {"value": COMMIT_TASK_ID_OFF, "label": "付けない", "description": "件名は --message の本文だけにする"},
+            ],
+        },
+        *(
+            {"key": key, "label": label, "description": description, "kind": "command", "default": NO_COMMAND, "off": NO_COMMAND}
+            for key, (label, description) in COMMAND_FIELDS.items()
+        ),
+        {
+            "key": BRANCH_KEY,
+            "label": "ブランチの扱い",
+            "description": "着手のときにブランチをどう扱うか",
+            "kind": "choice",
+            "default": DEFAULT_BRANCH,
+            "values": [{"value": v, "label": v, "description": BRANCH_FIELD_DESCRIPTIONS[v]} for v in BRANCH_VALUES],
+        },
+        *(
+            {"key": key, "label": label, "description": description, "kind": "readonly"}
+            for key, (label, description) in READONLY_FIELDS.items()
+        ),
+    ]
+    by_key = {e["key"]: e for e in entries}
     return {
         "schema": 2,
-        "keys": [
-            {
-                "key": FLOW_KEY,
-                "label": "流れ",
-                "description": "タスクのフェーズを進める流れ。plugin のワークフロースクリプト task-flow",
-                "kind": "choice",
-                "default": FLOW_SCRIPT,
-                "values": [
-                    {"value": FLOW_SCRIPT, "label": "ワークフロースクリプト", "description": "plugin の workflows/task-flow.js を Workflow で呼ぶ"},
-                    {"value": FLOW_PSTACK, "label": "pstack 流", "description": "設計 → 実装 → 検証 → マージ。1件ごとの振り返りが無い"},
-                ],
-            },
-            {
-                "key": STEPS_KEY,
-                "label": "並び",
-                "description": "タスクを進めるフェーズの並び（上から順に進める）",
-                "kind": "steps",
-                "default": default_steps(),
-                "values": [
-                    {"value": c.value, "label": c.label, "title": c.title, "description": c.description}
-                    for c in (*script_step_candidates(), *step_candidates(project_root, home, plugin))
-                ],
-            },
-            {
-                "key": SHELL_WRITE_GUARD_KEY,
-                "label": "シェル書き込みの判定",
-                "description": "着手中の作業ツリーのシェルでの書き換えを、tw の hook が止めるか、プロジェクトの hook に任せるか",
-                "kind": "choice",
-                "default": SHELL_WRITE_GUARD_TW,
-                "values": [
-                    {"value": SHELL_WRITE_GUARD_TW, "label": "tw が止める", "description": "tw commit-guard が SHELL_WRITE で拒む"},
-                    {
-                        "value": SHELL_WRITE_GUARD_PROJECT,
-                        "label": "プロジェクトが止める",
-                        "description": "プロジェクト自前の hook に任せ、tw は SHELL_WRITE を見ない",
-                    },
-                ],
-            },
-            {
-                "key": COMMIT_TASK_ID_KEY,
-                "label": "コミットのタスクID",
-                "description": "tw finish のコミットの件名の先頭にタスクID（T-xxx: など）を付けるか",
-                "kind": "choice",
-                "default": COMMIT_TASK_ID_ON,
-                "values": [
-                    {"value": COMMIT_TASK_ID_ON, "label": "付ける", "description": "件名を T-xxx: 本文 の形にする"},
-                    {"value": COMMIT_TASK_ID_OFF, "label": "付けない", "description": "件名は --message の本文だけにする"},
-                ],
-            },
-            *(
-                {"key": key, "label": label, "description": description, "kind": "command", "default": NO_COMMAND}
-                for key, (label, description) in COMMAND_FIELDS.items()
-            ),
-            {
-                "key": BRANCH_KEY,
-                "label": "ブランチの扱い",
-                "description": "着手のときにブランチをどう扱うか",
-                "kind": "choice",
-                "default": DEFAULT_BRANCH,
-                "values": [
-                    {"value": v, "label": v, "description": BRANCH_FIELD_DESCRIPTIONS[v]} for v in BRANCH_VALUES
-                ],
-            },
-            *(
-                {"key": key, "label": label, "description": description, "kind": "readonly"}
-                for key, (label, description) in READONLY_FIELDS.items()
-            ),
-        ],
+        "groups": [{"id": g.id, "label": g.label, "note": g.note} for g in CONFIG_GROUPS],
+        "keys": [{**by_key[key], "group": g.id} for g in CONFIG_GROUPS for key in g.keys],
         "repos": {
             "keys": [
                 {

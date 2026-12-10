@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import types
+import unicodedata
 from datetime import datetime, timedelta, timezone
 
 from selftest_support import RESULT_FULL, check, copy_beads, git, refuse_direct_run, say, weight, write  # noqa: E402
@@ -262,6 +263,83 @@ def test_config_schema_repos_land() -> None:
         blank = json.loads(json.dumps(schema))
         blank["repos"]["keys"][0]["values"][0]["description"] = ""
         check("説明を空にした版は検査が落とす", _land_schema_problem(blank) is not None)
+
+
+_SCHEMA_GROUPS = (
+    ("progress", ("flow", "steps")),
+    ("checks", ("format", "step_check", "verify", "verify_before_ship")),
+    ("branch", ("branch", "shell_write_guard", "commit_task_id")),
+    ("material", ("size_budget", "hook_tally", "weekly_material")),
+    ("fixed", ("store", "tracker", "github_project", "backup", "base_branch", "loop_max_ships")),
+)
+
+
+def _groups_schema_problem(schema: dict) -> str | None:
+    """`groups` が決まった5群をこの順で名前と注つきで持ち、`keys` が群ごとに決まった並びで続き、`steps` に `when`、コマンドの欄に `off` があるか。欠けがあれば理由。"""
+    groups = schema.get("groups", [])
+    if [g.get("id") for g in groups] != [gid for gid, _ in _SCHEMA_GROUPS]:
+        return "groups の id の並びが決まった5群と違う"
+    if any(not g.get("label") or not g.get("note") for g in groups):
+        return "名前か注の無い群がある"
+    keys = schema.get("keys", [])
+    stray = [k.get("key") for k in keys if k.get("group") not in {gid for gid, _ in _SCHEMA_GROUPS}]
+    if stray:
+        return f"表に無い群を持つ欄: {', '.join(map(str, stray))}"
+    if [(k["group"], k["key"]) for k in keys] != [(gid, key) for gid, group_keys in _SCHEMA_GROUPS for key in group_keys]:
+        return "欄が群ごとに決まった並びで続いていない"
+    if {k["key"] for k in keys} != {*layout.SETTABLE_KEYS, *layout.READONLY_FIELDS}:
+        return "欄の集合が SETTABLE_KEYS と READONLY_FIELDS の和と違う"
+    if next(k for k in keys if k["key"] == "steps").get("when") != {"key": "flow", "values": [layout.FLOW_SCRIPT]}:
+        return "steps の when が flow の script を指さない"
+    if any(k.get("off") != layout.NO_COMMAND for k in keys if k.get("kind") == "command"):
+        return "off が なし でないコマンドの欄がある"
+    return None
+
+
+def _display_width(text: str) -> float:
+    return sum(1 if unicodedata.east_asian_width(c) in "FW" else 0.5 for c in text)
+
+
+def _descriptions_problem(schema: dict) -> str | None:
+    """欄の説明が決まり文句（「なし は」「画面からは書けない」）を持たず表示幅（全角1・半角0.5）36 以下で、決まり文句の役目を checks・material・fixed の注が1回ずつ持つか。外れがあれば理由。"""
+    for k in schema.get("keys", []):
+        description = k.get("description", "")
+        if "なし は" in description or "画面からは書けない" in description:
+            return f"{k.get('key')} の説明に決まり文句が残る"
+        if _display_width(description) > 36:
+            return f"{k.get('key')} の説明の表示幅が 36 を超える"
+    notes = {g.get("id"): g.get("note", "") for g in schema.get("groups", [])}
+    if {gid: n for gid, note in notes.items() if (n := note.count("「なし」と書く"))} != {"checks": 1, "material": 1}:
+        return "「なし」と書く を持つ注が checks と material の1回ずつでない"
+    if ".tw/config.toml を直接書き換える" not in notes.get("fixed", ""):
+        return "fixed の注が .tw/config.toml を直接書き換える を持たない"
+    return None
+
+
+def test_config_schema_groups() -> None:
+    say("自己テスト: config --schema は欄を決まった5群に分けて群の表の順・群の中の決まった並びで出し、steps は流れが script のときだけ使い、コマンドの欄は なし を打たない値に持つ。欄の説明は決まり文句を群の注へ移して表示幅 36 以下")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _make_config_doctor_repo(tmp, "schema-groups")
+        schema = json.loads(run_task(repo, "config", "--schema").stdout)
+        check("出力の groups と keys が決まった群・並び・when・off を持つ", _groups_schema_problem(schema) is None, str(_groups_schema_problem(schema)))
+        stray = json.loads(json.dumps(schema))
+        stray["keys"][0]["group"] = "gone"
+        check("欄の group を表に無い id にした版は検査が落とす", _groups_schema_problem(stray) is not None)
+        dropped = json.loads(json.dumps(schema))
+        dropped["groups"].pop()
+        check("groups から1群を消した版は検査が落とす", _groups_schema_problem(dropped) is not None)
+        check("出力の欄の説明に決まり文句が無く表示幅 36 以下で、注が決まり文句の役目を1回ずつ持つ",
+              _descriptions_problem(schema) is None, str(_descriptions_problem(schema)))
+        for key, suffix, what in (("format", "。なし は打たない", "決まり文句を説明へ戻した"),
+                                  ("store", "。外部の保存先が変わるので画面からは書けない", "決まり文句を説明へ戻した"),
+                                  ("verify", "。主ブランチへ入れる前にもう一度だけ打ち直す全体の検証", "表示幅を 36 より伸ばした")):
+            grown = json.loads(json.dumps(schema))
+            field = next(k for k in grown["keys"] if k["key"] == key)
+            field["description"] += suffix
+            check(f"{key} の{what}版は検査が落とす", _descriptions_problem(grown) is not None)
+        bare = json.loads(json.dumps(schema))
+        next(g for g in bare["groups"] if g["id"] == "material")["note"] = "計画の検査と振り返りが読む集計のコマンド"
+        check("material の注から「なし」と書く を外した版は検査が落とす", _descriptions_problem(bare) is not None)
 
 
 def test_config_repos_table() -> None:
@@ -860,6 +938,7 @@ TESTS = (
     test_config_commit_task_id,
     test_config_weekly_material,
     test_config_schema_repos_land,
+    test_config_schema_groups,
     test_config_repos_table,
     test_flow_result_writes_relays_and_releases,
     test_flow_result_writes_journal_stages,

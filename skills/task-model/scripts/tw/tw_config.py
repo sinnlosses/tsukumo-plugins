@@ -34,7 +34,7 @@ def _toplevel_or_none() -> str | None:
 
 
 def cmd_config_schema() -> None:
-    """欄の形（schema 2。流れ・並び・シェル書き込みの判定・コマンド型7欄・ブランチの扱い）を1行の JSON で出す（読むだけ。設定にはよらない）。並びの候補はワークフロースクリプトのフェーズと、その後ろに `workflow-step` の印のあるスキル。"""
+    """欄の形（schema 2。群の表 `groups` の5群〔進め方・検査のコマンド・ブランチとコミット・計画と振り返りの材料・画面から変えられない値〕と、群の順に並べた欄）を1行の JSON で出す（読むだけ。設定にはよらない）。並びの候補はワークフロースクリプトのフェーズと、その後ろに `workflow-step` の印のあるスキル。"""
     schema = layout.config_schema(_toplevel_or_none(), os.path.expanduser("~"), layout.own_plugin_root())
     print(json.dumps(schema, ensure_ascii=False))
 
