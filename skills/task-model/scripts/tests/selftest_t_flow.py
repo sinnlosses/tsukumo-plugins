@@ -920,6 +920,48 @@ def test_metrics_flow_filter() -> None:
         check("--flow script も通る", flowed.returncode == 0, flowed.stdout + flowed.stderr)
 
 
+def test_metrics_lane_filter() -> None:
+    say("tw metrics --lane: claim の欄 lane_origin のあるタスクだけ（yes）・無いタスクだけ（no）で数え、付けなければ絞らず、値が外なら終了コード2")
+    base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
+
+    def _event(offset: float, kind: str, task: str, **fields: object) -> metrics.Event:
+        return metrics.Event(base + timedelta(seconds=offset), kind, task, {"difficulty": "opus", **fields})
+
+    events = [
+        _event(0, "claim", "T-1", lane_origin="wt1"),
+        _event(200, "ship", "T-1", result="SHIPPED"),
+        _event(300, "claim", "T-2"),
+        _event(1000, "ship", "T-2", result="SHIPPED"),
+        _event(1100, "verify", "T-3", result="VERIFIED"),
+    ]
+    yes = metrics.filter_by_lane(events, "yes")
+    no = metrics.filter_by_lane(events, "no")
+    check("lane yes は印のある T-1 だけ", {e.task for e in yes} == {"T-1"})
+    check("lane no は印の無い T-2 と claim の無い T-3", {e.task for e in no} == {"T-2", "T-3"})
+    check("lane を付けない（None）は同じ list そのもの", metrics.filter_by_lane(events, None) is events)
+    check("空文字の印は印なし", metrics.lane_origin_of([_event(0, "claim", "T-4", lane_origin="")], "T-4") is None)
+    now = datetime.now(timezone.utc)
+    end = now + timedelta(seconds=1)
+    shipped = lambda evs: metrics.column_between(evs, now - timedelta(days=7), end)["shipped"]  # noqa: E731
+    check("shipped は yes で1・no で1・None で2", (shipped(yes), shipped(no), shipped(events)) == ("1", "1", "2"))
+    mixed = [
+        _event(0, "claim", "T-1", flow="pstack", lane_origin="wt1"),
+        _event(10, "claim", "T-2", flow="pstack"),
+        _event(20, "claim", "T-3", lane_origin="wt1"),
+    ]
+    both = metrics.filter_by_lane(metrics.filter_by_flow(mixed, "pstack"), "yes")
+    check("--flow pstack と --lane yes の併用は flow=pstack かつ印ありの T-1 だけ", {e.task for e in both} == {"T-1"})
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, _wt2 = make_repo(tmp)
+        bogus = run_task(wt1, "metrics", "--lane", "bogus")
+        check("--lane bogus は終了コード2", bogus.returncode == 2, bogus.stdout + bogus.stderr)
+        both_args = run_task(wt1, "metrics", "--escapes", "--lane", "yes")
+        check("--escapes と --lane の同時指定は終了コード2", both_args.returncode == 2, both_args.stdout + both_args.stderr)
+        for value in ("yes", "no"):
+            ran = run_task(wt1, "metrics", "--lane", value)
+            check(f"--lane {value} は通る", ran.returncode == 0, ran.stdout + ran.stderr)
+
+
 def test_metrics_counts_flow_stage_once() -> None:
     say("tw metrics --stages: flow_stage のある着手は委譲・レビューを flow_stage だけから1回ずつ数え、旧い着手は lap から数える")
     base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
@@ -1083,6 +1125,7 @@ TESTS = (
     test_by_difficulty_claim_and_plan_phases,
     test_claim_records_flow_and_old_claim_reads_script,
     test_metrics_flow_filter,
+    test_metrics_lane_filter,
     test_metrics_counts_flow_stage_once,
     test_metrics_counts_finding_kinds,
     test_metrics_counts_reverts,

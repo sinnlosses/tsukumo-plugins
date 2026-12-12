@@ -600,9 +600,24 @@ def filter_by_flow(events: list[Event], flow: str | None) -> list[Event]:
     return [e for e in events if e.task in wanted]
 
 
-def cmd_metrics(toplevel: str, days: int, flow: str | None = None) -> None:
+def lane_origin_of(events: list[Event], task_id: str) -> str | None:
+    """そのタスクの最後の `claim` の欄 `lane_origin`。欄が無い・空・`claim` が無いなら `None`。"""
+    claims = [e for e in events if e.task == task_id and e.kind == "claim"]
+    value = claims[-1].fields.get("lane_origin") if claims else None
+    return value if isinstance(value, str) and value else None
+
+
+def filter_by_lane(events: list[Event], lane: str | None) -> list[Event]:
+    """`lane` が `None` なら `events` そのまま。`yes` は印のあるタスクの出来事だけ、`no` は印の無い（`claim` の無いものも含む）タスクの出来事だけ。"""
+    if lane is None:
+        return events
+    marked = {t for t in {e.task for e in events} if lane_origin_of(events, t) is not None}
+    return [e for e in events if (e.task in marked) == (lane == "yes")]
+
+
+def cmd_metrics(toplevel: str, days: int, flow: str | None = None, lane: str | None = None) -> None:
     events, skipped = _read_for_days(toplevel, days)
-    events = filter_by_flow(events, flow)
+    events = filter_by_lane(filter_by_flow(events, flow), lane)
     if not events:
         print("EMPTY")
         if skipped:
@@ -616,9 +631,9 @@ def cmd_metrics(toplevel: str, days: int, flow: str | None = None) -> None:
         print(f"SKIPPED\t{skipped}")
 
 
-def cmd_metrics_stages(toplevel: str, days: int, flow: str | None = None) -> None:
+def cmd_metrics_stages(toplevel: str, days: int, flow: str | None = None, lane: str | None = None) -> None:
     events, skipped = _read_for_days(toplevel, days)
-    events = filter_by_flow(events, flow)
+    events = filter_by_lane(filter_by_flow(events, flow), lane)
     print("\n".join(stage_lines(events, days)) or "EMPTY")
     if skipped:
         print(f"SKIPPED\t{skipped}")
