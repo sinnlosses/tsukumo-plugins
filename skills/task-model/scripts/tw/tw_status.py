@@ -12,6 +12,7 @@ import beads
 import cross_review
 import layout
 import ledger
+import lanes
 import gitinfo
 import metrics
 import taskfile
@@ -52,6 +53,17 @@ def cmd_status_claims(toplevel: str) -> None:
         shown = beads.to_task_id(issue.bd_id)
         claims.append({"task": shown, "stage": metrics.last_lap_stage(events, shown), "claim": issue.started_at})
     print(json.dumps({"claims": claims}, ensure_ascii=False))
+
+
+def cmd_status_lanes(toplevel: str) -> None:
+    """登録簿のレーンを `LANE\\tT-xxx\\t<状態>\\t<作業ツリー>\\t<起点>` で1行ずつ出す（読むだけ）。"""
+    for lane in lanes.all_lanes(toplevel):
+        if not os.path.isdir(lane.worktree):
+            state = "GONE"
+        else:
+            issue = beads.show(toplevel, tw_base.bd_task_id(lane.task_id))
+            state = "ACTIVE" if issue is not None and issue.status == "in_progress" else "LEFTOVER"
+        print(f"LANE\t{lane.task_id}\t{state}\t{lane.worktree}\t{lane.origin}")
 
 
 def cmd_status(toplevel: str, show_all: bool, check: bool) -> None:

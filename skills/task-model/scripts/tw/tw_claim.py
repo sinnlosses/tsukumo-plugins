@@ -24,6 +24,7 @@ import taskfile
 import tracker
 import tw_base
 import tw_handback
+import tw_lane_release
 import tw_plan
 
 
@@ -221,12 +222,15 @@ def _discard_lane(main: str, lane: str, branch: str, shown: str, origin: str) ->
         lanes.delete_lane(shown, origin)
 
 
-def cmd_release(toplevel: str, task_id: str, force: bool) -> None:
+def cmd_release(toplevel: str, task_id: str, force: bool, retire: bool = True) -> None:
+    """`retire=False` は、レーンの退避と削除（`tw_lane_release.release_lane`）を呼び出し元に任せる。"""
     bd_id = tw_base.bd_task_id(task_id)
     shown = beads.to_task_id(bd_id)
     trk = tracker.session(toplevel)
     issue = beads.show(toplevel, bd_id)
     if issue is None or issue.status != "in_progress":
+        if retire:
+            tw_base.print_lines(tw_lane_release.release_lane(toplevel, shown))
         print(f"NOT_CLAIMED\t{shown}")
         return
     actor = tw_base.actor(toplevel)
@@ -244,12 +248,15 @@ def cmd_release(toplevel: str, task_id: str, force: bool) -> None:
     for path in owner_paths:
         _clear_open_claim_in(path, shown)
     print(f"RELEASED\t{shown}")
-    leftover = tw_base.leftover_paths(toplevel)
+    is_lane = lanes.read_lane(shown, toplevel) is not None
+    leftover = [] if is_lane else tw_base.leftover_paths(toplevel)
     if leftover:
         print(f"LEFTOVER\t{shown}\t{len(leftover)}")
     stuck = {"stuck": True} if _stuck_release(toplevel, bd_id, issue) else {}
     tw_base.record(toplevel, "release", shown, issue, **stuck)
     tw_base.print_lines(trk.after([bd_id]))
+    if retire:
+        tw_base.print_lines(tw_lane_release.release_lane(toplevel, shown))
 
 
 def _stuck_count(toplevel: str, shown: str) -> int:

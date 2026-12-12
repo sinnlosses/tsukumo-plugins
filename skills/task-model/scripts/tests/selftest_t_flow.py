@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from selftest_support import RESULT_FULL, check, copy_beads, git, refuse_direct_run, say, weight, write  # noqa: E402
 import beads  # noqa: E402
+import lanes  # noqa: E402
 import layout  # noqa: E402
 import ledger  # noqa: E402
 import metrics  # noqa: E402
@@ -531,6 +532,47 @@ def test_flow_result_writes_relays_and_releases() -> None:
               and _relay_out(wt1, "T-105", "振り返り").startswith("NONE"), r.stdout + r.stderr)
 
 
+def test_flow_result_stop_retires_lane() -> None:
+    say("tw flow-result: レーンのタスクが止まると、変更を1回だけ patch に退避して 再開 に書き、レーンを消す")
+
+    def flow(wt: str, payload: dict, *extra: str):
+        return run_task(wt, "flow-result", "T-100", "--json-file", "-", *extra, stdin=json.dumps(payload))
+
+    stopped = {"stopped": True, "phase": "implement", "reason": "判断が要る"}
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        commit_task(main_path, taskfile.Task("T-100", "並行で進める", "todo", "sonnet", "Y", (), BODY))
+        git(wt1, "merge", "-q", "--ff-only", "main")
+        lane = run_task(wt1, "claim", "T-100", "--lane").stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        write(os.path.join(lane, "work.txt"), "x\n")
+        r = flow(wt1, stopped)
+        lines = r.stdout.splitlines()
+        patch_lines = [l for l in lines if l.startswith("LANE_PATCH\tT-100\t")]
+        patch = patch_lines[0].split("\t")[2] if patch_lines else ""
+        check("LANE_PATCH・LANE_REMOVED・RELEASED が出る",
+              r.returncode == 0 and len(patch_lines) == 1 and f"LANE_REMOVED\tT-100\t{lane}" in lines
+              and any(l.startswith("RELEASED\tT-100\timplement") for l in lines), r.stdout + r.stderr)
+        check("再開の引き継ぎに patch のパスが入る",
+              _relay_out(wt1, "T-100", "再開") == f"RELAY\tT-100\t再開\nimplement\n- patch: {patch}\n", _relay_out(wt1, "T-100", "再開"))
+        patches = glob.glob(os.path.join(ledger.ledger_root(wt1), "lane-patches", "*.patch"))
+        check("lane-patches の下の patch は1つだけで、レーンは残らない",
+              patches == [patch] and not os.path.exists(lane) and lanes.read_lane("T-100", wt1) is None, str(patches))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        commit_task(main_path, taskfile.Task("T-100", "並行で進める", "todo", "sonnet", "Y", (), BODY))
+        git(wt1, "merge", "-q", "--ff-only", "main")
+        lane = run_task(wt1, "claim", "T-100", "--lane").stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        write(os.path.join(lane, "work.txt"), "x\n")
+        given = os.path.join(tmp, "given.patch")
+        r = flow(wt1, stopped, "--patch", given)
+        check("--patch を渡せば新しい patch は作らず、渡したパスを書いて削除だけ行う",
+              r.returncode == 0 and "LANE_PATCH" not in r.stdout and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout
+              and _relay_out(wt1, "T-100", "再開") == f"RELAY\tT-100\t再開\nimplement\n- patch: {given}\n"
+              and not glob.glob(os.path.join(ledger.ledger_root(wt1), "lane-patches", "*")) and not os.path.exists(lane),
+              r.stdout + r.stderr)
+
+
 def test_claim_holds_task_stopped_twice() -> None:
     say("tw claim: 再開 つきで2回止まったタスクは掴まず hold にして HELD_STUCK・終了コード4。手で外すだけの release は数えない")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1034,6 +1076,7 @@ TESTS = (
     test_config_schema_groups,
     test_config_repos_table,
     test_flow_result_writes_relays_and_releases,
+    test_flow_result_stop_retires_lane,
     test_flow_result_writes_journal_stages,
     test_flow_journal_pstack_labels,
     test_resolve_task_flow_table,

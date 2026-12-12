@@ -64,14 +64,19 @@ def redirect_target(task_id: str, toplevel: str) -> str:
     return toplevel
 
 
-def lanes_of_origin(origin_worktree: str, cwd: str | None = None) -> list[Lane]:
-    """`origin_worktree` を起点にするレーン（タスクIDの順）。"""
+def all_lanes(cwd: str | None = None) -> list[Lane]:
+    """登録簿の全レーン（タスクIDの順）。"""
     d = _dir(cwd)
     if not os.path.isdir(d):
         return []
     found = [read_lane(name[: -len(".json")], cwd) for name in sorted(os.listdir(d)) if name.endswith(".json")]
+    return [l for l in found if l is not None]
+
+
+def lanes_of_origin(origin_worktree: str, cwd: str | None = None) -> list[Lane]:
+    """`origin_worktree` を起点にするレーン（タスクIDの順）。"""
     real = os.path.realpath(origin_worktree)
-    return [l for l in found if l is not None and os.path.realpath(l.origin) == real]
+    return [l for l in all_lanes(cwd) if os.path.realpath(l.origin) == real]
 
 
 def delete_lane(task_id: str, cwd: str | None = None) -> None:

@@ -12,8 +12,11 @@ import sys
 import accept_hook
 import beads
 import flow_journal
+import gitinfo
+import lanes
 import tw_base
 import tw_claim
+import tw_lane_release
 import tw_relay
 
 
@@ -101,6 +104,11 @@ def cmd_flow_result(toplevel: str, task_id: str, json_path: str, patch: str | No
         return
     phase = _flat(result.get("phase"))
     reason = _flat(result.get("reason"))
+    lane = lanes.read_lane(shown, toplevel)
+    saved_here = False
+    if patch is None and lane is not None and os.path.isdir(lane.worktree):
+        patch = tw_lane_release.save_patch(lane, gitinfo.base_branch(toplevel))[0]
+        saved_here = patch is not None
     body = phase if patch is None else f"{phase}\n- patch: {patch}"
     tw_relay.write_relay(toplevel, bd_id, shown, "再開", body)
     if transcript_dir is not None:
@@ -110,7 +118,7 @@ def cmd_flow_result(toplevel: str, task_id: str, json_path: str, patch: str | No
     code: object = None
     with contextlib.redirect_stdout(out):
         try:
-            tw_claim.cmd_release(toplevel, task_id, False)
+            tw_claim.cmd_release(toplevel, task_id, False, retire=False)
         except SystemExit as exc:
             code = exc.code
     released = f"RELEASED\t{shown}"
@@ -121,3 +129,4 @@ def cmd_flow_result(toplevel: str, task_id: str, json_path: str, patch: str | No
     if code not in (None, 0) or released not in rows:
         raise SystemExit(code if code not in (None, 0) else 4)
     print(f"RELEASED\t{shown}\t{phase}\t{reason}")
+    tw_base.print_lines(tw_lane_release.release_lane(toplevel, shown, patch=patch, announce=saved_here))

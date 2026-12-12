@@ -17,6 +17,7 @@ import gitinfo  # noqa: E402
 import ledger  # noqa: E402
 import lanes  # noqa: E402
 import taskfile  # noqa: E402
+import tw_base  # noqa: E402
 import tw_plan  # noqa: E402
 import tw_status  # noqa: E402
 from selftest_body import INTERVENTION, UNLOCK, task_body  # noqa: E402
@@ -870,8 +871,9 @@ def test_lane_redirect() -> None:
         r = run_task(wt1, "plan-check", "T-101")
         check("レーンでないタスクは起点のままで動く", r.returncode == 0 and not r.stdout.startswith("NOT_OWNER"), r.stdout + r.stderr)
         r = run_task(wt1, "release", "T-100")
-        check("起点からの release がレーン側の着手を消す",
-              r.returncode == 0 and ledger.open_claims(lane) == [] and ledger.open_claims(wt1) == ["T-101"], r.stdout + r.stderr)
+        check("起点からの release がレーン側の着手を消し、レーンを片付ける",
+              r.returncode == 0 and not os.path.exists(lane) and ledger.open_claims(wt1) == ["T-101"], r.stdout + r.stderr)
+        os.makedirs(lane)
 
         lanes.write_lane("T-7", lane, os.path.join(tmp, "gone"), "t-7", wt1)
         lanes.write_lane("T-8", lane, wt1, "t-8", wt1)
@@ -885,7 +887,140 @@ def test_lane_redirect() -> None:
         check("redirect_target: レーンの作業ツリーが無ければ今のまま", lanes.redirect_target("T-9", wt1) == wt1)
 
 
+def _release_lane_setup(tmp: str, changes: bool = True) -> tuple[str, str, str, str]:
+    """`(本体, 起点, レーン, 主ブランチの木をそろえた起点)`。レーンに コミット済み・追跡済みの変更・未追跡 の3つを作る。"""
+    main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), branch="切らない")
+    commit_task(main_path, taskfile.Task("T-100", "並行で進める", "todo", "sonnet", "Y", (), BODY))
+    git(wt1, "merge", "-q", "--ff-only", "main")
+    r = run_task(wt1, "claim", "T-100", "--lane")
+    lane = r.stdout.splitlines()[0].rsplit("lane=", 1)[1]
+    if changes:
+        write(os.path.join(lane, "committed.txt"), "c1\n")
+        git(lane, "add", "committed.txt")
+        git(lane, "commit", "-q", "-m", "レーンのコミット")
+        write(os.path.join(lane, "committed.txt"), "c1\nc2\n")
+        write(os.path.join(lane, "untracked.txt"), "u\n")
+    return main_path, wt1, lane, lane
+
+
+def _lane_traces_of(main_path: str, lane: str) -> list[str]:
+    left = []
+    if os.path.exists(lane):
+        left.append("dir")
+    if lane in git(main_path, "worktree", "list", "--porcelain").stdout:
+        left.append("worktree")
+    if git(main_path, "branch", "--list", "t-100").stdout.strip():
+        left.append("branch")
+    if lanes.read_lane("T-100", main_path) is not None:
+        left.append("registry")
+    return left
+
+
+def test_release_lane_retires() -> None:
+    say("task.py release・hold: レーンの変更を patch に退避し、作業ツリー・枝・登録簿を消す")
+    for verb in ("release", "hold"):
+        with tempfile.TemporaryDirectory() as tmp:
+            main_path, wt1, lane, _ = _release_lane_setup(tmp)
+            if verb == "release":
+                r = run_task(wt1, "release", "T-100")
+            else:
+                reason = write(os.path.join(tmp, "reason.md"), "判断待ち\n")
+                unlock = write(os.path.join(tmp, "unlock.md"), "人が決めたら外す\n")
+                r = run_task(wt1, "hold", "T-100", "--reason-file", reason, "--unlock-file", unlock)
+            lines = r.stdout.splitlines()
+            patch_lines = [l for l in lines if l.startswith("LANE_PATCH\tT-100\t")]
+            check(f"{verb}: LANE_PATCH と LANE_REMOVED が出て、LEFTOVER は出ない",
+                  r.returncode == 0 and len(patch_lines) == 1 and f"LANE_REMOVED\tT-100\t{lane}" in lines
+                  and "LEFTOVER" not in r.stdout, r.stdout + r.stderr)
+            check(f"{verb}: 作業ツリー・枝・登録簿のどれも残らない", _lane_traces_of(main_path, lane) == [],
+                  str(_lane_traces_of(main_path, lane)))
+            patch = patch_lines[0].split("\t")[2] if patch_lines else ""
+            check(f"{verb}: patch は台帳の根の lane-patches の下にある",
+                  os.path.isfile(patch) and os.path.dirname(patch) == os.path.join(ledger.ledger_root(wt1), "lane-patches"), patch)
+            apply_dir = os.path.join(tmp, "apply")
+            git(main_path, "worktree", "add", "-q", "--detach", apply_dir, "main")
+            applied = git(apply_dir, "apply", patch)
+            got = {}
+            for name in ("committed.txt", "untracked.txt"):
+                p = os.path.join(apply_dir, name)
+                got[name] = open(p, encoding="utf-8").read() if os.path.exists(p) else None
+            check(f"{verb}: patch を主ブランチの木へ git apply すると3つの変更が戻る",
+                  applied.returncode == 0 and got == {"committed.txt": "c1\nc2\n", "untracked.txt": "u\n"},
+                  applied.stderr + str(got))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, lane, _ = _release_lane_setup(tmp, changes=False)
+        r = run_task(wt1, "release", "T-100")
+        check("変更の無いレーンは patch を作らずに消える",
+              r.returncode == 0 and "LANE_PATCH" not in r.stdout and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout
+              and _lane_traces_of(main_path, lane) == [], r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, lane, _ = _release_lane_setup(tmp)
+        write(os.path.join(ledger.ledger_root(wt1), "lane-patches"), "塞ぐ")
+        r = run_task(wt1, "release", "T-100")
+        check("patch を保存できなければ LANE_KEPT で作業ツリーを残す",
+              r.returncode == 0 and f"LANE_KEPT\tT-100\t{lane}\t" in r.stdout and "LANE_REMOVED" not in r.stdout
+              and os.path.exists(os.path.join(lane, "untracked.txt"))
+              and _lane_traces_of(main_path, lane) == ["dir", "worktree", "branch", "registry"], r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "a"))
+        commit_task(main_path, taskfile.Task("T-100", "既存タスク", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        write(os.path.join(wt1, "leftover.txt"), "x\n")
+        r = run_task(wt1, "release", "T-100")
+        check("レーンでないタスクの解放の出力は変わらない",
+              r.stdout.splitlines() == ["RELEASED\tT-100", "LEFTOVER\tT-100\t1"], r.stdout)
+
+
+def _unclaim(wt: str, task_id: str = "T-100") -> None:
+    bd_id = tw_base.bd_task_id(task_id)
+    beads.run_ok(wt, ["unclaim", bd_id], tw_base.actor(wt))
+
+
+def test_status_lanes_and_stale_release() -> None:
+    say("task.py status --lanes: レーンを ACTIVE・LEFTOVER・GONE で一覧する。着手の記録が無いレーンへの release は片付けて NOT_CLAIMED")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        r = run_task(wt1, "status", "--lanes")
+        check("レーンが無ければ出力は空", r.returncode == 0 and r.stdout == "", r.stdout + r.stderr)
+        plain = run_task(wt1, "status").stdout
+        commit_task(main_path, taskfile.Task("T-100", "並行で進める", "todo", "sonnet", "Y", (), BODY))
+        git(wt1, "merge", "-q", "--ff-only", "main")
+        lane = run_task(wt1, "claim", "T-100", "--lane").stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        row = lambda state: f"LANE\tT-100\t{state}\t{lane}\t{os.path.realpath(wt1)}"
+        r = run_task(wt1, "status", "--lanes")
+        check("着手中のレーンは ACTIVE", r.returncode == 0 and r.stdout.splitlines() == [row("ACTIVE")], r.stdout + r.stderr)
+        _unclaim(lane)
+        r = run_task(wt1, "status", "--lanes")
+        check("着手の記録だけが無いレーンは LEFTOVER", r.stdout.splitlines() == [row("LEFTOVER")], r.stdout + r.stderr)
+        check("--lanes を付けない status に LANE 行は出ない", "LANE\t" not in run_task(wt1, "status").stdout
+              and "LANE\t" not in plain)
+
+        write(os.path.join(lane, "committed.txt"), "c\n")
+        write(os.path.join(lane, "untracked.txt"), "u\n")
+        r = run_task(wt1, "release", "T-100")
+        lines = r.stdout.splitlines()
+        check("LEFTOVER のレーンへの release は退避・削除してから NOT_CLAIMED（最後の行）",
+              r.returncode == 0 and any(l.startswith("LANE_PATCH\tT-100\t") for l in lines) and f"LANE_REMOVED\tT-100\t{lane}" in lines
+              and lines[-1] == "NOT_CLAIMED\tT-100" and _lane_traces_of(main_path, lane) == [], r.stdout + r.stderr)
+        check("片付けたあとの status --lanes は空", run_task(wt1, "status", "--lanes").stdout == "")
+
+        lane = run_task(wt1, "claim", "T-100", "--lane").stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        _unclaim(lane)
+        shutil.rmtree(lane)
+        r = run_task(wt1, "status", "--lanes")
+        check("作業ツリーのディレクトリが無いレーンは GONE", r.stdout.splitlines() == [row("GONE")], r.stdout + r.stderr)
+        r = run_task(wt1, "release", "T-100")
+        check("GONE のレーンへの release は登録簿を外して NOT_CLAIMED",
+              r.returncode == 0 and "LANE_PATCH" not in r.stdout and r.stdout.splitlines()[-1] == "NOT_CLAIMED\tT-100"
+              and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout and _lane_traces_of(main_path, lane) == [], r.stdout + r.stderr)
+
+
 TESTS = (
+    test_status_lanes_and_stale_release,
+    test_release_lane_retires,
     test_lane_redirect,
     test_claim_lane,
     test_lane_reservation,

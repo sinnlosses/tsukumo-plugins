@@ -9,6 +9,7 @@ import taskfile
 import tracker
 import tw_base
 import tw_claim
+import tw_lane_release
 
 
 def cmd_hold(toplevel: str, task_id: str, reason_path: str, unlock_path: str | None = None) -> None:
@@ -50,12 +51,13 @@ def hold_task(toplevel: str, task_id: str, reason: str, unlock: str | None) -> N
         print(f"usage: {error}。書き換えない", file=sys.stderr)
         raise SystemExit(2)
     if issue.status == "in_progress":
-        tw_claim.cmd_release(toplevel, shown, False)
+        tw_claim.cmd_release(toplevel, shown, False, retire=False)
     _write_hold(toplevel, bd_id, shown, reason, unlock)
     print(f"HELD\t{shown}")
     tw_base.record(toplevel, "hold", shown, issue)
     ready = _ready_loopable(toplevel, shown)
     print(f"CONTINUE\t{'Y' if ready else 'N'}\t{ready}")
+    tw_base.print_lines(tw_lane_release.release_lane(toplevel, shown))
 
 
 def _with_unlock(body: str, unlock: str | None) -> str:
