@@ -962,6 +962,72 @@ def test_metrics_lane_filter() -> None:
             check(f"--lane {value} は通る", ran.returncode == 0, ran.stdout + ran.stderr)
 
 
+def test_metrics_lane_groups() -> None:
+    say("tw metrics: 同じ起点で区間の重なるタスクを組にし、マージが2件以上の組だけ lane_groups・lane_group_median_seconds・lane_ratio に出す")
+    base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=2)
+
+    def _event(offset: float, kind: str, task: str, **fields: object) -> metrics.Event:
+        return metrics.Event(base + timedelta(seconds=offset), kind, task, {"difficulty": "opus", **fields})
+
+    def _lane_task(task: str, origin: str, first: float, last: float) -> list[metrics.Event]:
+        return [_event(first, "claim", task, lane_origin=origin), _event(last, "ship", task, result="SHIPPED")]
+
+    def _plain_task(task: str, first: float, last: float) -> list[metrics.Event]:
+        return [_event(first, "claim", task), _event(last, "ship", task, result="SHIPPED")]
+
+    now = datetime.now(timezone.utc)
+    start, end = now - timedelta(days=7), now + timedelta(seconds=1)
+
+    pair = sorted(_lane_task("T-1", "wt1", 0, 400) + _lane_task("T-2", "wt1", 100, 600), key=lambda e: e.at)
+    groups = metrics.lane_groups(pair, start, end)
+    check("同じ印で重なる2件は1組（マージ2件・最初の着手から最後のマージまで 600 秒）",
+          len(groups) == 1 and groups[0][3] == 2 and (groups[0][2] - groups[0][1]).total_seconds() == 600, repr(groups))
+    apart = sorted(_lane_task("T-1", "wt1", 0, 100) + _lane_task("T-2", "wt1", 200, 300), key=lambda e: e.at)
+    check("区間の重ならない2件は組にならない", metrics.lane_groups(apart, start, end) == [])
+    mixed = sorted(_lane_task("T-1", "wt1", 0, 400) + _lane_task("T-2", "wt2", 100, 600), key=lambda e: e.at)
+    check("印の違う2件は組にならない", metrics.lane_groups(mixed, start, end) == [])
+    lone = sorted(_lane_task("T-1", "wt1", 0, 400) + [_event(100, "claim", "T-2", lane_origin="wt1"), _event(200, "release", "T-2")],
+                  key=lambda e: e.at)
+    check("マージが1件だけ（もう1件は解放）の印は組にならない", metrics.lane_groups(lone, start, end) == [])
+    chained = sorted(
+        _lane_task("T-1", "wt1", 0, 300) + _lane_task("T-2", "wt1", 200, 500) + _lane_task("T-3", "wt1", 400, 700),
+        key=lambda e: e.at,
+    )
+    groups = metrics.lane_groups(chained, start, end)
+    check("重なりでつながる3件は1組（マージ3件）", len(groups) == 1 and groups[0][3] == 3, repr(groups))
+
+    plain = _plain_task("T-9", 3000, 3500)
+    events = sorted(pair + plain, key=lambda e: e.at)
+    check("組の所要 600 秒・レーンでない script の中央値 500 秒・組2件なら lane_ratio は 0.60",
+          metrics.lane_summary_lines(events, 7) == ["lane_groups\t1", "lane_group_median_seconds\t600", "lane_ratio\t0.60"],
+          repr(metrics.lane_summary_lines(events, 7)))
+    second = _lane_task("T-3", "wt3", 5000, 5500) + _lane_task("T-4", "wt3", 5100, 6000)
+    events = sorted(pair + second + plain, key=lambda e: e.at)
+    lines = metrics.lane_summary_lines(events, 7)
+    check("中央値の違う2組（所要 600・1000 秒）で lane_ratio は 組の所要の中央値 ÷ 1件ずつの中央値の2倍（800÷1000）と同じ 0.80",
+          lines == ["lane_groups\t2", "lane_group_median_seconds\t800", "lane_ratio\t0.80"], repr(lines))
+    check("組が無ければ lane_groups\t0 の1行だけ", metrics.lane_summary_lines(apart + plain, 7) == ["lane_groups\t0"])
+    lines = metrics.lane_summary_lines(pair, 7)
+    check("レーンでないタスクが期間に無ければ lane_ratio の行は無い",
+          lines == ["lane_groups\t1", "lane_group_median_seconds\t600"], repr(lines))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, _wt2 = make_repo(tmp)
+        flow_dir = ledger.flow_dir(ledger.ledger_root(wt1))
+        os.makedirs(flow_dir, exist_ok=True)
+        with open(os.path.join(flow_dir, "lane-groups.jsonl"), "w", encoding="utf-8") as f:
+            for e in events:
+                f.write(json.dumps({"t": e.at.isoformat(), "event": e.kind, "task": e.task, **e.fields}) + "\n")
+        out = run_task(wt1, "metrics").stdout.splitlines()
+        names = [line.split("\t")[0] for line in out]
+        check("metrics の出力は既存の行の名前と順のまま、末尾に新しい3行が付く",
+              names[:3] == ["PERIOD", "shipped", "lead_median_seconds"]
+              and names[-4:-3] == ["long_handback"] and names[-3:] == ["lane_groups", "lane_group_median_seconds", "lane_ratio"],
+              repr(out))
+        check("--lane yes は並行の組の行を出さない",
+              not any(n.startswith("lane_") for n in (l.split("\t")[0] for l in run_task(wt1, "metrics", "--lane", "yes").stdout.splitlines())))
+
+
 def test_metrics_counts_flow_stage_once() -> None:
     say("tw metrics --stages: flow_stage のある着手は委譲・レビューを flow_stage だけから1回ずつ数え、旧い着手は lap から数える")
     base = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
@@ -1126,6 +1192,7 @@ TESTS = (
     test_claim_records_flow_and_old_claim_reads_script,
     test_metrics_flow_filter,
     test_metrics_lane_filter,
+    test_metrics_lane_groups,
     test_metrics_counts_flow_stage_once,
     test_metrics_counts_finding_kinds,
     test_metrics_counts_reverts,

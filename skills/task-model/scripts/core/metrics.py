@@ -615,6 +615,79 @@ def filter_by_lane(events: list[Event], lane: str | None) -> list[Event]:
     return [e for e in events if (e.task in marked) == (lane == "yes")]
 
 
+def _lane_intervals(
+    events: list[Event], start: datetime, end: datetime
+) -> list[tuple[str, datetime, datetime, bool]]:
+    """レーンで着手したタスクの `(印, 最後の claim の時刻, 区間の終わり, マージしたか)`。終わりは期間内の最初の `SHIPPED`、マージに至らなければ期間内の `release`。"""
+    intervals = []
+    for task in dict.fromkeys(e.task for e in events):
+        origin = lane_origin_of(events, task)
+        run = _since_last_claim(events, task)
+        if origin is None or not run:
+            continue
+        ships = [e for e in run if e.kind == "ship" and e.fields.get("result") == "SHIPPED"]
+        if ships:
+            if start <= ships[0].at < end:
+                intervals.append((origin, run[0].at, ships[0].at, True))
+            continue
+        releases = [e for e in run if e.kind == "release"]
+        if releases and start <= releases[0].at < end:
+            intervals.append((origin, run[0].at, releases[0].at, False))
+    return intervals
+
+
+def lane_groups(events: list[Event], start: datetime, end: datetime) -> list[tuple[str, datetime, datetime, int]]:
+    """同じ印で区間が重なるタスクを重なりでつなぎ、マージしたタスクが2件以上の組だけ `(印, 最初の着手, 最後のマージ, マージした件数)` で返す。"""
+    groups = []
+    for origin in dict.fromkeys(i[0] for i in _lane_intervals(events, start, end)):
+        chain: list[tuple[str, datetime, datetime, bool]] = []
+        chain_end = None
+        for item in sorted((i for i in _lane_intervals(events, start, end) if i[0] == origin), key=lambda i: i[1]):
+            if chain and chain_end is not None and item[1] >= chain_end:
+                groups.append(_close_lane_group(origin, chain))
+                chain = []
+                chain_end = None
+            chain.append(item)
+            chain_end = item[2] if chain_end is None else max(chain_end, item[2])
+        if chain:
+            groups.append(_close_lane_group(origin, chain))
+    return [g for g in groups if g[3] >= 2]
+
+
+def _close_lane_group(origin: str, chain: list[tuple[str, datetime, datetime, bool]]) -> tuple[str, datetime, datetime, int]:
+    merged = [i for i in chain if i[3]]
+    return (origin, min(i[1] for i in chain), max((i[2] for i in merged), default=chain[0][2]), len(merged))
+
+
+def lane_summary_lines(events: list[Event], days: int) -> list[str]:
+    """並行の組の行（`lane_groups`・`lane_group_median_seconds`・`lane_ratio`）。値は今の期間だけ。"""
+    now = datetime.now(timezone.utc)
+    start, end = now - timedelta(days=days), now + timedelta(seconds=1)
+    groups = lane_groups(events, start, end)
+    if not groups:
+        return ["lane_groups\t0"]
+    durations = [(last - first).total_seconds() for _origin, first, last, _count in groups]
+    lines = [f"lane_groups\t{len(groups)}", f"lane_group_median_seconds\t{round(statistics.median(durations))}"]
+    plain = filter_by_lane(events, "no")
+    leads = [
+        s
+        for s in (
+            lead_seconds(plain, e)
+            for e in plain
+            if e.kind == "ship"
+            and e.fields.get("result") == "SHIPPED"
+            and start <= e.at < end
+            and flow_of(plain, e.task) == layout.FLOW_SCRIPT
+        )
+        if s is not None
+    ]
+    if leads and statistics.median(leads) > 0:
+        base = statistics.median(leads)
+        ratios = [duration / (base * group[3]) for duration, group in zip(durations, groups)]
+        lines.append(f"lane_ratio\t{statistics.median(ratios):.2f}")
+    return lines
+
+
 def cmd_metrics(toplevel: str, days: int, flow: str | None = None, lane: str | None = None) -> None:
     events, skipped = _read_for_days(toplevel, days)
     events = filter_by_lane(filter_by_flow(events, flow), lane)
@@ -627,6 +700,8 @@ def cmd_metrics(toplevel: str, days: int, flow: str | None = None, lane: str | N
     print(f"PERIOD\t{days}d\tcurrent\tprevious")
     for name, value in current.items():
         print(f"{name}\t{value}\t{previous[name]}")
+    if lane is None:
+        print("\n".join(lane_summary_lines(events, days)))
     if skipped:
         print(f"SKIPPED\t{skipped}")
 
