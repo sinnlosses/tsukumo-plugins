@@ -19,6 +19,7 @@ import commit_guard  # noqa: E402
 import gitinfo  # noqa: E402
 import handback_guard  # noqa: E402
 import lap_hook  # noqa: E402
+import lanes  # noqa: E402
 import ledger  # noqa: E402
 import metrics  # noqa: E402
 import ref_guard  # noqa: E402
@@ -1708,7 +1709,74 @@ def _exit_with_output(fn, *args) -> tuple[int | None, str]:
     return code, out.getvalue()
 
 
+def run_lane_hook(where: str, event: str, name: str | None = None, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """`tw lane-hook` に入力を渡す。`where` は入力の cwd で、打つ cwd もそこ。"""
+    payload = {"hook_event_name": event, "cwd": where, "session_id": "s-1"}
+    if name is not None:
+        payload["name"] = name
+    return run_task(where, "lane-hook", stdin=json.dumps(payload), env=env)
+
+
+def _lane_hook_repo(tmp: str, tasks: tuple[str, ...]) -> tuple[str, str, dict[str, str]]:
+    """`(本体, 起点, 各タスクのレーンの作業ツリー)`。`tasks` は順に `--lane` で着手する（最後の予約だけが残る）。"""
+    main_path, wt1, _ = make_repo(tmp)
+    lane_paths: dict[str, str] = {}
+    for task in tasks:
+        commit_task(main_path, taskfile.Task(task, "並行", "todo", "sonnet", "Y", (), BODY))
+    for task in tasks:
+        r = run_task(wt1, "claim", task, "--lane", env={"TW_LANE_RESERVATION_WAIT": "0"})
+        lane_paths[task] = r.stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        if task != tasks[-1]:
+            lanes.consume_reservation(wt1, wt1)
+    return main_path, wt1, lane_paths
+
+
+def test_lane_hook_create() -> None:
+    say("task.py lane-hook (WorktreeCreate): 実行の結び付け・予約の消費・代行の作成の3規則")
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, paths = _lane_hook_repo(tmp, ("T-100",))
+        lane = paths["T-100"]
+        r = run_lane_hook(wt1, "WorktreeCreate", "wf_run1-1")
+        check("予約のある起点の wf_<ID>-1 はレーンのパスを1行だけ返す",
+              r.returncode == 0 and r.stdout == lane + "\n", repr((r.returncode, r.stdout, r.stderr)))
+        check("予約を消費して実行の ID を結び付ける",
+              lanes.read_reservation(wt1, wt1) is None and lanes.lane_of_run("run1", wt1) is not None)
+        for n in (2, 3):
+            r = run_lane_hook(wt1, "WorktreeCreate", f"wf_run1-{n}")
+            check(f"同じ実行の ID の -{n} は同じパス", r.returncode == 0 and r.stdout == lane + "\n", r.stdout + r.stderr)
+
+        r = run_lane_hook(wt1, "WorktreeCreate", "wf_run2-1")
+        delegated = os.path.join(os.path.realpath(wt1), ".claude", "worktrees", "wf_run2-1")
+        check("別の実行の ID で予約が無ければ規則3の作業ツリー（枝 worktree-<name>）",
+              r.returncode == 0 and os.path.realpath(r.stdout.strip()) == delegated and r.stdout.count("\n") == 1
+              and os.path.isdir(delegated) and gitinfo.current_branch(cwd=delegated) == "worktree-wf_run2-1"
+              and git(delegated, "rev-parse", "HEAD").stdout == git(wt1, "rev-parse", "HEAD").stdout, r.stdout + r.stderr)
+        check("作成の記録が登録簿に残る", lanes.delegated_of_worktree(delegated, wt1) is not None)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, paths = _lane_hook_repo(tmp, ("T-100",))
+        r = run_lane_hook(wt1, "WorktreeCreate", "agent-abc123")
+        check("agent-<ID> は予約があっても消費せず規則3",
+              r.returncode == 0 and r.stdout.strip().endswith(os.path.join(".claude", "worktrees", "agent-abc123"))
+              and lanes.read_reservation(wt1, wt1) == "T-100", r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, paths = _lane_hook_repo(tmp, ("T-100",))
+        r = run_lane_hook(wt1, "WorktreeCreate", "wf_run3-1", env={"TW_LANE_RESERVATION_TTL": "0"})
+        check("期限切れの予約は消費されず規則3",
+              r.returncode == 0 and os.path.realpath(r.stdout.strip()) != os.path.realpath(paths["T-100"])
+              and lanes.lane_of_run("run3", wt1) is None, r.stdout + r.stderr)
+        r = run_lane_hook(wt1, "WorktreeCreate", "wf_run3-1")
+        check("同じ name を作り直せなければ stderr に1行・終了コード1・stdout 空",
+              r.returncode == 1 and r.stdout == "" and len(r.stderr.strip().splitlines()) == 1, repr((r.returncode, r.stdout, r.stderr)))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        r = run_task(tmp, "lane-hook", stdin=json.dumps({"hook_event_name": "WorktreeCreate", "cwd": tmp, "name": "wf_x-1"}))
+        check("git の外の cwd は終了コード1・stdout 空", r.returncode == 1 and r.stdout == "" and r.stderr.strip() != "", repr((r.returncode, r.stdout, r.stderr)))
+
+
 TESTS = (
+    test_lane_hook_create,
     test_commit_guard_acceptor,
     test_commit_guard_bd_writes,
     test_commit_guard_git_operations,

@@ -804,8 +804,50 @@ def test_claim_lane() -> None:
               and "status: todo" in run_task(wt1, "show", "T-100").stdout, r.stdout + r.stderr)
 
 
+def test_lane_reservation() -> None:
+    say("lanes の予約・結び付けと、tw claim --lane の予約の置き方・待機")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, wt2 = make_repo(os.path.join(tmp, "a"))
+        commit_task(main_path, taskfile.Task("T-100", "1件目", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-101", "2件目", "todo", "sonnet", "Y", (), BODY))
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        check("--lane の着手のあと起点に予約が1件", r.returncode == 0 and lanes.read_reservation(wt1, wt1) == "T-100", r.stdout + r.stderr)
+        res_dir = lanes.sub_dir(lanes.RESERVATIONS_DIR_NAME, wt1)
+        check("予約は起点ごとに1ファイル", len(os.listdir(res_dir)) == 1)
+        lane2 = os.path.join(os.path.realpath(os.path.join(tmp, "a")), "t-101")
+        r = run_task(wt1, "claim", "T-101", "--lane", env={"TW_LANE_RESERVATION_WAIT": "0"})
+        check("予約が残ったままの2件目は INVALID（終了コード3）で何も作らない",
+              r.returncode == 3 and r.stdout.startswith("INVALID\t") and "T-100" in r.stdout
+              and not os.path.lexists(lane2) and lanes.read_lane("T-101", wt1) is None, r.stdout + r.stderr)
+        check("別の起点の予約には影響されない", lanes.read_reservation(wt2, wt1) is None)
+
+        check("消費は1回だけ成功", [lanes.consume_reservation(wt1, wt1), lanes.consume_reservation(wt1, wt1)] == ["T-100", None])
+        r = run_task(wt1, "claim", "T-101", "--lane", env={"TW_LANE_RESERVATION_WAIT": "0"})
+        check("消費のあとは次の --lane が通る", r.returncode == 0 and os.path.isdir(lane2), r.stdout + r.stderr)
+
+        lanes.consume_reservation(wt1, wt1)
+        lanes.write_reservation("T-100", wt1, wt1, now=1000.0)
+        check("期限切れの予約は無いものとして削除される",
+              lanes.read_reservation(wt1, wt1, now=1000.0 + lanes.RESERVATION_TTL_DEFAULT + 1) is None
+              and not os.listdir(res_dir))
+        lanes.write_reservation("T-999", wt1, wt1)
+        check("先のレーンが無い予約は消費されず削除される",
+              lanes.consume_reservation(wt1, wt1) is None and not os.listdir(res_dir))
+
+        lanes.write_reservation("T-100", wt1, wt1)
+        lanes.bind_run("run1", "T-100", wt1)
+        lanes.bind_run("run2", "T-101", wt1)
+        got = lanes.lane_of_run("run1", wt1)
+        check("実行の ID からレーンを引ける", got is not None and got.task_id == "T-100" and lanes.lane_of_run("none", wt1) is None)
+        lanes.delete_lane("T-100", wt1)
+        check("delete_lane で予約と結び付けも消える（別タスクのは残る）",
+              lanes.read_reservation(wt1, wt1) is None and lanes.lane_of_run("run1", wt1) is None
+              and lanes.lane_of_run("run2", wt1) is not None)
+
+
 TESTS = (
     test_claim_lane,
+    test_lane_reservation,
     test_lane_registry_and_path,
     test_claim_creates_work_tree,
     test_brief_head_fixed_lines,

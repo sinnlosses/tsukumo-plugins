@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime
 
 import beads
@@ -26,6 +27,9 @@ import tw_handback
 import tw_plan
 
 
+RESERVATION_WAIT_ENV = "TW_LANE_RESERVATION_WAIT"
+RESERVATION_WAIT_SECONDS = 15.0
+RESERVATION_WAIT_INTERVAL = 0.5
 STUCK_LIMIT = 2
 STUCK_UNLOCK = "止まった理由を人が読み、計画を直すか分けたら `todo` に戻す"
 REFLECTION_VALUES = ("none", "some", "skipped")
@@ -142,6 +146,9 @@ def _claim_in_lane(origin: str, bd_id: str, shown: str) -> None:
         if tw_plan.other_repo_root(origin, _plan_body_of(issue)) is not None:
             print("INVALID\t--lane は作業先が同じリポジトリのタスクだけ")
             raise SystemExit(3)
+        pending = _wait_reservation(origin)
+        if pending is not None:
+            _lane_invalid(f"{pending} の予約が未消費")
         tree = tw_plan.lane_tree_path(origin, shown)
     except (tw_plan.WorkTreeUnavailable, gitinfo.GitCommandError) as e:
         _lane_invalid(e)
@@ -155,6 +162,7 @@ def _claim_in_lane(origin: str, bd_id: str, shown: str) -> None:
             tree.worktree, bd_id, shown, issue, task, lane_origin=os.path.basename(os.path.normpath(origin))
         )
         lanes.write_lane(shown, tree.worktree, origin, tree.branch, origin)
+        lanes.write_reservation(shown, origin, origin)
     except _LaneFailed as e:
         _discard_lane(main, tree.worktree, tree.branch, shown, origin)
         _lane_invalid(e)
@@ -163,6 +171,20 @@ def _claim_in_lane(origin: str, bd_id: str, shown: str) -> None:
         raise
     print(f"CLAIMED\t{shown}\tbeads:{bd_id}\tbranch={tree.branch}\tflow={flow}\tlane={tree.worktree}")
     tw_base.print_lines(tracker.session(tree.worktree).after([bd_id]))
+
+
+def _wait_reservation(origin: str) -> str | None:
+    """起点の有効な予約が消費されるまで待つ。消費されなければ、その予約のタスクID。"""
+    try:
+        limit = float(os.environ.get(RESERVATION_WAIT_ENV, RESERVATION_WAIT_SECONDS))
+    except ValueError:
+        limit = RESERVATION_WAIT_SECONDS
+    deadline = time.monotonic() + limit
+    while True:
+        pending = lanes.read_reservation(origin, origin)
+        if pending is None or time.monotonic() >= deadline:
+            return pending
+        time.sleep(RESERVATION_WAIT_INTERVAL)
 
 
 def _lane_invalid(reason: object) -> None:

@@ -116,6 +116,23 @@ def main() -> int:
         check("(d) bin/tw が無い（127）なら agent_id ありでも案内して 0",
               r.returncode == 0 and "前提が欠けている" in r.stderr, repr((r.returncode, r.stderr)))
 
+    print("bin/tw-hook lane-hook: 実物の tw を通して、stdout の最後の行が作業ツリーのパスになる")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = os.path.realpath(os.path.join(tmp, "repo"))
+        os.makedirs(repo)
+        env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": tmp, "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        for args in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "init"]):
+            subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, check=True)
+        real_hook = os.path.join(ROOT, "bin", "tw-hook")
+        payload = json.dumps({"hook_event_name": "WorktreeCreate", "name": "wf_abc-1", "cwd": repo})
+        r = subprocess.run([real_hook, "lane-hook"], input=payload, capture_output=True, text=True, env=env, cwd=repo)
+        last = r.stdout.splitlines()[-1] if r.stdout.splitlines() else ""
+        check("WorktreeCreate は終了コード0で、最後の行が作成した作業ツリーのパス",
+              r.returncode == 0 and last == os.path.join(repo, ".claude", "worktrees", "wf_abc-1") and os.path.isdir(last),
+              repr((r.returncode, r.stdout, r.stderr)))
+
     if failures:
         print(f"NG: {len(failures)} 件")
         return 1

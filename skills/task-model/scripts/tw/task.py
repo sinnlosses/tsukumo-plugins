@@ -3,7 +3,7 @@
 # 宣言が無いと Python 3.9 が、長い日本語の行の読み込み位置によって「Non-UTF-8 code」で落ちる。
 """Beads に置いたタスクの運用を操作する入口コマンド。
 
-使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|accept-hook|ref-guard> ...
+使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|accept-hook|lane-hook|ref-guard> ...
 
 plugin の `bin/tw` から呼ぶ。`commit-guard`・`handback-guard` の
 `--agent-scoped` は plugin の `hooks/hooks.json` が付け、入力に `agent_id` があるとき（サブエージェント）だけ関門を掛ける（`commit-guard` は主のセッションの書き込みの `bd` だけ例外）。
@@ -29,6 +29,7 @@ import ask_guard
 import beads
 import commit_guard
 import handback_guard
+import lane_hook
 import lap_hook
 import layout
 import gitinfo
@@ -317,6 +318,12 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
 
 出力: `SubagentStart` は `hookSpecificOutput.additionalContext` の JSON 1行、`SubagentStop` は block のときだけ JSON 1行。ほかは何も出さない。終了コードはいつも0。読めない入力も何もせずに通す""",
     ),
+    "lane-hook": (
+        "Claude Code の hook から呼ばれ、ワークフロースクリプトの実行の agent の隔離（`WorktreeCreate`）に、レーンの作業ツリーのパスを返す。手で打たない。",
+        r"""プロジェクトの `.claude/settings.json` に登録する（plugin の `hooks/hooks.json` には入れない。殻 `bin/tw-hook` 越しに呼ぶ）。`WorktreeCreate` の入力の `name` が `wf_<実行の ID>-<連番>` のとき、(1) 実行の ID が登録簿でレーンに結び付いていればそのレーンの作業ツリー、(2) 入力の `cwd` の作業ツリー（起点）に有効な予約〔`tw claim --lane` が置く。期限10分〕があれば、消費して実行の ID を結び付け、そのレーンの作業ツリーを返す。(3) どちらでもなければ（`agent-<ID>` など形が違うときも）`<起点の根>/.claude/worktrees/<name>` に `cwd` の HEAD から枝 `worktree-<name>` で作成して返す（用意は走らせない）。`SubagentStop` では、規則3で作成した作業ツリーに変更が無ければ作業ツリーと枝を削除する。
+
+出力: `WorktreeCreate` は作業ツリーのパスの1行だけ。返せない・作成に失敗したときは stderr に1行出して終了コード1（agent の起動が失敗する）。ほかは何も出さず終了コード0""",
+    ),
     "ref-guard": (
         "git の reference-transaction hook から呼ばれ、着手中の作業ツリーで主ブランチに無いコミットへ枝を動かす更新を拒む。手で打たない。",
         r"""`tw claim` が共有の git dir の `hooks/reference-transaction` に置く薄い殻から、状態 `prepared` のときだけ呼ばれる（`core.hooksPath` があるときと、印の無い利用者の hook があるときは置かない）。stdin の `<old> <new> <ref>` の行のうち、`ref` が `HEAD` か今の枝で、`new` が `old` と違うコミットで、主ブランチの祖先でないものがあり、git を打った作業ツリーに着手の記録があれば拒む。呼び手（主のセッションかサブエージェントか）もシェルの書き方（`sh -c`・スクリプト越し・`--no-verify`）も問わない。`tw` 自身の git は環境変数 `TW_REF_GUARD_ALLOW` を付けるので拒まない。記録の無い作業ツリー・ほかの枝の更新・判定できないとき（git や設定が読めない）は通す
@@ -476,6 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("ask-guard")
     sub.add_parser("lap-hook")
     sub.add_parser("accept-hook")
+    sub.add_parser("lane-hook")
     sub.add_parser("ref-guard").add_argument("state")
 
     p_edit = sub.add_parser("edit")
@@ -570,6 +578,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "accept-hook":
         accept_hook.run(sys.stdin, sys.stdout)
+        return
+    if args.command == "lane-hook":
+        lane_hook.run(sys.stdin, sys.stdout)
         return
     if args.command == "ref-guard":
         raise SystemExit(ref_guard.run(args.state, sys.stdin, sys.stderr))
