@@ -166,8 +166,7 @@ def _retire_one(lane: lanes.Lane, base: str) -> str | None:
     on_base = ship.find_base_worktree(gitinfo.list_worktrees(cwd=base_tree), os.path.realpath(lane.worktree), base)
     deleted = tw_base.run_git(on_base.path if on_base is not None else base_tree, ["branch", "-d", lane.branch])
     if deleted.returncode != 0:
-        lanes.delete_lane(lane.task_id, base_tree)
-        return kept(f"枝を残す: {_first_line(deleted.stderr)}")
+        return kept(f"枝を残す:{_first_line(deleted.stderr)}")
     lanes.delete_lane(lane.task_id, base_tree)
     return None
 
