@@ -49,6 +49,7 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 | `ask-guard` | hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ deny の JSON 1行（理由はタスクIDと次の一手）。通すときは何も出さない |
 | `lap-hook` | hook が呼ぶ（手で打たない）。フェーズの頭と終わりを書く記録で、拒まない（下の lap の段落） | 何も出さない |
 | `accept-hook` | hook が呼ぶ。レビューの準備と締め（`hook-rationale.md`） | JSON |
+| `lane-hook` | hook が呼ぶ（手で打たない）。実行の agent の隔離の作業ツリーのパスを返す（下の「hook の関門」節） | `WorktreeCreate` はパスの1行だけ |
 | `ref-guard <state>` | git の `reference-transaction` hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ標準エラーに理由の1行と終了コード1（git の hook の取り決め）。通すときは何も出さず0 |
 
 | 終了コード | 先頭語 | 意味 | スキルがすること |
@@ -89,6 +90,7 @@ hook 5種（Claude Code の hook 4種と git の hook `ref-guard`）の仕様の
 
 **掛かる口**: plugin で入れると、`hooks/hooks.json` が exec 形で殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` を呼び、殻が `bin/tw` を呼ぶ。
 `commit-guard`・`handback-guard` は `--agent-scoped` 付きで、入力に `agent_id` があるときだけ掛かる（`agent_type` は主のセッションにも入るので見ない）。例外が2つあり、`commit-guard` は `agent_id` が無い主のセッションでも書き込みの `bd` だけは判定し（コマンドに `bd` の語が無ければ解析しない）、`agent_id` があるときは `agent_type` がレビュー役のエージェント名で終わるならレビュー役の規則を足す（この `agent_type` が PreToolUse の入力に入るかは実物で確かめていない）。`handback-guard` は `Edit`・`Write`・`NotebookEdit` の `PreToolUse` でも呼ばれ、書いた印を残す。`commit-guard` は、入力に `agent_id`・`session_id` があり `cwd` の作業ツリーの着手の記録がちょうど1件なら、拒否の判定とは別に、台帳の `flow/` へ `agent` の出来事（`agent`・`session`）を最初の1回だけ足す（`WORKFLOW.md`「ファイル配置と設定ファイル」）。`ask-guard` は付けずに呼び、主のセッションにも掛かる。`lap-hook` も付けずに `SubagentStart`・`SubagentStop`（matcher で実装役・レビュー役・振り返りの agent に絞る）で呼ばれる（下の lap の段落）。
+`lane-hook` は関門ではなく、並行のレーンの実行の結び付け。`WorktreeCreate` の `name` が `wf_<実行の ID>-<連番>` のとき、結び付いた実行ならそのレーンの作業ツリー、`tw claim --lane` が置いた予約（起点ごとに1件・期限10分）があれば消費して結び付けたレーンの作業ツリー、どちらでもなければ `<起点の根>/.claude/worktrees/<name>` に作成した作業ツリーのパスを出力する。`SubagentStop` では、作成した作業ツリーに変更が無ければ作業ツリーと枝を削除する。隔離の作成を引き受けるので plugin の `hooks/hooks.json` には入れず、並行を有効にするプロジェクトの `.claude/settings.json` に登録する（README）。
 導入は plugin の 1 経路だけ（GH-771 で決めた）。関門は `hooks/hooks.json` だけが掛け、エージェント定義の frontmatter に `hooks` は置かない。
 `ref-guard` は `tw claim` が共有の git dir の `hooks/reference-transaction` に置く薄い殻で、全作業ツリーに1つ。記録の無い作業ツリーでは何もしないので、`done`・`ship` では消さない（消してよい。次の `claim` が置き直す）。
 `commit-guard` は打つたびに `ref-guard` が効くかを確かめ（`ref_guard.inactive_reason`）、効かなければコミットを自分の文字列の判定で拒む。委譲先の `commit`・`cherry-pick`・`revert`・`am` は、主ブランチの祖先にならないコミットを必ず作るので、効いていても拒む（`merge`・`pull`・`rebase` は早送りなどで通ることがあるので `ref-guard` に任せる）。

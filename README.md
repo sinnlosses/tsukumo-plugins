@@ -61,6 +61,21 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 
 開発中は `claude --plugin-dir .` でも読ませられ（その 1 セッションだけ）、`claude plugin validate .` で検査する。
 
+## 並行のレーンの hook（`tw lane-hook`）
+
+`tw claim --lane` で作ったタスクごとの作業ツリー（レーン）へ、ワークフロースクリプトの実行の agent を結び付ける hook。隔離（`isolation: 'worktree'`）の作成を引き受けるので、plugin の `hooks/hooks.json` には入れず、並行を有効にするプロジェクトの `.claude/settings.json` に登録する。
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [{ "hooks": [{ "type": "command", "command": "/path/to/tsukumo-plugins/bin/tw-hook lane-hook" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "/path/to/tsukumo-plugins/bin/tw-hook lane-hook" }] }]
+  }
+}
+```
+
+結び付けに失敗すると agent の起動が失敗する。結び付かない隔離は `<リポジトリ>/.claude/worktrees/<name>` に作られるので、そのプロジェクトの `.gitignore` に `.claude/worktrees/` を足す（無いと起点の作業ツリーが dirty に見える）。
+
 ## ワークフロースクリプト `workflows/task-flow.js`
 
 着手が登録されたタスク1件を、実装 → レビュー → 振り返りのフェーズで進める Claude Code の dynamic workflows のワークフロースクリプト。
