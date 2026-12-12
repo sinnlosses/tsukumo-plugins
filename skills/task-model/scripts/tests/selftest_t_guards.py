@@ -1775,8 +1775,45 @@ def test_lane_hook_create() -> None:
         check("git の外の cwd は終了コード1・stdout 空", r.returncode == 1 and r.stdout == "" and r.stderr.strip() != "", repr((r.returncode, r.stdout, r.stderr)))
 
 
+def test_lane_hook_stop() -> None:
+    say("task.py lane-hook (SubagentStop): 代行で作成した作業ツリーは、変更が無ければ削除し、あれば残す")
+    with tempfile.TemporaryDirectory() as tmp:
+        _main, wt1, paths = _lane_hook_repo(tmp, ("T-100",))
+        lane = paths["T-100"]
+
+        def made(name: str) -> str:
+            return run_lane_hook(wt1, "WorktreeCreate", name).stdout.strip()
+
+        def branch_exists(branch: str) -> bool:
+            return git(wt1, "branch", "--list", branch).stdout.strip() != ""
+
+        lanes.consume_reservation(wt1, wt1)
+        clean, dirty, committed = made("wf_a-1"), made("wf_b-1"), made("wf_c-1")
+        write(os.path.join(dirty, "new.txt"), "x\n")
+        write(os.path.join(committed, "c.txt"), "c\n")
+        git(committed, "add", "c.txt")
+        git(committed, "commit", "-q", "-m", "work")
+
+        r = run_lane_hook(clean, "SubagentStop")
+        check("変更の無い代行の作業ツリーは作業ツリーと枝ごと削除される",
+              r.returncode == 0 and r.stdout == "" and not os.path.lexists(clean) and not branch_exists("worktree-wf_a-1")
+              and lanes.delegated_of_worktree(clean, wt1) is None, repr((r.returncode, r.stdout, r.stderr)))
+        for label, wt, branch in (("未追跡のファイルがある", dirty, "worktree-wf_b-1"), ("新しいコミットがある", committed, "worktree-wf_c-1")):
+            r = run_lane_hook(wt, "SubagentStop")
+            check(f"{label}代行の作業ツリーは残る", r.returncode == 0 and os.path.isdir(wt) and branch_exists(branch), r.stdout + r.stderr)
+        r = run_lane_hook(lane, "SubagentStop")
+        check("レーンの作業ツリーには何もしない", r.returncode == 0 and r.stdout == "" and os.path.isdir(lane))
+        r = run_lane_hook(wt1, "SubagentStop")
+        check("起点の作業ツリーにも何もしない", r.returncode == 0 and r.stdout == "" and os.path.isdir(wt1))
+        stray = os.path.join(wt1, ".claude", "worktrees", "stray")
+        git(wt1, "worktree", "add", "-q", "-b", "worktree-stray", stray)
+        r = run_lane_hook(stray, "SubagentStop")
+        check("記録に無い作業ツリーには何もしない", r.returncode == 0 and r.stdout == "" and os.path.isdir(stray) and branch_exists("worktree-stray"))
+
+
 TESTS = (
     test_lane_hook_create,
+    test_lane_hook_stop,
     test_commit_guard_acceptor,
     test_commit_guard_bd_writes,
     test_commit_guard_git_operations,

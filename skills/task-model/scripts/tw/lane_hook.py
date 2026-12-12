@@ -5,6 +5,7 @@
 2. 入力の `cwd`（起点の作業ツリー）に有効な予約があれば、消費して実行の ID を結び付け、そのレーンの作業ツリー。
 3. それ以外は `<起点の根>/.claude/worktrees/<name>` に、`cwd` の HEAD から枝 `worktree-<name>` で作成する。
 
+`SubagentStop` では、規則3で作成した作業ツリーに変更が無ければ作業ツリーと枝を削除し、あれば残す。
 stdout はパスの1行だけ。返せないときは stderr に1行出して終了コード1（agent の起動を失敗させる）。
 """
 
@@ -44,6 +45,31 @@ def run(stdin: IO[str], stdout: IO[str]) -> None:
             print(f"lane-hook: {e}", file=sys.stderr)
             raise SystemExit(1)
         stdout.write(path + "\n")
+    elif event == "SubagentStop":
+        _cleanup(payload)
+
+
+def _cleanup(payload: dict) -> None:
+    """規則3で作成した作業ツリーに変更が無ければ、作業ツリーと枝を削除する。
+
+    全部の `SubagentStop` で呼ばれるので、`.claude/worktrees/` の下でない cwd は git を起動せずに返す。"""
+    cwd = payload.get("cwd")
+    if not isinstance(cwd, str) or DELEGATED_PARENT not in os.path.realpath(cwd):
+        return
+    try:
+        rec = lanes.delegated_of_worktree(cwd, cwd)
+    except gitinfo.GitCommandError:
+        return
+    if rec is None or not os.path.isdir(rec.worktree):
+        return
+    wt = rec.worktree
+    status = gitcmd.run(["status", "--porcelain", "--untracked-files=all"], wt)
+    ahead = gitcmd.run(["rev-list", f"{rec.base}..HEAD"], wt)
+    if status.returncode != 0 or ahead.returncode != 0 or status.stdout.strip() or ahead.stdout.strip():
+        return
+    if gitcmd.run(["worktree", "remove", wt], rec.origin).returncode == 0:
+        gitcmd.run(["branch", "-D", rec.branch], rec.origin)
+        lanes.delete_delegated(rec.name, rec.origin)
 
 
 def _create(payload: dict) -> str:
