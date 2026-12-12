@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import beads
 import lanes
 import layout
@@ -9,28 +11,30 @@ import taskfile
 import tw_base
 import tw_status
 
-Candidate = tuple[str, str, str, str, bool]
+Candidate = tuple[str, str, str, str]
 
 
 def pick_lanes(
     candidates: list[Candidate],
     limit: int,
     active_files: list[tuple[str, tuple[str, ...]]],
+    is_resumed: Callable[[str], bool],
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """`candidates`（ID・summary・本文・着手の流れ・`再開` の有無。一覧の順）から並行にできる組を選ぶ。
+    """`candidates`（ID・summary・本文・着手の流れ。一覧の順）から並行にできる組を選ぶ。
 
     戻りは（選んだ `(ID, summary)`, 外した `(ID, 理由)`）。`limit` は進行中のレーンを含む上限で、
     選んだ数と進行中の数の和が `limit` に達したら走査を終える。
     `active_files` は進行中のレーンのタスクの `(ID, 名指すファイル)`。
+    `is_resumed` は ID から `再開` の引き継ぎの有無を引く（手前の3条件を通った候補でだけ呼ぶ。`bd` の起動を伴うため）。
     """
     picked: list[tuple[str, str]] = []
     skipped: list[tuple[str, str]] = []
     taken: list[tuple[str, tuple[str, ...]]] = list(active_files)
-    for tid, summary, body, flow, resumed in candidates:
+    for tid, summary, body, flow in candidates:
         if len(picked) + len(active_files) >= limit:
             break
         files, _ = taskfile.plan_files(body)
-        reason = _reason(body, flow, resumed, files, taken)
+        reason = _reason(tid, body, flow, files, taken, is_resumed)
         if reason is not None:
             skipped.append((tid, reason))
             continue
@@ -39,14 +43,21 @@ def pick_lanes(
     return picked, skipped
 
 
-def _reason(body: str, flow: str, resumed: bool, files: tuple[str, ...], taken: list[tuple[str, tuple[str, ...]]]) -> str | None:
+def _reason(
+    tid: str,
+    body: str,
+    flow: str,
+    files: tuple[str, ...],
+    taken: list[tuple[str, tuple[str, ...]]],
+    is_resumed: Callable[[str], bool],
+) -> str | None:
     if flow != "script":
         return "flow"
     if taskfile.plan_work_repo(body)[0] is not None:
         return "work-repo"
     if not files:
         return "no-files"
-    if resumed:
+    if is_resumed(tid):
         return "resume"
     for other, other_files in taken:
         if taskfile.overlap(files, other_files):
@@ -74,10 +85,13 @@ def cmd_lanes(toplevel: str) -> None:
             t = snap.tasks[tid]
             if t.status != "todo" or t.loopable != "Y" or tw_base.readiness(t, snap.tasks, snap.claims) != "READY":
                 continue
-            resumed = beads.last_relay(beads.comments(toplevel, beads.to_bd_id(tid)), "再開") is not None
             body = beads.issue_body(snap.issues[tid])
-            candidates.append((tid, t.summary, body, layout.resolve_task_flow(config.flow, t.difficulty), resumed))
-    picked, skipped = pick_lanes(candidates, config.lanes, active_files)
+            candidates.append((tid, t.summary, body, layout.resolve_task_flow(config.flow, t.difficulty)))
+
+    def is_resumed(tid: str) -> bool:
+        return beads.last_relay(beads.comments(toplevel, beads.to_bd_id(tid)), "再開") is not None
+
+    picked, skipped = pick_lanes(candidates, config.lanes, active_files, is_resumed)
     for tid, summary in picked:
         print(f"PICK\t{tid}\t{summary}")
     for tid, reason in skipped:

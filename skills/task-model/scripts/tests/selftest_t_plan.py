@@ -748,8 +748,16 @@ def test_lanes_pick() -> None:
     say("tw_lanes.pick_lanes: 名指すファイルが重ならない組を上限まで選び、外した理由を返す")
     import tw_lanes
 
-    def cand(tid: str, files: list[str], work_repo: str | None = None, flow: str = "script", resumed: bool = False) -> tuple:
-        return (tid, f"題 {tid}", task_body([("書く", "x")], files, work_repo), flow, resumed)
+    def cand(tid: str, files: list[str], work_repo: str | None = None, flow: str = "script") -> tuple:
+        return (tid, f"題 {tid}", task_body([("書く", "x")], files, work_repo), flow)
+
+    class _Pick:
+        @staticmethod
+        def pick_lanes(cands: list, limit: int, active: list, is_resumed=lambda tid: False) -> tuple:
+            return real.pick_lanes(cands, limit, active, is_resumed)
+
+    real = tw_lanes
+    tw_lanes = _Pick  # type: ignore[assignment]
 
     picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"]), cand("T-2", ["b.py"])], 2, [])
     check("重ならない2件は上限 2 で2件とも選ぶ", [p[0] for p in picked] == ["T-1", "T-2"] and not skipped, f"{picked} {skipped}")
@@ -761,8 +769,16 @@ def test_lanes_pick() -> None:
     check("### 作業先 があれば work-repo", skipped == [("T-1", "work-repo")], str(skipped))
     _, skipped = tw_lanes.pick_lanes([cand("T-1", [])], 2, [])
     check("名指すファイルが無ければ no-files", skipped == [("T-1", "no-files")], str(skipped))
-    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"], resumed=True)], 2, [])
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"])], 2, [], lambda tid: True)
     check("再開があれば resume", skipped == [("T-1", "resume")], str(skipped))
+    asked: list[str] = []
+    tw_lanes.pick_lanes(
+        [cand("T-1", ["a.py"], flow="pstack"), cand("T-2", []), cand("T-3", ["b.py"]), cand("T-4", ["c.py"])],
+        1,
+        [],
+        lambda tid: asked.append(tid) or False,
+    )
+    check("再開の有無は手前の条件を通った候補だけ引く（外れた候補・上限の後ろは引かない）", asked == ["T-3"], str(asked))
     _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"], flow="pstack")], 2, [])
     check("着手の流れが pstack なら flow", skipped == [("T-1", "flow")], str(skipped))
     picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["b.py"]), cand("T-2", ["a.py"]), cand("T-3", ["c.py"])], 1, [("T-9", ("a.py",))])
