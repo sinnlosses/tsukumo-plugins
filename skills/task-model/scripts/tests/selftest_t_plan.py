@@ -744,7 +744,74 @@ def test_work_repo_name() -> None:
         check("登録簿の無い設定で名前を書いた new は終了コード2", r.returncode == 2 and "plugins" in r.stderr, r.stdout + r.stderr)
 
 
+def test_lanes_pick() -> None:
+    say("tw_lanes.pick_lanes: 名指すファイルが重ならない組を上限まで選び、外した理由を返す")
+    import tw_lanes
+
+    def cand(tid: str, files: list[str], work_repo: str | None = None, flow: str = "script", resumed: bool = False) -> tuple:
+        return (tid, f"題 {tid}", task_body([("書く", "x")], files, work_repo), flow, resumed)
+
+    picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"]), cand("T-2", ["b.py"])], 2, [])
+    check("重ならない2件は上限 2 で2件とも選ぶ", [p[0] for p in picked] == ["T-1", "T-2"] and not skipped, f"{picked} {skipped}")
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"]), cand("T-2", ["a.py"])], 2, [])
+    check("同じファイルは後ろが overlap:<先の ID>", skipped == [("T-2", "overlap:T-1")], str(skipped))
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a/"]), cand("T-2", ["a/b.py"])], 2, [])
+    check("ディレクトリの中のファイルは重なり", skipped == [("T-2", "overlap:T-1")], str(skipped))
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"], work_repo="/x")], 2, [])
+    check("### 作業先 があれば work-repo", skipped == [("T-1", "work-repo")], str(skipped))
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", [])], 2, [])
+    check("名指すファイルが無ければ no-files", skipped == [("T-1", "no-files")], str(skipped))
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"], resumed=True)], 2, [])
+    check("再開があれば resume", skipped == [("T-1", "resume")], str(skipped))
+    _, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"], flow="pstack")], 2, [])
+    check("着手の流れが pstack なら flow", skipped == [("T-1", "flow")], str(skipped))
+    picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["b.py"]), cand("T-2", ["a.py"]), cand("T-3", ["c.py"])], 1, [("T-9", ("a.py",))])
+    check("進行中のレーンが1件・上限 1 は選べず、進行中のレーンとの重なりは出ない", not picked and not skipped, f"{picked} {skipped}")
+    picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"]), cand("T-2", ["b.py"]), cand("T-3", ["c.py"])], 2, [("T-9", ("a.py",))])
+    check("進行中のレーンと重なるタスクは overlap:<そのレーンの ID>、次を選ぶ",
+          [p[0] for p in picked] == ["T-2"] and skipped == [("T-1", "overlap:T-9")], f"{picked} {skipped}")
+    picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"]), cand("T-2", ["b.py"]), cand("T-3", ["c.py"])], 1, [])
+    check("上限 1 は1件を選んだところで終える（残りは SKIP にも出ない）", [p[0] for p in picked] == ["T-1"] and not skipped, f"{picked} {skipped}")
+
+
+def test_lanes_command() -> None:
+    say("task.py lanes: PICK・SKIP・LANES を出し、設定の lanes が 1 なら LANES_OFF だけ。進行中のレーンの数だけ選ぶ数が減る")
+
+    def add(main_path: str, count: int) -> None:
+        for n in range(1, count + 1):
+            body = task_body([("書く", "x")], [f"f{n}.py"])
+            commit_task(main_path, taskfile.Task(f"T-10{n}", f"並行 {n}", "todo", "sonnet", "Y", (), body))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), extra='lanes = "2"\n')
+        add(main_path, 3)
+        r = run_task(wt1, "lanes")
+        lines = r.stdout.splitlines()
+        check("lanes 2・着手できる3件は PICK が2行で、3件目は出さず LANES 2 0 2",
+              r.returncode == 0 and lines == ["PICK\tT-101\t並行 1", "PICK\tT-102\t並行 2", "LANES\t2\t0\t2"], r.stdout + r.stderr)
+        r = run_task(wt1, "claim", "T-101", "--lane")
+        check("起点から1件に着手できる", r.returncode == 0, r.stdout + r.stderr)
+        r = run_task(wt1, "lanes")
+        check("進行中のレーンが1件なら PICK は1行で LANES 1 1 2",
+              r.returncode == 0 and r.stdout.splitlines() == ["PICK\tT-102\t並行 2", "LANES\t1\t1\t2"], r.stdout + r.stderr)
+
+    for extra in ("", 'lanes = "1"\n'):
+        with tempfile.TemporaryDirectory() as tmp:
+            main_path, wt1, _ = make_repo(os.path.join(tmp, "b"), extra=extra)
+            add(main_path, 2)
+            r = run_task(wt1, "lanes")
+            check(f"lanes が既定か 1（{extra.strip() or '設定なし'}）なら LANES_OFF だけ",
+                  r.returncode == 0 and r.stdout == "LANES_OFF\n", r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, wt1, _ = make_repo(os.path.join(tmp, "c"), extra='lanes = "2"\n')
+        r = run_task(wt1, "lanes")
+        check("候補が無ければ LANES 0 0 2・終了コード0", r.returncode == 0 and r.stdout == "LANES\t0\t0\t2\n", r.stdout + r.stderr)
+
+
 TESTS = (
+    test_lanes_command,
+    test_lanes_pick,
     test_work_repo_name,
     test_warn_red_step,
     test_direct_removed,

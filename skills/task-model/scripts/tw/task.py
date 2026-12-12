@@ -3,7 +3,7 @@
 # 宣言が無いと Python 3.9 が、長い日本語の行の読み込み位置によって「Non-UTF-8 code」で落ちる。
 """Beads に置いたタスクの運用を操作する入口コマンド。
 
-使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|accept-hook|lane-hook|ref-guard> ...
+使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|lanes|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|accept-hook|lane-hook|ref-guard> ...
 
 plugin の `bin/tw` から呼ぶ。`commit-guard`・`handback-guard` の
 `--agent-scoped` は plugin の `hooks/hooks.json` が付け、入力に `agent_id` があるとき（サブエージェント）だけ関門を掛ける（`commit-guard` は主のセッションの書き込みの `bd` だけ例外）。
@@ -48,6 +48,7 @@ import tw_finish
 import tw_flow_result
 import tw_handback
 import tw_hold
+import tw_lanes
 import tw_loop
 import tw_maint
 import tw_new
@@ -172,6 +173,12 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
         r"""台帳の `flow/` のうちローカル日付の今日の出来事から、停止規則を順に見る: `max_ships`（`ship` が `SHIPPED` の件数が設定 `loop_max_ships`〔既定12〕に達した）・`hold_streak`（`SHIPPED`・`NOTHING` を挟まずに `hold` が3件続いた）・`verify_failed`（直近3件の `ship` のうち `VERIFY_FAILED` が2件以上）。複数当たればこの順の最初の理由を返す
 
 出力: `CONTINUE` か `STOP\t<理由>\t<数>`、続けて `SHIPPED_TODAY\t<件数>\t<ID,… か ->`。終了コードはいつも0""",
+    ),
+    "lanes": (
+        "並行に進めてよいタスクの組を返す（読むだけで着手しない）。",
+        r"""設定の `lanes` が 1（既定）なら候補を読まず `LANES_OFF` だけを出す。そうでなければ、着手できて `loopable` が Y のタスクを一覧の順に見て、次の全部を満たすものを選ぶ: 着手の流れが `script`・本文に `### 作業先` が無い・`### 名指すファイル` が1件以上ある・`再開` の引き継ぎが無い・名指すファイルが選んだタスクと、この作業ツリーを起点に進行中のレーンのタスクのどれとも重ならない。選ぶ数は `lanes` から進行中のレーンの数を引いた値まで
+
+出力: `PICK\tT-xxx\t<summary>`（選んだ）・`SKIP\tT-xxx\t<理由>`（外した。理由は `flow`・`work-repo`・`no-files`・`resume`・`overlap:<相手のID>`）・最後に `LANES\t<選んだ数>\t<進行中の数>\t<lanes>`。終了コードは候補が無くてもいつも0""",
     ),
     "relay": (
         "フェーズの結果を、後のフェーズが読む引き継ぎ（Beads の comment）として鍵ごとに書く・読む。",
@@ -457,6 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lap.add_argument("edge", nargs="?", default=None)
     p_lap.add_argument("--model", choices=taskfile.DIFFICULTY_VALUES, default=None)
     sub.add_parser("loop-check")
+    sub.add_parser("lanes")
     p_relay = sub.add_parser("relay")
     p_relay.add_argument("task_id")
     p_relay.add_argument("key")
@@ -701,6 +709,8 @@ def _run(toplevel: str, args: argparse.Namespace) -> None:
             tw_handback.cmd_lap(toplevel, args.task_id, args.stage, args.edge, args.model)
         elif args.command == "loop-check":
             tw_loop.cmd_loop_check(toplevel)
+        elif args.command == "lanes":
+            tw_lanes.cmd_lanes(toplevel)
         elif args.command == "relay":
             tw_relay.cmd_relay(toplevel, args.task_id, args.key, args.body_file)
         elif args.command == "flow-result":

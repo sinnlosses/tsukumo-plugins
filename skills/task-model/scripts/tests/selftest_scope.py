@@ -26,6 +26,7 @@ SCOPED_TW = {
     "tw_handback.py": ("selftest_t_guards", "selftest_t_verify"),
     "tw_hold.py": ("selftest_t_tasks",),
     "tw_lane_release.py": ("selftest_t_tasks", "selftest_t_flow"),
+    "tw_lanes.py": ("selftest_t_plan",),
     "tw_loop.py": ("selftest_t_tasks",),
     "tw_ship.py": ("selftest_t_ship",),
     "tw_verify.py": ("selftest_t_verify",),

@@ -531,7 +531,7 @@ def _serialized_after(
     after = _joined_after(specs)
     serial: list[tuple[int, int, tuple[str, ...]]] = []
     for a, b in _unordered_pairs(after):
-        shared = _overlap(specs[a - 1].files, specs[b - 1].files)
+        shared = overlap(specs[a - 1].files, specs[b - 1].files)
         if shared:
             serial.append((a, b, shared))
             after[b - 1] = (*after[b - 1], a)
@@ -761,7 +761,7 @@ def work_plan_phases(
     return result, None
 
 
-def _overlap(left: tuple[str, ...], right: tuple[str, ...]) -> tuple[str, ...]:
+def overlap(left: tuple[str, ...], right: tuple[str, ...]) -> tuple[str, ...]:
     """`left` のパスのうち、`right` のどれかと同じか、片方がもう片方のディレクトリの中にあるもの。"""
 
     def inside(p: str, q: str) -> bool:
