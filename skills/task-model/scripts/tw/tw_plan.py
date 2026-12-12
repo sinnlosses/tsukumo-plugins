@@ -182,6 +182,32 @@ def work_tree_path(toplevel: str, shown: str, plan_body: str) -> WorkTree | None
     return WorkTree(root, branch, path, base, False)
 
 
+def lane_tree_path(toplevel: str, shown: str) -> WorkTree:
+    """並行のレーンの作業ツリーの道。起点（`toplevel`）が本体でなければ `<起点の親>/<枝>`、本体なら `<本体の親>/<本体の名前>-<枝>`。
+
+    道に別のものがある・同名の枝が既にある・主ブランチが決まらないなら `WorkTreeUnavailable`。
+    """
+    branch = shown.lower()
+    try:
+        trees = gitinfo.list_worktrees(cwd=toplevel)
+        base = gitinfo.base_branch(toplevel)
+        taken = tw_base.run_git(toplevel, ["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"]).returncode == 0
+    except gitinfo.GitCommandError as e:
+        raise WorkTreeUnavailable(f"作業ツリーの一覧が読めない（{e}）") from e
+    except gitinfo.NoBaseBranch as e:
+        raise WorkTreeUnavailable(f"主ブランチが決まらない（{e}）") from e
+    main = os.path.normpath(trees[0].path)
+    if taken:
+        raise WorkTreeUnavailable(f"枝 {branch} が既にある")
+    if os.path.realpath(main) == os.path.realpath(toplevel):
+        path = os.path.join(os.path.dirname(main), f"{os.path.basename(main)}-{branch}")
+    else:
+        path = os.path.join(os.path.dirname(os.path.normpath(toplevel)), branch)
+    if os.path.lexists(path):
+        raise WorkTreeUnavailable(f"作業ツリーの道 {path} に別のものがある")
+    return WorkTree(main, branch, path, base, False)
+
+
 def _plan_repo(toplevel: str, body: str) -> str | None:
     """計画の名指すファイルを読むリポジトリ。`### 作業先` が無ければ `toplevel`、あってもリポジトリの根でなければ `None`。"""
     path = work_repo_root(toplevel, body)

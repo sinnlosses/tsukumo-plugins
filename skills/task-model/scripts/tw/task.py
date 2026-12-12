@@ -76,9 +76,9 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
     ),
     "claim": (
         "clean・未送りなしを確かめ、主ブランチへ追い付き、印を立てる。",
-        r"""clean・未送りなしを確かめ、主ブランチへ追い付き（主ブランチが `HEAD` の祖先なら `merge` を打たない）、印を立て（`.tw/local/task-open-claims/T-xxx` の記録も置く）、共有の git dir の `hooks/reference-transaction` に `ref-guard` の殻を置き（`core.hooksPath` があるときと印の無い利用者の hook があるときは置かない。置かなかったときと、置いても効かないとき〔効かない場面は tw-reference.md「hook の関門」節〕は標準エラーに `ref-guard:` の1行を出す。出力と終了コードは変えない）、設定の `branch` が `既定`・`作業ブランチを切る`（無ければ `既定`）なら枝を切る。`## やること` の `### 作業先` が別のリポジトリなら、印を立てる前に作業先の本体で枝（タスクIDの小文字）の作業ツリーを `git worktree add -b` で作り（在れば作らない。道は `brief` と同じ）、その `.tw/local/work-home` にホームの本体の根と登録簿の名前を書く（作れなければ印を立てずに `INVALID\t作業先の作業ツリーを作れない（<理由>）`・終了コード3。`TAKEN` でも作った木は消さない）。また、その本体（`git worktree list` の先頭）の `git status --porcelain` のパスを `.tw/local/task-main-dirty/T-xxx` に記録する（`accept` が本体の汚れを分けるのに使う。記録できなければ標準エラーに `main-dirty:` の1行を出し、出力と終了コードは変えない）。追い付くか枝を切るのに `.git` へ書けなければ、印を立てる前に `GIT_READ_ONLY` で止まる。印は `bd update --claim`（actor は作業ツリーの名前）で、`claim` した時点の `HEAD` と枝を metadata `task_claim_head`・`task_branch` に記録する。登録時の計画の記録があれば、名指したファイルが記録から主ブランチの先端までに変わったかを判定し（変わっていても、満たす完了条件の欄があり覆いが保たれ、名指したパスが先端の木に残り、差分の追加・削除行にフェーズの本文の識別子が出なければ古くない）、比べた先端を metadata `task_plan_tip` に記録し、古くなければ印に `registered` を残す（出力は変えない）。ドラフトは何もせずに `NOT_READY\tT-xxx\tDRAFT`（終了コード4）。`再開` の引き継ぎつきで2回止まったタスクは掴まず `hold` にして `HELD_STUCK\tT-xxx\t<回数>`（終了コード4）を出す
+        r"""clean・未送りなしを確かめ、主ブランチへ追い付き（主ブランチが `HEAD` の祖先なら `merge` を打たない）、印を立て（`.tw/local/task-open-claims/T-xxx` の記録も置く）、共有の git dir の `hooks/reference-transaction` に `ref-guard` の殻を置き（`core.hooksPath` があるときと印の無い利用者の hook があるときは置かない。置かなかったときと、置いても効かないとき〔効かない場面は tw-reference.md「hook の関門」節〕は標準エラーに `ref-guard:` の1行を出す。出力と終了コードは変えない）、設定の `branch` が `既定`・`作業ブランチを切る`（無ければ `既定`）なら枝を切る。`## やること` の `### 作業先` が別のリポジトリなら、印を立てる前に作業先の本体で枝（タスクIDの小文字）の作業ツリーを `git worktree add -b` で作り（在れば作らない。道は `brief` と同じ）、その `.tw/local/work-home` にホームの本体の根と登録簿の名前を書く（作れなければ印を立てずに `INVALID\t作業先の作業ツリーを作れない（<理由>）`・終了コード3。`TAKEN` でも作った木は消さない）。また、その本体（`git worktree list` の先頭）の `git status --porcelain` のパスを `.tw/local/task-main-dirty/T-xxx` に記録する（`accept` が本体の汚れを分けるのに使う。記録できなければ標準エラーに `main-dirty:` の1行を出し、出力と終了コードは変えない）。追い付くか枝を切るのに `.git` へ書けなければ、印を立てる前に `GIT_READ_ONLY` で止まる。印は `bd update --claim`（actor は作業ツリーの名前）で、`claim` した時点の `HEAD` と枝を metadata `task_claim_head`・`task_branch` に記録する。登録時の計画の記録があれば、名指したファイルが記録から主ブランチの先端までに変わったかを判定し（変わっていても、満たす完了条件の欄があり覆いが保たれ、名指したパスが先端の木に残り、差分の追加・削除行にフェーズの本文の識別子が出なければ古くない）、比べた先端を metadata `task_plan_tip` に記録し、古くなければ印に `registered` を残す（出力は変えない）。ドラフトは何もせずに `NOT_READY\tT-xxx\tDRAFT`（終了コード4）。`再開` の引き継ぎつきで2回止まったタスクは掴まず `hold` にして `HELD_STUCK\tT-xxx\t<回数>`（終了コード4）を出す。`--lane` は起点の作業ツリーから、同じリポジトリのタスク用の作業ツリー（枝はタスクIDの小文字）を主ブランチの先端から作り、サブモジュールの更新と設定 `lane_setup` で用意し、着手をその作業ツリー側に登録する（起点は clean を求めない。別のリポジトリが作業先のタスクは `INVALID`。作る・用意が失敗したら作業ツリーも枝も残さず `INVALID\t並行の作業ツリーを用意できない（<理由>）`・終了コード3）。登録簿は台帳の根の `lanes/T-xxx.json`
 
-出力: `CLAIMED\tT-xxx\t<場所>\tbranch=<枝>\tflow=<script|pstack>`（`flow=` は設定の `flow` をタスクの `difficulty` で解いた流れで、台帳の `claim` の欄 `flow` と同じ値）・`TAKEN`・`NOT_READY`・`HELD_STUCK`・`DIRTY`・`UNSHIPPED`・`GIT_READ_ONLY`""",
+出力: `CLAIMED\tT-xxx\t<場所>\tbranch=<枝>\tflow=<script|pstack>`（`flow=` は設定の `flow` をタスクの `difficulty` で解いた流れで、台帳の `claim` の欄 `flow` と同じ値。`--lane` では末尾に `\tlane=<作業ツリーのパス>`）・`TAKEN`・`NOT_READY`・`HELD_STUCK`・`DIRTY`・`UNSHIPPED`・`GIT_READ_ONLY`""",
     ),
     "release": (
         "印（`bd unclaim`）と `task-open-claims/T-xxx` の記録を消すだけ（本文は戻さない）。",
@@ -368,6 +368,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_claim = sub.add_parser("claim")
     p_claim.add_argument("task_id")
+    p_claim.add_argument("--lane", action="store_true")
 
     p_release = sub.add_parser("release")
     p_release.add_argument("task_id")
@@ -635,7 +636,7 @@ def _run(toplevel: str, args: argparse.Namespace) -> None:
             else:
                 tw_new.cmd_new(toplevel, args)
         elif args.command == "claim":
-            tw_claim.cmd_claim(toplevel, args.task_id)
+            tw_claim.cmd_claim(toplevel, args.task_id, lane=args.lane)
         elif args.command == "release":
             tw_claim.cmd_release(toplevel, args.task_id, args.force)
         elif args.command == "hold":

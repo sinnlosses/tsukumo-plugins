@@ -15,10 +15,12 @@ from selftest_support import RESULT_FULL, RESULT_REQUIRED, check, git, refuse_di
 import beads  # noqa: E402
 import gitinfo  # noqa: E402
 import ledger  # noqa: E402
+import lanes  # noqa: E402
 import taskfile  # noqa: E402
+import tw_plan  # noqa: E402
 import tw_status  # noqa: E402
 from selftest_body import INTERVENTION, UNLOCK, task_body  # noqa: E402
-from selftest_fixtures import BODY, PLANNED_BODY, body_file, commit_task, flow_rows, issue_count, issue_json, make_repo, metadata, run_task, shown, shown_body, start_task, unset_metadata  # noqa: E402
+from selftest_fixtures import BODY, FILE_PROTOCOL_ENV, PLANNED_BODY, body_file, commit_task, flow_rows, issue_count, issue_json, make_repo, make_submodule_repo, metadata, run_task, shown, shown_body, start_task, unset_metadata  # noqa: E402
 
 
 def held(body: str) -> str:
@@ -666,7 +668,145 @@ def test_claim_creates_work_tree() -> None:
               and not os.path.exists(os.path.join(tmp, "plugins")), r.stdout + r.stderr)
 
 
+def test_lane_registry_and_path() -> None:
+    say("lanes・tw_plan.lane_tree_path: 登録簿の往復と、レーンの作業ツリーの道の決定")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp)
+        check("登録簿が無ければ None", lanes.read_lane("T-1", main_path) is None and lanes.lanes_of_origin(wt1, main_path) == [])
+        lanes.write_lane("T-1", "/x/t-1", wt1, "t-1", wt1)
+        lanes.write_lane("T-2", "/x/t-2", wt1, "t-2", wt1)
+        lanes.write_lane("T-3", "/x/t-3", main_path, "t-3", wt1)
+        check("書いたレーンを読める", lanes.read_lane("T-1", main_path) == lanes.Lane("T-1", "/x/t-1", wt1, "t-1"))
+        check("起点ごとに一覧できる",
+              [l.task_id for l in lanes.lanes_of_origin(wt1, wt1)] == ["T-1", "T-2"]
+              and [l.task_id for l in lanes.lanes_of_origin(main_path, wt1)] == ["T-3"])
+        lanes.delete_lane("T-1", wt1)
+        lanes.delete_lane("T-1", wt1)
+        check("削除すると読めず、無い削除も落ちない", lanes.read_lane("T-1", wt1) is None)
+        state = os.path.join(tmp, "state")
+        os.environ[ledger.STATE_DIR_ENV] = state
+        try:
+            lanes.write_lane("T-9", "/x/t-9", wt1, "t-9", wt1)
+            root = ledger.ledger_root(wt1)
+            check("TW_STATE_DIR のときも台帳の根の下に出来る",
+                  root.startswith(state) and os.path.isfile(os.path.join(root, "lanes", "T-9.json")))
+        finally:
+            del os.environ[ledger.STATE_DIR_ENV]
+
+        got = tw_plan.lane_tree_path(wt1, "T-100")
+        check("起点が連結した作業ツリーなら <起点の親>/<枝>",
+              got.worktree == os.path.join(tmp, "t-100") and got.branch == "t-100" and got.base == "main"
+              and os.path.realpath(got.root) == os.path.realpath(main_path) and not got.exists, str(got))
+        got = tw_plan.lane_tree_path(main_path, "T-100")
+        check("起点が本体なら <本体の親>/<本体の名前>-<枝>", got.worktree == os.path.join(os.path.realpath(tmp), "base-t-100"), str(got))
+        write(os.path.join(tmp, "t-100", "x"), "x\n")
+        try:
+            tw_plan.lane_tree_path(wt1, "T-100")
+            check("道に別のものがあれば WorkTreeUnavailable", False)
+        except tw_plan.WorkTreeUnavailable:
+            check("道に別のものがあれば WorkTreeUnavailable", True)
+        git(main_path, "branch", "t-101")
+        try:
+            tw_plan.lane_tree_path(wt1, "T-101")
+            check("同名の枝があれば WorkTreeUnavailable", False)
+        except tw_plan.WorkTreeUnavailable:
+            check("同名の枝があれば WorkTreeUnavailable", True)
+
+
+def _lane_leftovers(main: str, lane: str, branch: str, task_id: str, origin: str) -> bool:
+    """作業ツリー・枝・登録簿・着手の記録のどれかが残っているか。"""
+    return (
+        os.path.lexists(lane)
+        or any(w.path == lane for w in gitinfo.list_worktrees(cwd=main))
+        or git(main, "branch", "--list", branch).stdout.strip() != ""
+        or lanes.read_lane(task_id, origin) is not None
+        or ledger.open_claims(origin) != []
+    )
+
+
+def test_claim_lane() -> None:
+    say("task.py claim --lane: 起点から作業ツリーを作り・用意し、着手をその側に登録する。失敗なら何も残さず INVALID")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), extra='lane_setup = "pwd > lane-marker.txt"\n')
+        commit_task(main_path, taskfile.Task("T-100", "並行で進める", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-101", "依存がある", "todo", "sonnet", "Y", ("T-100",), BODY))
+        commit_task(main_path, taskfile.Task("T-102", "保留", "hold", "sonnet", "Y", (), BODY))
+        lane = os.path.join(os.path.realpath(os.path.join(tmp, "a")), "t-100")
+
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        line = r.stdout.splitlines()[0] if r.stdout else ""
+        check("CLAIMED の末尾に lane=<道> が付く",
+              r.returncode == 0 and line.startswith("CLAIMED\tT-100\t") and line.endswith(f"\tbranch=t-100\tflow=script\tlane={lane}"),
+              r.stdout + r.stderr)
+        check("レーンは主ブランチの先端から作られる",
+              gitinfo.current_branch(cwd=lane) == "t-100"
+              and git(lane, "rev-parse", "HEAD").stdout == git(main_path, "rev-parse", "main").stdout)
+        check("着手の記録はレーン側だけにある", ledger.open_claims(lane) == ["T-100"] and ledger.open_claims(wt1) == [])
+        got = lanes.read_lane("T-100", wt1)
+        check("登録簿に1件（レーン・起点・枝）",
+              got is not None and got.worktree == lane and os.path.realpath(got.origin) == os.path.realpath(wt1) and got.branch == "t-100"
+              and len(lanes.lanes_of_origin(wt1, wt1)) == 1, str(got))
+        claims = [row for row in flow_rows(wt1) if row["event"] == "claim" and row["task"] == "T-100"]
+        check("台帳の claim にレーンの印（起点の名前）が残る",
+              len(claims) == 1 and claims[0].get("lane_origin") == "wt1", str(claims))
+        marker = os.path.join(lane, "lane-marker.txt")
+        with open(marker, encoding="utf-8") as f:
+            check("lane_setup はレーンの作業ツリーを cwd に打たれる", os.path.realpath(f.read().strip()) == lane)
+        check("起点の作業ツリーは動かない", git(wt1, "status", "--porcelain").stdout == "" and gitinfo.current_branch(cwd=wt1) == "wt1-branch")
+
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        check("同じタスクの2回目は TAKEN で何も作らない", r.returncode == 4 and r.stdout.startswith("TAKEN\t"), r.stdout)
+        r = run_task(wt1, "claim", "T-101", "--lane")
+        check("依存が未完了なら NOT_READY で作業ツリーを作らない",
+              r.returncode == 4 and "BLOCKED:T-100" in r.stdout and not os.path.lexists(os.path.join(os.path.dirname(lane), "t-101")), r.stdout)
+        r = run_task(wt1, "claim", "T-102", "--lane")
+        check("todo でないなら NOT_READY で作業ツリーを作らない",
+              r.returncode == 4 and r.stdout.startswith("NOT_READY\tT-102") and not os.path.lexists(os.path.join(os.path.dirname(lane), "t-102")), r.stdout)
+
+        r = run_task(wt1, "claim", "T-100")
+        check("--lane なしの claim は今までの形（feature 枝・lane= なし）",
+              r.returncode == 4 and "lane=" not in r.stdout)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(os.path.join(tmp, "b"), extra='lane_setup = "echo boom >&2; exit 7"\n')
+        commit_task(main_path, taskfile.Task("T-100", "用意が失敗する", "todo", "sonnet", "Y", (), BODY))
+        lane = os.path.join(os.path.realpath(os.path.join(tmp, "b")), "t-100")
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        check("lane_setup が失敗したら INVALID（終了コード3）",
+              r.returncode == 3 and r.stdout.startswith("INVALID\t並行の作業ツリーを用意できない（") and "boom" in r.stdout, r.stdout + r.stderr)
+        check("作業ツリー・枝・登録簿・着手の記録が残らない", not _lane_leftovers(main_path, lane, "t-100", "T-100", wt1))
+        check("タスクは todo のまま", "status: todo" in run_task(wt1, "show", "T-100").stdout)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _, _origin = make_submodule_repo(os.path.join(tmp, "c"))
+        commit_task(main_path, taskfile.Task("T-100", "サブモジュールつき", "todo", "sonnet", "Y", (), BODY))
+        lane = os.path.join(os.path.realpath(os.path.join(tmp, "c")), "t-100")
+        r = run_task(wt1, "claim", "T-100", "--lane", env=FILE_PROTOCOL_ENV)
+        check("サブモジュールつきでも CLAIMED", r.returncode == 0 and r.stdout.startswith("CLAIMED\tT-100\t"), r.stdout + r.stderr)
+        check("レーン側のサブモジュールが用意される", os.path.isfile(os.path.join(lane, "vendor", "sub", "v.txt")))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        own_main, wt1, _ = make_repo(os.path.join(tmp, "own"), extra='\n[repos.plugins]\nverify = "true"\n')
+        work_main = os.path.join(tmp, "own", "plugins")
+        os.makedirs(work_main)
+        git(work_main, "init", "-q", "-b", "main")
+        git(work_main, "config", "user.email", "test@example.com")
+        git(work_main, "config", "user.name", "test")
+        write(os.path.join(work_main, "a.txt"), "a\n")
+        git(work_main, "add", "a.txt")
+        git(work_main, "commit", "-q", "-m", "init")
+        commit_task(own_main, taskfile.Task("T-100", "作業先で直す", "todo", "sonnet", "Y", (), task_body((("書く", "x"),), ["a.txt"], "plugins")))
+        before = sorted(os.listdir(os.path.join(tmp, "own")))
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        check("作業先が別のリポジトリなら INVALID で何も作らない",
+              r.returncode == 3 and r.stdout.startswith("INVALID\t--lane は作業先が同じリポジトリのタスクだけ")
+              and sorted(os.listdir(os.path.join(tmp, "own"))) == before
+              and "status: todo" in run_task(wt1, "show", "T-100").stdout, r.stdout + r.stderr)
+
+
 TESTS = (
+    test_claim_lane,
+    test_lane_registry_and_path,
     test_claim_creates_work_tree,
     test_brief_head_fixed_lines,
     test_hold_requires_unlock_condition,

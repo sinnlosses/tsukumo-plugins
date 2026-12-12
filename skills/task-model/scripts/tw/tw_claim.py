@@ -5,12 +5,15 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import shutil
+import subprocess
 import sys
 from datetime import datetime
 
 import beads
 import layout
 import gitinfo
+import lanes
 import ledger
 import metrics
 import ref_guard
@@ -33,11 +36,23 @@ VISUAL_RESULT_LINE = "- 目視:"
 VERIFY_FILLED_LINE = "- 検証コマンド: 通過（直近の tw verify が通過）"
 
 
-def cmd_claim(toplevel: str, task_id: str) -> None:
+def cmd_claim(toplevel: str, task_id: str, lane: bool = False) -> None:
     bd_id = tw_base.bd_task_id(task_id)
     shown = beads.to_task_id(bd_id)
+    if lane:
+        _claim_in_lane(toplevel, bd_id, shown)
+        return
     branch_setting, base = _claim_preflight(toplevel)
+    trk, issue, task = _check_claimable(toplevel, bd_id, shown)
+    branch_after_sync, flow = _register_claim(toplevel, bd_id, shown, issue, task)
+    _claim_branch_out(
+        toplevel, shown, branch_setting, base, branch_after_sync, f"beads:{bd_id}", flow,
+    )
+    tw_base.print_lines(trk.after([bd_id]))
 
+
+def _check_claimable(toplevel: str, bd_id: str, shown: str) -> tuple[tracker.Session, beads.Issue, taskfile.Task]:
+    """着手できるか（存在・`TRIAGE`・`TAKEN`・状態・依存・止まりの回数）。できなければ出力して `SystemExit`。"""
     trk = tracker.session(toplevel)
     issue = beads.show(toplevel, bd_id)
     if issue is None:
@@ -63,8 +78,23 @@ def cmd_claim(toplevel: str, task_id: str) -> None:
     if stuck >= STUCK_LIMIT:
         _hold_stuck(toplevel, bd_id, shown, stuck)
         raise SystemExit(4)
+    return trk, issue, task
 
-    # `bd update --claim` は依存を見ないので、上で依存を確かめてから取る。取り合いの勝ち負けは Beads が決める。
+
+def _plan_body_of(issue: beads.Issue) -> str:
+    return (
+        f"{taskfile.PLAN_HEADING}\n{issue.raw.get('notes') or ''}\n\n"
+        f"{taskfile.ACCEPTANCE_HEADING}\n{issue.raw.get('acceptance_criteria') or ''}\n"
+    )
+
+
+def _register_claim(
+    toplevel: str, bd_id: str, shown: str, issue: beads.Issue, task: taskfile.Task, **record_fields: str
+) -> tuple[str, str]:
+    """印を立てて着手の記録を置く（`bd update --claim`・`task-open-claims`・`ref-guard`・台帳の `claim`）。`(いまの枝, flow)` を返す。
+
+    `bd update --claim` は依存を見ないので、呼ぶ前に `_check_claimable` で確かめておく。取り合いの勝ち負けは Beads が決める。
+    """
     actor = tw_base.actor(toplevel)
     branch_after_sync = gitinfo.current_branch(cwd=toplevel)
     claim_args = ["update", bd_id, "--claim", "--set-metadata", f"{beads.CLAIM_BRANCH_KEY}={branch_after_sync}"]
@@ -75,10 +105,7 @@ def cmd_claim(toplevel: str, task_id: str) -> None:
     metadata = issue.raw.get("metadata")
     plan_base = metadata.get(beads.PLAN_BASE_KEY) if isinstance(metadata, dict) else None
     plan = str(issue.raw.get("notes") or "")
-    plan_body = (
-        f"{taskfile.PLAN_HEADING}\n{plan}\n\n"
-        f"{taskfile.ACCEPTANCE_HEADING}\n{issue.raw.get('acceptance_criteria') or ''}\n"
-    )
+    plan_body = _plan_body_of(issue)
     tw_plan.work_repo_root(toplevel, plan_body)  # 名前の作業先のパスが引けなければ、印を立てる前に MISSING で止める
     _prepare_work_tree(toplevel, shown, plan_body)
     if plan_base and not taskfile.is_blank(plan):
@@ -100,11 +127,76 @@ def cmd_claim(toplevel: str, task_id: str) -> None:
     _snapshot_work_main_dirty(toplevel, shown, plan_body)
     _install_ref_guard(toplevel)
     flow = layout.resolve_task_flow(layout.read_config(toplevel).flow, task.difficulty)
-    tw_base.record(toplevel, "claim", shown, issue, flow=flow)
-    _claim_branch_out(
-        toplevel, shown, branch_setting, base, branch_after_sync, f"beads:{bd_id}", flow,
-    )
-    tw_base.print_lines(trk.after([bd_id]))
+    tw_base.record(toplevel, "claim", shown, issue, flow=flow, **record_fields)
+    return branch_after_sync, flow
+
+
+class _LaneFailed(RuntimeError):
+    """レーンの作業ツリーを作れない・用意できない（呼ぶ側が後始末して `INVALID`・終了コード3にする）。"""
+
+
+def _claim_in_lane(origin: str, bd_id: str, shown: str) -> None:
+    """起点 `origin` から、タスク用の作業ツリーを主ブランチの先端で作り、用意し、着手をその側に登録する。"""
+    _trk, issue, task = _check_claimable(origin, bd_id, shown)
+    try:
+        if tw_plan.other_repo_root(origin, _plan_body_of(issue)) is not None:
+            print("INVALID\t--lane は作業先が同じリポジトリのタスクだけ")
+            raise SystemExit(3)
+        tree = tw_plan.lane_tree_path(origin, shown)
+    except (tw_plan.WorkTreeUnavailable, gitinfo.GitCommandError) as e:
+        _lane_invalid(e)
+    main = tree.root
+    try:
+        r = tw_base.run_git(main, ["worktree", "add", "-b", tree.branch, tree.worktree, tree.base])
+        if r.returncode != 0:
+            raise _LaneFailed(_first_line(r.stderr or r.stdout) or "git worktree add が失敗")
+        _prepare_lane(tree.worktree)
+        _, flow = _register_claim(
+            tree.worktree, bd_id, shown, issue, task, lane_origin=os.path.basename(os.path.normpath(origin))
+        )
+        lanes.write_lane(shown, tree.worktree, origin, tree.branch, origin)
+    except _LaneFailed as e:
+        _discard_lane(main, tree.worktree, tree.branch, shown, origin)
+        _lane_invalid(e)
+    except BaseException:
+        _discard_lane(main, tree.worktree, tree.branch, shown, origin)
+        raise
+    print(f"CLAIMED\t{shown}\tbeads:{bd_id}\tbranch={tree.branch}\tflow={flow}\tlane={tree.worktree}")
+    tw_base.print_lines(tracker.session(tree.worktree).after([bd_id]))
+
+
+def _lane_invalid(reason: object) -> None:
+    print(f"INVALID\t並行の作業ツリーを用意できない（{reason}）")
+    raise SystemExit(3)
+
+
+def _first_line(text: str) -> str:
+    return next((l.strip() for l in reversed(text.splitlines()) if l.strip()), "")
+
+
+def _prepare_lane(lane: str) -> None:
+    """サブモジュールの更新（`.gitmodules` があるとき）、続けて設定 `lane_setup` を、レーンの作業ツリーで打つ。"""
+    if os.path.isfile(os.path.join(lane, tw_base.GITMODULES)):
+        r = tw_base.run_git(lane, ["submodule", "update", "--init"])
+        if r.returncode != 0:
+            raise _LaneFailed(f"サブモジュールの更新が失敗: {_first_line(r.stderr or r.stdout)}")
+    setup = layout.read_config(lane).lane_setup
+    if setup is None or setup == layout.NO_COMMAND:
+        return
+    r = subprocess.run(["sh", "-c", setup], cwd=lane, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise _LaneFailed(f"lane_setup が終了コード {r.returncode}: {_first_line(r.stderr or r.stdout)}")
+
+
+def _discard_lane(main: str, lane: str, branch: str, shown: str, origin: str) -> None:
+    """作った作業ツリー・枝・登録簿を消す（`tw` の中の後始末）。"""
+    tw_base.run_git(main, ["worktree", "remove", "--force", lane])
+    if os.path.lexists(lane):
+        shutil.rmtree(lane, ignore_errors=True)
+    tw_base.run_git(main, ["worktree", "prune"])
+    tw_base.run_git(main, ["branch", "-D", branch])
+    with contextlib.suppress(OSError, gitinfo.GitCommandError):
+        lanes.delete_lane(shown, origin)
 
 
 def cmd_release(toplevel: str, task_id: str, force: bool) -> None:
