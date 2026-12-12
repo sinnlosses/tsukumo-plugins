@@ -35,12 +35,33 @@ def save_patch(lane: lanes.Lane, base: str) -> tuple[str | None, str | None]:
         return None, f"差分を読めない: {_first_line(diff.stderr)}"
     if not diff.stdout.strip():
         return None, None
+    return _write_patch(lane, tree, diff.stdout)
+
+
+def save_branch_patch(lane: lanes.Lane, base: str, base_tree: str) -> tuple[str | None, str | None]:
+    """作業ツリーのディレクトリが無いレーン用。枝に残るコミット済みの差分（分岐点から枝まで）を patch に保存する。
+    枝が無ければ (None, None)。"""
+    ref = f"refs/heads/{lane.branch}"
+    if tw_base.run_git(base_tree, ["rev-parse", "--verify", "--quiet", ref]).returncode != 0:
+        return None, None
+    mb = tw_base.run_git(base_tree, ["merge-base", base, ref])
+    if mb.returncode != 0 or not mb.stdout.strip():
+        return None, f"分岐点を求められない: {_first_line(mb.stderr)}"
+    diff = tw_base.run_git(base_tree, ["diff", "--binary", mb.stdout.strip(), ref])
+    if diff.returncode != 0:
+        return None, f"差分を読めない: {_first_line(diff.stderr)}"
+    if not diff.stdout.strip():
+        return None, None
+    return _write_patch(lane, base_tree, diff.stdout)
+
+
+def _write_patch(lane: lanes.Lane, tree: str, text: str) -> tuple[str | None, str | None]:
     directory = os.path.join(ledger.ledger_root(tree), PATCH_DIR_NAME)
     path = os.path.join(directory, f"{lane.task_id}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.patch")
     try:
         os.makedirs(directory, exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write(diff.stdout)
+            f.write(text)
     except OSError as exc:
         return None, f"patch を保存できない: {exc}"
     return path, None
@@ -82,6 +103,13 @@ def release_lane(toplevel: str, task_id: str, patch: str | None = None, announce
         if removed.returncode != 0:
             return kept(_first_line(removed.stderr))
     else:
+        if patch is None:
+            patch, reason = save_branch_patch(lane, base, base_tree)
+            if reason is not None:
+                return kept(reason)
+            announce = True
+        if patch is not None and announce:
+            lines.append(f"LANE_PATCH\t{lane.task_id}\t{patch}")
         tw_base.run_git(base_tree, ["worktree", "prune"])
     on_base = ship.find_base_worktree(gitinfo.list_worktrees(cwd=base_tree), os.path.realpath(lane.worktree), base)
     deleted = tw_base.run_git(on_base.path if on_base is not None else base_tree, ["branch", "-D", lane.branch])

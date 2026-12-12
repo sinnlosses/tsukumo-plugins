@@ -1017,6 +1017,18 @@ def test_status_lanes_and_stale_release() -> None:
               r.returncode == 0 and "LANE_PATCH" not in r.stdout and r.stdout.splitlines()[-1] == "NOT_CLAIMED\tT-100"
               and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout and _lane_traces_of(main_path, lane) == [], r.stdout + r.stderr)
 
+        lane = run_task(wt1, "claim", "T-100", "--lane").stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        _unclaim(lane)
+        write(os.path.join(lane, "kept.txt"), "k\n")
+        git(lane, "add", "kept.txt")
+        git(lane, "commit", "-q", "-m", "枝にだけ残るコミット")
+        shutil.rmtree(lane)
+        r = run_task(wt1, "release", "T-100")
+        patches = [l.split("\t")[2] for l in r.stdout.splitlines() if l.startswith("LANE_PATCH\tT-100\t")]
+        check("GONE でも枝にだけ残るコミットは patch に退避してから枝を消す",
+              r.returncode == 0 and len(patches) == 1 and os.path.isfile(patches[0]) and "kept.txt" in open(patches[0], encoding="utf-8").read()
+              and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout and r.stdout.splitlines()[-1] == "NOT_CLAIMED\tT-100", r.stdout + r.stderr)
+
 
 TESTS = (
     test_status_lanes_and_stale_release,
