@@ -89,6 +89,8 @@ verify = "pnpm check"        # レビューの判定に使う。打つものが�
 | `commit_task_id` | `付ける`（既定）・`付けない`。`付けない` なら `tw finish` はコミットの件名の先頭にタスクIDを付けず、`--message` の先頭の `T-xxx:` も外す（「コミットメッセージ」） |
 | `flow` | `script`（既定）・`pstack`・`by-difficulty`（`difficulty` が `opus` のタスクは `pstack`、ほかは `script` に解く）。入口のスキルは着手のあと、`CLAIMED` の行の `flow=`（解いた流れ）に合う plugin のワークフロースクリプトを呼ぶ。旧い値 `skills` は `script` として読み、`tw config set flow skills` は終了コード2で拒む。`tw claim` は台帳の `claim` の出来事へ着手時に解いた流れを欄 `flow` で残す（欄の無い旧い出来事は `script` と読み、`tw metrics --flow` が流れで分けて数える） |
 | `loop_max_ships` | `"12"` の形の1以上の整数（既定12）。`/loop` が1日に送ってよい件数の上限で、`tw loop-check` が読む |
+| `lanes` | `"2"` の形の1以上の整数（既定1）。1つの会話が並行に進めるタスクの上限で、1 は並行なし。画面から変えられない値で、`.tw/config.toml` を直接書く |
+| `lane_setup` | 並行の作業ツリーを作成した直後にその中で打つ用意のコマンド（依存の導入など）。`なし` か無ければ打たない。`tw config set` で書ける |
 | `steps` | ワークフロースクリプトのフェーズ（実装・レビュー・振り返りと、`implement` より後ろに置く印のあるスキル。名前は `tw config --schema` が返し、候補に無い値はフェーズにしない）の並び。最上位に `steps = ["<フェーズの名前>", …]`（文字列の配列）で書く。1つ以上・重複なし。無ければ `tw config --schema` の `default`。実装役・レビュー役への依頼文の型は plugin の `workflow-briefs/<役>-request.md` で、`tw brief` が読む。書くのは `tw config set steps '<1行の JSON の配列>'` |
 
 欄の形（各欄の既定と候補）は、ここに書き写さず `tw config --schema` が出す。廃止した `[parts]` の表は、設定に残っていれば `INVALID`（終了コード3）で止まる。
