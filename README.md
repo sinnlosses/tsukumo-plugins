@@ -91,7 +91,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
   名前での呼び出しは接頭辞つきの `tsukumo-workflow:task-flow` で通ることを確かめた。`task-flow` だけでは読めない（not found）。
   plugin を入れ直したあとの読み込みは次のセッションの開始か `/reload-plugins` で効く
 - `args`: `taskId`（着手したタスクの ID）・`phaseIds`（`tw plan-phases` の JSON の `phases`。`phase()` の題と `agent()` の `phase` はこの id からだけ作り、直書きは `scripts/check_repo.py` が禁じる）が要る。
-  任意で `steps`（走らせるフェーズの並びで、この順に走らせる。既定は `["implement", "accept", "retrospect"]`。ほかの値は独自のフェーズのスキルの全名で、`phaseIds` に同じ id が要る。独自のフェーズが `stopped` を返すと並びを止める）・`model`（実装と直しの model）・`from`（呼び直すときに始めるフェーズ。`steps` の値）
+  任意で `steps`（走らせるフェーズの並びで、この順に走らせる。既定は `["implement", "accept", "retrospect"]`。ほかの値は独自のフェーズのスキルの全名で、`phaseIds` に同じ id が要る。独自のフェーズが `stopped` を返すと並びを止める）・`model`（実装と直しの model）・`from`（呼び直すときに始めるフェーズ。`steps` の値）・`isolated`（`true` のとき全部の `agent()` に `isolation: 'worktree'` を渡す。省略・`true` 以外は渡さない）
 - 計画の準備はワークフロースクリプトの外: 呼ぶ側（メイン）が起こす前に `tw plan-check` を打ち、`PLAN_STALE`・`PLAN_NOT_FIRST`（計画が古い）か `PLAN_UNCOVERED`（完了条件に覆われない行がある）なら
   `tw brief implementer <ID> --rewrite` の決まりで書き直させ、`tw plan-phases <ID> --through 計画` の JSON を `work_plan` に渡して範囲の数とフェーズの名前を確定させる（`skills/next-task/script-flow.md` の手順1a）。
   ワークフロースクリプトは計画を確かめず、`phaseIds` に `impl-` の id が無く `impl` だけ（範囲が未確定）なら起動を拒む
@@ -116,8 +116,8 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
   ワークフロースクリプトは前回の指摘の原文（`findings`）と材料の値（`friction`・`human`）をレビュー役の依頼文に足す。周回は締めの `VERIFIED`・`tw flow-result`・`tw claim` で閉じる
 - `tw lap <ID> <フェーズ> start` は、そのフェーズが開いているあいだは書かない（`delegate` を除く）。`tw accept` を重ねて打っても `accept`・`review` の start は重ならない
 - hook は、`delegate` の start・`review` の end（`review` の start は `tw accept` と `tw lap review start` が書く）・`retro` の start と end の `lap` を書く。hook は入力の `cwd` の作業ツリーの着手の記録が1件のときだけ書くので、
-  `Workflow` は着手した作業ツリーを cwd にしたセッションから呼ぶ（別のディレクトリ、たとえば vendor の plugin の中から呼ぶと、`lap` が欠けて `review` が開いたまま残る）
-- ワークフロースクリプトの中で `Date.now()`・`Math.random()`・引数なしの `new Date()` は使えない。`isolation: 'worktree'` は使わない
+  `Workflow` は着手した作業ツリーを cwd にしたセッションから呼ぶ（別のディレクトリ、たとえば vendor の plugin の中から呼ぶと、`lap` が欠けて `review` が開いたまま残る）。`isolated: true` のときは、agent の cwd が hook の返したレーンの作業ツリーになる（ワークフローを起動したセッションの cwd は着手した作業ツリーのまま）
+- ワークフロースクリプトの中で `Date.now()`・`Math.random()`・引数なしの `new Date()` は使えない。`isolation: 'worktree'` は `isolated: true` を渡したときだけ使い、作業ツリーは tw の `WorktreeCreate` hook が決める（上の hook の節）。hook を登録していないプロジェクトでは渡さない（渡すと Claude Code の既定の隔離になり、agent ごとに別の作業ツリーで origin の主ブランチから分岐するので、段の間で変更が引き継がれない）
 
 ## ワークフロースクリプト `workflows/pstack-flow.js`
 

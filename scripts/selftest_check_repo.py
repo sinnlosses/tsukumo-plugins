@@ -110,6 +110,12 @@ def main() -> int:
     check("戻り値の phase: 文字列は通す",
           hard('return { stopped: true, phase: "accept", reason: "x" }\n') == [])
 
+    iso = check_repo.workflow_isolation_problems
+    flow = check_repo.read(os.path.join(check_repo.ROOT, "workflows", "task-flow.js"))
+    check("現物の task-flow.js は全部の agent() が隔離を展開している", iso(flow) == [])
+    check("隔離の展開を1か所欠いた写しは返る", len(iso(flow.replace(", ...isolationOpt }", " }", 1))) >= 1)
+    check("agent() を1か所足した写しは返る", len(iso(flow + '\nawait agent("p", { label: "x" })\n')) >= 1)
+
     if failures:
         print(f"\n{len(failures)} 件落ちた: {', '.join(failures)}")
         return 1

@@ -10,13 +10,14 @@ export const meta = {
   ],
 }
 
-// args: { taskId, phaseIds, steps?, model?, from? }
+// args: { taskId, phaseIds, steps?, model?, from?, isolated? }
 //   taskId     着手したタスクの ID（GH-123 など）
 //   phaseIds   tw plan-phases の JSON の phases（{ id, name } の並び。並列は配列）。phase() の題と agent() の phase は、この id からだけ作る
 //   steps      走らせるフェーズの並び（tw config の steps）。この順に走らせる。既定は ["implement", "accept", "retrospect"]。
 //              ほかの値は独自のフェーズ（スキルの全名）で、phaseIds に同じ id が要る
 //   model      実装・直しの agent の model（haiku・sonnet・opus。省くとメインの model）
 //   from       呼び直すときに始めるフェーズ（steps の値。並びに無ければ先頭から）
+//   isolated   true のとき、全部の agent() に isolation: "worktree" を渡す（作業ツリーは tw の WorktreeCreate hook が決める）。省略・true 以外は渡さない
 //   計画の判定と書き直しは呼ぶ側（メイン）が起こす前に済ませる。phaseIds に impl- の id が無く impl だけなら、計画が未確定なので起動を拒む
 // 戻り値: { stopped: false, conventionLines?, implement, accept, retrospect, steps? } か { stopped: true, phase, reason }
 //   steps は独自のフェーズの値 → step-runner の返した { outcome, reason?, summary? }
@@ -131,6 +132,7 @@ const CONTRACT_MODELS = ["opus"]
 // 実装・直しの effort。skills/task-model/WORKFLOW.md の対応表の effort の列と同じ（載せていない model は既定のまま）
 const EFFORT_BY_MODEL = { haiku: "medium" }
 const effortOpt = Object.hasOwn(EFFORT_BY_MODEL, args.model) ? { effort: EFFORT_BY_MODEL[args.model] } : {}
+const isolationOpt = args.isolated === true ? { isolation: "worktree" } : {}
 
 const STOP_GATE =
   "返そうとして phase_result の関門に残りのフェーズの申告を求めて止められても、自分のフェーズの phase_result 以外は呼ばず、同じ返却を返し直す。"
@@ -186,7 +188,7 @@ const runContract = async () => {
       `返す直前に \`tw relay ${taskId} 確かめ方 --body-file -\` の標準入力（一時ファイルに書かない）へ、criteria の行ごとに \`<line>\\t<kind>\\t<how>\` の1行を書く。` +
       "指示ファイル（AGENTS.md など）は常駐で載らない。検証コマンドの名前が要る行は、検証を `tw verify` と書く。ほかの規則（E2E の更新・会話内容の扱いなど）が要る行は、作業ツリーの根の AGENTS.md を Read で開いて決める。" +
       "tw relay 以外の tw と検証コマンドは打たない。",
-    { agentType: "tsukumo-workflow:contract-writer", schema: CONTRACT, label: "確かめ方", phase: implementTitle },
+    { agentType: "tsukumo-workflow:contract-writer", schema: CONTRACT, label: "確かめ方", phase: implementTitle, ...isolationOpt },
   )
   if (contract === null) {
     return { stopped: true, phase: "implement", reason: "記録の回の agent が null を返した" }
@@ -229,7 +231,7 @@ const runImplement = async () => {
       UNVERIFIED_SENTENCE +
       "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
       relaySentence("実装"),
-    { agentType: "tsukumo-workflow:implementer", schema: IMPLEMENT, label: "実装", phase: implementTitle, ...modelOpt, ...effortOpt },
+    { agentType: "tsukumo-workflow:implementer", schema: IMPLEMENT, label: "実装", phase: implementTitle, ...modelOpt, ...effortOpt, ...isolationOpt },
   )
   if (implement === null) {
     return { stopped: true, phase: "implement", reason: "agent が null を返した" }
@@ -297,6 +299,7 @@ const runAccept = async () => {
       schema: JUDGMENT,
       label: `レビュー ${round + 1}`,
       phase: acceptTitle,
+      ...isolationOpt,
     })
     if (judgment === null) {
       return { stopped: true, phase: "accept", reason: "レビュー役が null を返した" }
@@ -319,7 +322,7 @@ const runAccept = async () => {
         UNVERIFIED_SENTENCE +
         "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
         relaySentence("直し"),
-      { agentType: "tsukumo-workflow:implementer", schema: IMPLEMENT, label: `直し ${round}`, phase: acceptTitle, ...modelOpt, ...effortOpt },
+      { agentType: "tsukumo-workflow:implementer", schema: IMPLEMENT, label: `直し ${round}`, phase: acceptTitle, ...modelOpt, ...effortOpt, ...isolationOpt },
     )
     if (fix === null) {
       return { stopped: true, phase: "accept", reason: "直しの agent が null を返した" }
@@ -358,7 +361,7 @@ const runRetrospect = async () => {
       "作業ツリーのファイルは書き換えない。" +
       acceptFinishedSentence() +
       '返す前に phase_result を { outcome: "finished", summary: <line と同じ要点を1〜2文> } で1回呼ぶ（フェーズは tsukumo が agent のフェーズから補うので、位置の欄は渡さない）。',
-    { agentType: "tsukumo-workflow:retrospector", schema: RETRO, model: "sonnet", effort: "medium", label: "振り返り", phase: retrospectTitle },
+    { agentType: "tsukumo-workflow:retrospector", schema: RETRO, model: "sonnet", effort: "medium", label: "振り返り", phase: retrospectTitle, ...isolationOpt },
   )
   if (retro === null) {
     return { stopped: true, phase: "retrospect", reason: "振り返りの agent が null を返した" }
@@ -379,7 +382,7 @@ const runCustom = async (step) => {
       acceptFinishedSentence() +
       "返す前に phase_result を { outcome, reason?, summary? } で1回呼ぶ（位置の欄は渡さない）。" +
       (afterAccept ? "レビューより後ろのフェーズなので、作業ツリーのファイルを書き換えない。" : ""),
-    { agentType: "tsukumo-workflow:step-runner", schema: STEP, label: step, phase: title },
+    { agentType: "tsukumo-workflow:step-runner", schema: STEP, label: step, phase: title, ...isolationOpt },
   )
   if (out === null) {
     return { stopped: true, phase: step, reason: "独自のフェーズの agent が null を返した" }

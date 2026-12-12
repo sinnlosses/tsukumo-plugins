@@ -836,6 +836,24 @@ def check_workflow_phase_titles() -> None:
             fail(f"workflows/{name}: フェーズの題を直書きしている（args.phaseIds から作る）: {line}")
 
 
+def workflow_isolation_problems(text: str) -> list[str]:
+    """`await agent(` の呼び出し数と `...isolationOpt` の展開数が合わないときの文を返す。"""
+    calls = len(re.findall(r"\bawait agent\(", text))
+    spreads = len(re.findall(r"\.\.\.isolationOpt\b", text))
+    if calls != spreads:
+        return [f"agent() の呼び出し {calls} 件に対し ...isolationOpt の展開が {spreads} 件"]
+    return []
+
+
+def check_workflow_isolation() -> None:
+    """task-flow.js の全部の agent() が isolationOpt を展開しているか。"""
+    path = os.path.join(ROOT, "workflows", "task-flow.js")
+    if not os.path.exists(path):
+        return
+    for problem in workflow_isolation_problems(read(path)):
+        fail(f"workflows/task-flow.js: {problem}")
+
+
 def check_workflow_effort() -> None:
     """task-flow.js の effort が WORKFLOW.md の対応表と合っているか（haiku は medium、sonnet・opus は渡さない、振り返りは sonnet の medium、レビュー役は渡さない）。"""
     path = os.path.join(ROOT, "workflows", "task-flow.js")
@@ -869,6 +887,7 @@ def main() -> None:
     check_plugin()
     check_marketplace()
     check_workflow_effort()
+    check_workflow_isolation()
     check_cross_references(names)
     check_requires(names)
     check_sibling_references(names)
