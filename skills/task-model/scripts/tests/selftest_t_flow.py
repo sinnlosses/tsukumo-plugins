@@ -47,7 +47,7 @@ def _compact_json_array(items: list[str]) -> str:
     return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
 
 
-READONLY_KEYS = ("store", "tracker", "github_project", "backup", "base_branch", "loop_max_ships")
+READONLY_KEYS = ("store", "tracker", "github_project", "backup", "base_branch", "loop_max_ships", "lanes")
 
 
 def _entry_skill(root: str, name: str, mark: str, title: str | None = None) -> str:
@@ -230,6 +230,26 @@ def test_config_commit_task_id() -> None:
         check("語彙の外の値を書く set は終了コード2", bad.returncode == 2, bad.stdout + bad.stderr)
 
 
+def test_config_lanes() -> None:
+    say("自己テスト: 設定の欄 lanes は 1 以上の整数の文字列（既定 1）で画面から変えられない値、lane_setup は打たない値を持つコマンドの欄")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _make_config_doctor_repo(tmp, "lanes")
+        check("lanes の既定は 1・default、lane_setup は なし・default",
+              _config_rows(repo)["lanes"][1:] == ["1", "default"] and _config_rows(repo)["lane_setup"][1:] == ["なし", "default"])
+        check("lanes は readonly で lane_setup は off が なし のコマンド",
+              _schema_key(repo, "lanes")["kind"] == "readonly" and _schema_key(repo, "lane_setup")["off"] == layout.NO_COMMAND)
+        write(os.path.join(repo, ".tw", "config.toml"), 'verify = "なし"\nbranch = "既定"\nlanes = "2"\nlane_setup = "pnpm install"\n')
+        config = layout.read_config(repo)
+        check("lanes と lane_setup を書いても読め、lanes は整数・lane_setup は文字列",
+              config.lanes == 2 and config.lane_setup == "pnpm install", repr((config.lanes, config.lane_setup)))
+        check("tw config の lanes の行は 2・config", _config_rows(repo)["lanes"][1:] == ["2", "config"])
+        for bad_value in ("0", "many", "-1"):
+            write(os.path.join(repo, ".tw", "config.toml"), f'verify = "なし"\nlanes = "{bad_value}"\n')
+            bad = run_task(repo, "config")
+            check(f"lanes = {bad_value!r} は INVALID・終了コード3",
+                  bad.returncode == 3 and bad.stdout.startswith("INVALID") and "lanes" in bad.stdout, bad.stdout + bad.stderr)
+
+
 def test_config_weekly_material() -> None:
     say("自己テスト: 設定の欄 weekly_material はコマンド型で、未設定は なし。set で書いたコマンドが tw config に出て、--schema に欄がある")
     with tempfile.TemporaryDirectory() as tmp:
@@ -279,9 +299,9 @@ def test_config_schema_repos_land() -> None:
 _SCHEMA_GROUPS = (
     ("progress", ("flow", "steps")),
     ("checks", ("format", "step_check", "verify", "verify_before_ship")),
-    ("branch", ("branch", "shell_write_guard", "commit_task_id")),
+    ("branch", ("branch", "shell_write_guard", "commit_task_id", "lane_setup")),
     ("material", ("size_budget", "hook_tally", "weekly_material")),
-    ("fixed", ("store", "tracker", "github_project", "backup", "base_branch", "loop_max_ships")),
+    ("fixed", ("store", "tracker", "github_project", "backup", "base_branch", "loop_max_ships", "lanes")),
 )
 
 
@@ -1008,6 +1028,7 @@ TESTS = (
     test_config_set_steps_custom_order,
     test_config_doctor_unknown_step,
     test_config_commit_task_id,
+    test_config_lanes,
     test_config_weekly_material,
     test_config_schema_repos_land,
     test_config_schema_groups,

@@ -69,6 +69,7 @@ COMMIT_TASK_ID_ON = "付ける"
 COMMIT_TASK_ID_OFF = "付けない"
 COMMIT_TASK_ID_VALUES = (COMMIT_TASK_ID_ON, COMMIT_TASK_ID_OFF)
 DEFAULT_LOOP_MAX_SHIPS = 12
+DEFAULT_LANES = 1
 
 STORE_BEADS = "beads"
 STORE_VALUES = (STORE_BEADS,)
@@ -85,6 +86,7 @@ COMMAND_FIELDS = {
     "hook_tally": ("hook の集計", "直近30日の hook ごとの拒否の回数を出す"),
     "weekly_material": ("プロジェクトの集計", "週次の振り返りの材料。CANDIDATE で始まる行が当たり。会話の文面は出さない"),
     "size_budget": ("大きさの残り", "名指すファイルの上限までの残り。1行に パス<TAB>残り<TAB>上限"),
+    "lane_setup": ("並行の用意", "並行の作業ツリーを作成した直後に打つ用意（依存の導入など）"),
 }
 COMMAND_SETTABLE_KEYS = tuple(COMMAND_FIELDS)
 # 書けない設定の持ち主。--schema の readonly 欄はここから導く。set の対象には入れない。
@@ -95,6 +97,7 @@ READONLY_FIELDS = {
     "backup": ("バックアップ先", "台帳の記録を置くディレクトリ"),
     "base_branch": ("主ブランチ", "送り先の主ブランチの名前"),
     "loop_max_ships": ("連続で送る上限", "ループが続けて主ブランチへ送る件数の上限"),
+    "lanes": ("並行の上限", "1つの会話が並行に進めるタスクの上限。1 は並行なし"),
 }
 
 CONFIG_KEYS = (
@@ -117,6 +120,8 @@ CONFIG_KEYS = (
     "commit_task_id",
     "flow",
     "loop_max_ships",
+    "lanes",
+    "lane_setup",
 )
 
 # 廃止したキーと表。設定に残っていれば `ConfigError` で知らせる。
@@ -176,6 +181,8 @@ class Config:
     commit_task_id: str = COMMIT_TASK_ID_ON
     flow: str = FLOW_SCRIPT
     loop_max_ships: int = DEFAULT_LOOP_MAX_SHIPS
+    lanes: int = DEFAULT_LANES
+    lane_setup: str | None = None
     written: frozenset = frozenset()
     repos: tuple[RepoEntry, ...] = ()
 
@@ -378,11 +385,11 @@ def _config_from_values(source: str, entries: list[tuple[int, str, str]]) -> Con
     return build_config(source, values, repos)
 
 
-def _loop_max_ships(source: str | None, text: str | None, default: int) -> int:
+def _positive_int(source: str | None, key: str, text: str | None, default: int) -> int:
     if text is None:
         return default
     if not re.fullmatch(r"[0-9]+", text) or int(text) < 1:
-        raise ConfigError(f"{source}: loop_max_ships の値 {text!r} が 1 以上の整数の文字列でない")
+        raise ConfigError(f"{source}: {key} の値 {text!r} が 1 以上の整数の文字列でない")
     return int(text)
 
 
@@ -408,7 +415,9 @@ def build_config(source: str | None, values: dict[str, str | None], repos: tuple
         shell_write_guard=values.get(SHELL_WRITE_GUARD_KEY) or defaults.shell_write_guard,
         commit_task_id=values.get(COMMIT_TASK_ID_KEY) or defaults.commit_task_id,
         flow=FLOW_SCRIPT if values.get(FLOW_KEY) == FLOW_SKILLS else values.get(FLOW_KEY) or defaults.flow,
-        loop_max_ships=_loop_max_ships(source, values.get("loop_max_ships"), defaults.loop_max_ships),
+        loop_max_ships=_positive_int(source, "loop_max_ships", values.get("loop_max_ships"), defaults.loop_max_ships),
+        lanes=_positive_int(source, "lanes", values.get("lanes"), defaults.lanes),
+        lane_setup=values.get("lane_setup"),
         written=frozenset(values),
         repos=repos,
     )
@@ -722,7 +731,7 @@ CONFIG_GROUPS = (
         "branch",
         "ブランチとコミット",
         "着手のブランチ・作業中の書き換え・送るときの件名",
-        (BRANCH_KEY, SHELL_WRITE_GUARD_KEY, COMMIT_TASK_ID_KEY),
+        (BRANCH_KEY, SHELL_WRITE_GUARD_KEY, COMMIT_TASK_ID_KEY, "lane_setup"),
     ),
     ConfigGroup(
         "material",
