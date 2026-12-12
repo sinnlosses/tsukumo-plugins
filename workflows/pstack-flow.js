@@ -1,7 +1,7 @@
 export const meta = {
   name: "pstack-flow",
   description: "flow=pstack で着手したタスク1件を、pstack の poteto-agent で 設計 → 実装 → 検証 のフェーズで進める（マージは呼んだ側が tw finish で行う）",
-  whenToUse: "tw config の flow が pstack で、tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直し、pstack の配置先の解決は呼ぶ側が済ませてから）",
+  whenToUse: "着手の流れ（CLAIMED の flow=）が pstack で、tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直し、pstack の配置先の解決は呼ぶ側が済ませてから）",
   phases: [
     { title: "Architect", detail: "poteto-agent がプレイブックの筋を辿り、architect で形を2つ描いて1つ選び、tw relay <ID> 設計 に書く。フェーズの数と並びは変えない" },
     { title: "Implement", detail: "poteto-agent 1体が ## やること のフェーズを順に実装し、フェーズごとに tw step と phase_result を打つ" },

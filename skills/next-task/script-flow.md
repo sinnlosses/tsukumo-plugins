@@ -1,4 +1,4 @@
-# ワークフロースクリプトの流れ（`tw config` の `flow` が `script`）
+# ワークフロースクリプトの流れ（着手の流れ〔`CLAIMED` の `flow=`〕が `script`）
 
 手順4で着手を登録したあと、plugin のワークフロースクリプト `task-flow` で実装・レビュー・振り返りを進め、完了の通知を受けてマージする。
 `Workflow` を呼べるのはメインだけで、委譲先には呼べない。ワークフロースクリプトの `args`・戻り値・`lap` は plugin の README「ワークフロースクリプト `workflows/task-flow.js`」。
@@ -18,7 +18,7 @@
 
 2. **プログレスバーを渡す**: 手順1a で計画を書き直したなら、確定した `tw plan-phases T-xxx --through 計画` の JSON を手順3に使う（手順1a で `work_plan` に渡し済みなので、渡し直さない）。書き直していなければ、`tw plan-phases T-xxx` の第3列の JSON をそのまま `work_plan` に渡す（`delegatedRange` つき）。`phases` の要素はフェーズの id と名前の `{id, name}` で、id は `tw plan-phases` だけが生む。同じ JSON の `phases` を手順3で Workflow の `phaseIds` にも渡す（メインが id を作らない・書き換えない）。ここで `phases` に `impl-` で始まる id が無く `impl` だけなら、計画の範囲が未確定なので手順1a へ戻る（ワークフロースクリプトの起動も拒まれる）。
    再開なら `--through` で、`steps` の並びで `from` の手前のフェーズまでを済ませた位置にする（手前が `implement` なら `実装`、`accept` なら `レビュー`、`retrospect` なら `振り返り`、独自のフェーズならそのスキルの全名）。
-   `flow` が `script` なので、`tw plan-phases` の `delegatedRange` は実装のフェーズに続くレビュー・振り返りまで含み、そのフェーズの agent が `phase_result` で帯を進める。
+   着手の流れが `script` なので、`tw plan-phases` の `delegatedRange` は実装のフェーズに続くレビュー・振り返りまで含み、そのフェーズの agent が `phase_result` で帯を進める。
 
 3. **ワークフロースクリプトを呼ぶ**: `Workflow` に、plugin の名前を接頭辞にしたワークフロースクリプトの名前（plugin の README「ワークフロースクリプト」の「呼び方」）を渡す。読めなければ `scriptPath` に、この plugin の `workflows/task-flow.js` の絶対パスを渡す。`args`:
    - `taskId`: タスクの ID

@@ -216,6 +216,7 @@ def cmd_plan_phases(
     steps = (*tw_config.script_steps(toplevel, config, candidates), taskfile.STEP_SHIP)
     titles = {c.value: c.title for c in candidates}
     skipped_names = tuple(x.strip() for x in skipped.split(",") if x.strip()) if skipped else ()
+    difficulty = next(iter(beads.attribute_values(issue, beads.DIFFICULTY_KEY)), None)
     result, error = taskfile.work_plan_phases(
         specs,
         flow,
@@ -226,7 +227,7 @@ def cmd_plan_phases(
         skipped_names,
         widen_range=True,
         titles=titles,
-        task_flow=config.flow,
+        task_flow=layout.resolve_task_flow(config.flow, difficulty),
     )
     if result is None:
         print(f"NO_PHASE\t{shown}\t{error}")

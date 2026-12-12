@@ -1,4 +1,4 @@
-# pstack 流の流れ（`tw config` の `flow` が `pstack`）
+# pstack 流の流れ（着手の流れ〔`CLAIMED` の `flow=`〕が `pstack`）
 
 手順4で着手を登録したあと、plugin のワークフロースクリプト `pstack-flow` で 設計 → 実装 → 検証 を進め、完了の通知を受けてマージする。
 レビュー役と1件ごとの振り返りは走らせない。PR は作らない。形の正典は tsukumo の ADR 0107（`docs/architecture/adr/0107-pstack-task-flow.md`）。

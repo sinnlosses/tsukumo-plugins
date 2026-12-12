@@ -90,7 +90,8 @@ def test_cycle_done_ship_and_dropped() -> None:
         c = new(main_path, "見送る")
 
         r = run_task(wt1, "claim", a)
-        check("既定の枝の設定なら feature/T-xxx を切る", r.stdout.strip().endswith(f"branch=feature/{a}"), r.stdout)
+        claimed = next((l.split("\t") for l in r.stdout.splitlines() if l.startswith("CLAIMED\t")), [])
+        check("既定の枝の設定なら feature/T-xxx を切る", f"branch=feature/{a}" in claimed[3:4], r.stdout)
         shown = run_task(wt1, "show", a).stdout
         body = shown.split("---\n", 2)[2].replace("## やること\n", "## やること\n\n### 1. 書く\n")
         r = run_task(wt1, "edit", a, "--body-file", "-", stdin=body)

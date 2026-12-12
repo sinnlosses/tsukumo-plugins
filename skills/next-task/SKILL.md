@@ -64,11 +64,11 @@ metadata:
 
    | 出力 | すること |
    | --- | --- |
-   | `CLAIMED` | 手順5へ。`branch=` が作業する枝 |
+   | `CLAIMED` | 手順5へ。`branch=` が作業する枝、`flow=` が流れ |
    | `TAKEN`・`NOT_READY` | 先を越された・状態が変わった。手順1から別の1件を選び直す（3回続いたら止まる） |
    | `DIRTY`・`UNSHIPPED`・`INVALID`・`GIT_READ_ONLY` | `${CLAUDE_SKILL_DIR}/start-stopped.md` の「手順4の表の残り」に従って終了する |
 
-5. **流れを選ぶ**: `HOLD` を選んだなら `${CLAUDE_SKILL_DIR}/hold.md`。ほかは上の `tw config` の `flow` の値で分ける。`script` なら `${CLAUDE_SKILL_DIR}/script-flow.md`、`pstack` なら `${CLAUDE_SKILL_DIR}/pstack-flow.md` に従う。
+5. **流れを選ぶ**: `HOLD` を選んだなら `${CLAUDE_SKILL_DIR}/hold.md`。ほかは `CLAIMED` の行の `flow=` で分ける。`script` なら `${CLAUDE_SKILL_DIR}/script-flow.md`、`pstack` なら `${CLAUDE_SKILL_DIR}/pstack-flow.md` に従う。
 
 ## マージ
 

@@ -106,7 +106,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 
 ## ワークフロースクリプト `workflows/pstack-flow.js`
 
-`tw config` の `flow` が `pstack` のとき、着手が登録されたタスク1件を 設計（`architect`）→ 実装（`impl-<n>`）→ 検証（`verify`）のフェーズで進めるワークフロースクリプト。
+着手の流れ（`CLAIMED` の `flow=`）が `pstack` のとき、着手が登録されたタスク1件を 設計（`architect`）→ 実装（`impl-<n>`）→ 検証（`verify`）のフェーズで進めるワークフロースクリプト。
 `task-flow.js` とは別のファイルで、`flow` を `script` に戻せば今の流れに戻る。マージ（`tw finish`）はフェーズにせず呼んだ側が打ち、PR は作らない。レビュー役と1件ごとの振り返りは走らせない。
 `agent()` はすべて `agentType: "pstack:poteto-agent"` で起こし、`model: "opus"`・`effort: "xhigh"` を毎回渡す。`model: "fable"`・`effort: "high"` で起こすのは2つの場合だけで、同じ依頼で opus が2回 `null` を返したときの起こし直しと、検証の2回目の直し（実装と1回目の直しが opus で `FAIL` になったあと。`null` を待たずに fable で起こす）。
 依頼文の1行目は `Read <pstackRoot>/skills/poteto-mode/worker.md before anything else.` で、続けて `poteto-mode` の `SKILL.md`・プレイブック・`docs/harness/claude-code.md` の絶対パスを書き、tsukumo の口（`phase_result` の `step`・`tw step`・`tw verify`・`tw relay`・`SendMessage({ to: "main" })`・`StructuredOutput`）と「Agent で別の agent を起こさない」を依頼文の「基準」に書く。

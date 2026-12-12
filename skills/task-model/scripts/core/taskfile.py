@@ -579,7 +579,7 @@ STEP_RETRO = "retrospect"
 STEP_SHIP = "ship"
 STEP_ARCHITECT = "architect"
 STEP_VERIFY = "verify"
-# pstack 流（設定の flow = pstack）のフェーズの並び。レビュー・振り返りは出さない
+# pstack 流（`layout.resolve_task_flow` が pstack に解いたタスク）のフェーズの並び。レビュー・振り返りは出さない
 PSTACK_STEP_NAMES = (STEP_ARCHITECT, STEP_IMPLEMENT, STEP_VERIFY, STEP_SHIP)
 # ワークフロースクリプトのフェーズの名前。この4つのほかは名前がそのままプログレスバーのフェーズの名前になる
 DEFAULT_STEP_NAMES = (STEP_IMPLEMENT, STEP_ACCEPT, STEP_RETRO, STEP_SHIP)
@@ -625,7 +625,7 @@ def work_plan_phases(
     `also` は並列のまとまりの中で、`through` の後ろにあるが先に済んだフェーズの番号。
     `steps` はフェーズの名前（旧いスキルの全名も短い名前に読む）で、空なら `DEFAULT_STEP_NAMES` の順。`skipped` は済んだフェーズのうち飛ばしたフェーズの名前。
     `widen_range` が真なら、範囲が確定しているとき、実装の直後に続くレビュー・振り返りのフェーズも `delegatedRange` の `count` に数える。
-    `task_flow`（設定の `flow`。`flow` の `delegate`／`main` とは別）が `pstack` なら `steps`・`titles`・`widen_range` を読まず、
+    `task_flow`（`layout.resolve_task_flow` で解いたタスクの流れ。`flow` の `delegate`／`main` とは別）が `pstack` なら `steps`・`titles`・`widen_range` を読まず、
     `architect`・`impl-<n>`・`verify`・`ship` の並び（計画が要るときは `plan` を設計の前）にし、`delegatedRange` は設計から検証まで
     （`first` は設計の位置、`count` は実装のフェーズの数 + 2）。レビュー・振り返りのフェーズは出さない。
     `titles` は独自のフェーズ（`workflow-step` の印のあるスキル）の全名 → フェーズの名前。`steps` の値が `titles` にあれば id が全名・名前が

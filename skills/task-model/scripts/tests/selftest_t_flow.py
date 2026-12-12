@@ -112,12 +112,17 @@ def _config_rows(repo: str) -> dict[str, list[str]]:
 
 
 def test_config_flow_values() -> None:
-    say("自己テスト: 設定の欄 flow の既定は script・値は script と pstack で、skills は script として読み、set は拒む。steps の候補は常にワークフロースクリプトのフェーズ")
+    say("自己テスト: 設定の欄 flow の既定は script・値は script と pstack と by-difficulty で、skills は script として読み、set は拒む。steps の候補は常にワークフロースクリプトのフェーズ")
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "flow")
         flow = _schema_key(repo, "flow")
-        check("flow の既定は script で、選択肢は script・pstack",
-              flow["default"] == "script" and [v["value"] for v in flow["values"]] == ["script", "pstack"], repr(flow))
+        check("flow の既定は script で、選択肢は script・pstack・by-difficulty",
+              flow["default"] == "script"
+              and [v["value"] for v in flow["values"]] == ["script", "pstack", "by-difficulty"], repr(flow))
+        by_difficulty = flow["values"][-1]
+        check("by-difficulty の名前と説明は 難しさで分ける・difficulty が opus は pstack 流、ほかは script 流",
+              (by_difficulty["label"], by_difficulty["description"])
+              == ("難しさで分ける", "difficulty が opus は pstack 流、ほかは script 流"), repr(by_difficulty))
         steps = _schema_key(repo, "steps")
         check("steps の候補と既定は implement・accept・retrospect",
               [v["value"] for v in steps["values"]] == ["implement", "accept", "retrospect"]
@@ -131,7 +136,13 @@ def test_config_flow_values() -> None:
         check("flow を pstack にできる", pstack.returncode == 0 and pstack.stdout.strip() == "SET\tflow\tpstack",
               pstack.stdout + pstack.stderr)
         check("tw config --schema の flow の候補に pstack が出る",
-              [v["value"] for v in _schema_key(repo, "flow")["values"]] == ["script", "pstack"])
+              "pstack" in [v["value"] for v in _schema_key(repo, "flow")["values"]])
+        by_difficulty_set = run_task(repo, "config", "set", "flow", "by-difficulty")
+        check("flow を by-difficulty にできる",
+              by_difficulty_set.returncode == 0 and by_difficulty_set.stdout.strip() == "SET\tflow\tby-difficulty",
+              by_difficulty_set.stdout + by_difficulty_set.stderr)
+        check("そのときの tw config の flow の行は by-difficulty",
+              _config_rows(repo)["flow"][1] == "by-difficulty", repr(_config_rows(repo).get("flow")))
         run_task(repo, "config", "set", "flow", "script")
         set_steps = run_task(repo, "config", "set", "steps", '["implement","accept"]')
         check("steps にワークフロースクリプトのフェーズの名前を書ける", set_steps.returncode == 0, set_steps.stdout + set_steps.stderr)
@@ -289,8 +300,10 @@ def _groups_schema_problem(schema: dict) -> str | None:
         return "欄が群ごとに決まった並びで続いていない"
     if {k["key"] for k in keys} != {*layout.SETTABLE_KEYS, *layout.READONLY_FIELDS}:
         return "欄の集合が SETTABLE_KEYS と READONLY_FIELDS の和と違う"
-    if next(k for k in keys if k["key"] == "steps").get("when") != {"key": "flow", "values": [layout.FLOW_SCRIPT]}:
-        return "steps の when が flow の script を指さない"
+    if next(k for k in keys if k["key"] == "steps").get("when") != {
+        "key": "flow", "values": [layout.FLOW_SCRIPT, layout.FLOW_BY_DIFFICULTY]
+    }:
+        return "steps の when が flow の script と by-difficulty を指さない"
     if any(k.get("off") != layout.NO_COMMAND for k in keys if k.get("kind") == "command"):
         return "off が なし でないコマンドの欄がある"
     return None
@@ -317,7 +330,7 @@ def _descriptions_problem(schema: dict) -> str | None:
 
 
 def test_config_schema_groups() -> None:
-    say("自己テスト: config --schema は欄を決まった5群に分けて群の表の順・群の中の決まった並びで出し、steps は流れが script のときだけ使い、コマンドの欄は なし を打たない値に持つ。欄の説明は決まり文句を群の注へ移して表示幅 36 以下")
+    say("自己テスト: config --schema は欄を決まった5群に分けて群の表の順・群の中の決まった並びで出し、steps は流れが script と by-difficulty のときだけ使い、コマンドの欄は なし を打たない値に持つ。欄の説明は決まり文句を群の注へ移して表示幅 36 以下")
     with tempfile.TemporaryDirectory() as tmp:
         repo = _make_config_doctor_repo(tmp, "schema-groups")
         schema = json.loads(run_task(repo, "config", "--schema").stdout)
@@ -696,8 +709,61 @@ def test_flow_journal_pstack_labels() -> None:
           lines and lines[0] == "REJECTED_RUNS\t1\t1", repr(lines))
 
 
+def _claimed_last_column(stdout: str) -> str | None:
+    line = next((l for l in stdout.splitlines() if l.startswith("CLAIMED\t")), None)
+    return line.split("\t")[-1] if line is not None else None
+
+
+def _phase_ids(stdout: str) -> list[str]:
+    line = next((l for l in stdout.splitlines() if l.startswith("PHASES\t")), None)
+    phases = json.loads(line.split("\t", 2)[2])["phases"] if line is not None else []
+    return [p["id"] for entry in phases for p in (entry if isinstance(entry, list) else [entry])]
+
+
+_OUT_OF_VOCABULARY_DIFFICULTY = "gpt"
+_RESOLVED_FLOWS = {
+    "script": {"haiku": "script", "sonnet": "script", "opus": "script", None: "script", "gpt": "script"},
+    "pstack": {"haiku": "pstack", "sonnet": "pstack", "opus": "pstack", None: "pstack", "gpt": "pstack"},
+    "by-difficulty": {"haiku": "script", "sonnet": "script", "opus": "pstack", None: "script", "gpt": "script"},
+}
+
+
+def test_resolve_task_flow_table() -> None:
+    say("layout.resolve_task_flow: script・pstack は difficulty によらずそのまま、by-difficulty は opus だけ pstack で、ほか・無い・語彙の外は script")
+    check("表の行は設定に書ける flow の値のすべて", set(_RESOLVED_FLOWS) == set(layout.FLOW_SETTING_VALUES), repr(layout.FLOW_SETTING_VALUES))
+    columns = {*taskfile.DIFFICULTY_VALUES, None, _OUT_OF_VOCABULARY_DIFFICULTY}
+    for config_flow, row in _RESOLVED_FLOWS.items():
+        check(f"{config_flow} の行の列は difficulty の語彙・None・語彙の外", set(row) == columns, repr(sorted(map(str, row))))
+        for difficulty, want in row.items():
+            got = layout.resolve_task_flow(config_flow, difficulty)
+            check(f"{config_flow} × {difficulty!r} は {want}", got == want, repr(got))
+
+
+def test_by_difficulty_claim_and_plan_phases() -> None:
+    say("flow = by-difficulty: opus のタスクは claim の記録と CLAIMED の flow= が pstack で plan-phases は設計・検証の並び、sonnet・haiku は script でレビュー・振り返りの並び")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", extra=f'flow = "{layout.FLOW_BY_DIFFICULTY}"\n')
+        tasks = {"T-140": ("opus", "pstack"), "T-141": ("sonnet", "script"), "T-142": ("haiku", "script")}
+        for task_id, (difficulty, _flow) in tasks.items():
+            commit_task(main_path, taskfile.Task(task_id, f"難しさ {difficulty}", "todo", difficulty, "Y", (), PLANNED_BODY))
+        pstack_ids = {taskfile.ID_ARCHITECT, taskfile.ID_VERIFY}
+        script_ids = {taskfile.ID_ACCEPT, taskfile.ID_RETRO}
+        for task_id, (difficulty, flow) in tasks.items():
+            claimed = run_task(wt1, "claim", task_id)
+            recorded = [r.get("flow") for r in flow_rows(wt1) if r.get("event") == "claim" and r.get("task") == task_id]
+            check(f"{difficulty} のタスクの claim は台帳の flow が {flow}", recorded == [flow], repr(recorded))
+            check(f"{difficulty} のタスクの CLAIMED の行の最後の列は flow={flow}",
+                  _claimed_last_column(claimed.stdout) == f"flow={flow}", claimed.stdout + claimed.stderr)
+            phases = run_task(wt1, "plan-phases", task_id)
+            ids = set(_phase_ids(phases.stdout))
+            want, absent = (pstack_ids, script_ids) if flow == "pstack" else (script_ids, pstack_ids)
+            check(f"{difficulty} のタスクの plan-phases は {sorted(want)} を持ち {sorted(absent)} を持たない",
+                  want <= ids and not ids & absent, phases.stdout + phases.stderr)
+            run_task(wt1, "release", task_id)
+
+
 def test_claim_records_flow_and_old_claim_reads_script() -> None:
-    say("tw claim: 着手の出来事に設定の flow を欄 flow で残し、欄の無い旧い claim は metrics.flow_of が script と読む")
+    say("tw claim: 着手の出来事に解いた flow を欄 flow で残して CLAIMED の行の末尾に flow= を出し、欄の無い旧い claim は metrics.flow_of が script と読む")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp)
         for n in (120, 121):
@@ -713,18 +779,24 @@ def test_claim_records_flow_and_old_claim_reads_script() -> None:
             git(wt1, "merge", "-q", "--ff-only", "main")
 
         set_flow("pstack")
-        run_task(wt1, "claim", "T-120")
+        claimed = run_task(wt1, "claim", "T-120")
         check("flow = pstack の設定で claim の行に flow が pstack",
               [r.get("flow") for r in claims_of("T-120")] == ["pstack"], repr(claims_of("T-120")))
+        check("flow = pstack の設定で CLAIMED の行の最後の列は flow=pstack",
+              _claimed_last_column(claimed.stdout) == "flow=pstack", claimed.stdout + claimed.stderr)
         run_task(wt1, "release", "T-120")
         set_flow("script")
-        run_task(wt1, "claim", "T-120")
+        claimed = run_task(wt1, "claim", "T-120")
         check("同じタスクの2回目の claim は script（flow の違う2回）",
               [r.get("flow") for r in claims_of("T-120")] == ["pstack", "script"], repr(claims_of("T-120")))
+        check("flow = script の設定で CLAIMED の行の最後の列は flow=script",
+              _claimed_last_column(claimed.stdout) == "flow=script", claimed.stdout + claimed.stderr)
         run_task(wt1, "release", "T-120")
-        run_task(wt1, "claim", "T-121")
+        claimed = run_task(wt1, "claim", "T-121")
         check("flow = script の設定で別のタスクを claim しても行は flow が script",
               [r.get("flow") for r in claims_of("T-121")] == ["script"], repr(claims_of("T-121")))
+        check("そのときの CLAIMED の行の最後の列も flow=script",
+              _claimed_last_column(claimed.stdout) == "flow=script", claimed.stdout + claimed.stderr)
         run_task(wt1, "release", "T-121")
 
     base = datetime.now(timezone.utc).replace(microsecond=0)
@@ -943,6 +1015,8 @@ TESTS = (
     test_flow_result_writes_relays_and_releases,
     test_flow_result_writes_journal_stages,
     test_flow_journal_pstack_labels,
+    test_resolve_task_flow_table,
+    test_by_difficulty_claim_and_plan_phases,
     test_claim_records_flow_and_old_claim_reads_script,
     test_metrics_flow_filter,
     test_metrics_counts_flow_stage_once,

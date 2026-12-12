@@ -99,9 +99,10 @@ def cmd_claim(toplevel: str, task_id: str) -> None:
     ledger.mark_open_claim(shown, cwd=toplevel)
     _snapshot_work_main_dirty(toplevel, shown, plan_body)
     _install_ref_guard(toplevel)
-    tw_base.record(toplevel, "claim", shown, issue, flow=layout.read_config(toplevel).flow)
+    flow = layout.resolve_task_flow(layout.read_config(toplevel).flow, task.difficulty)
+    tw_base.record(toplevel, "claim", shown, issue, flow=flow)
     _claim_branch_out(
-        toplevel, shown, branch_setting, base, branch_after_sync, f"beads:{bd_id}",
+        toplevel, shown, branch_setting, base, branch_after_sync, f"beads:{bd_id}", flow,
     )
     tw_base.print_lines(trk.after([bd_id]))
 
@@ -307,18 +308,19 @@ def _claim_preflight(toplevel: str) -> tuple[str, str]:
 
 
 def _claim_branch_out(
-    toplevel: str, task_id: str, branch_setting: str, base: str, branch_after_sync: str, where: str
+    toplevel: str, task_id: str, branch_setting: str, base: str, branch_after_sync: str, where: str, flow: str
 ) -> None:
-    """印を立てたあと、設定なら作業ブランチを切って `CLAIMED` を出す（`where` は3列目）。"""
+    """印を立てたあと、設定なら作業ブランチを切って `CLAIMED` を1行で出す（`where` は3列目、`flow` は末尾の列）。"""
     if branch_setting in ("既定", "作業ブランチを切る"):
         feature_branch = f"{layout.FEATURE_BRANCH_PREFIX}{task_id}"
         r = tw_base.run_git(toplevel, ["checkout", "-b", feature_branch, base])
         if r.returncode != 0:
-            print(f"CLAIMED\t{task_id}\t{where}\tbranch=(切れない: {r.stderr.strip()})")
+            reason = (r.stderr.strip().splitlines() or [""])[0]
+            print(f"CLAIMED\t{task_id}\t{where}\tbranch=(切れない: {reason})\tflow={flow}")
             return
-        print(f"CLAIMED\t{task_id}\t{where}\tbranch={feature_branch}")
+        print(f"CLAIMED\t{task_id}\t{where}\tbranch={feature_branch}\tflow={flow}")
     else:
-        print(f"CLAIMED\t{task_id}\t{where}\tbranch={branch_after_sync}")
+        print(f"CLAIMED\t{task_id}\t{where}\tbranch={branch_after_sync}\tflow={flow}")
 
 
 def _prepare_work_tree(toplevel: str, shown: str, plan_body: str) -> None:

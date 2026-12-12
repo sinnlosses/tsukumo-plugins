@@ -57,7 +57,10 @@ FLOW_KEY = "flow"
 FLOW_SKILLS = "skills"  # 旧い値。読むときは `FLOW_SCRIPT` として扱う
 FLOW_SCRIPT = "script"
 FLOW_PSTACK = "pstack"
-FLOW_VALUES = (FLOW_SCRIPT, FLOW_PSTACK)
+FLOW_VALUES = (FLOW_SCRIPT, FLOW_PSTACK)  # 解いた流れ（`resolve_task_flow` の戻り値）
+FLOW_BY_DIFFICULTY = "by-difficulty"
+FLOW_SETTING_VALUES = (*FLOW_VALUES, FLOW_BY_DIFFICULTY)  # 設定の `flow` に書ける値
+PSTACK_DIFFICULTY = "opus"  # taskfile.DIFFICULTY_VALUES の1つ（layout は taskfile を import できない）
 SHELL_WRITE_GUARD_TW = "tw"
 SHELL_WRITE_GUARD_PROJECT = "project"
 SHELL_WRITE_GUARD_VALUES = (SHELL_WRITE_GUARD_TW, SHELL_WRITE_GUARD_PROJECT)
@@ -417,13 +420,23 @@ def build_config(source: str | None, values: dict[str, str | None], repos: tuple
         raise ConfigError(
             f"{source}: {COMMIT_TASK_ID_KEY} の値 {config.commit_task_id!r} は {' / '.join(COMMIT_TASK_ID_VALUES)} のどちらか"
         )
-    if config.flow not in FLOW_VALUES:
-        raise ConfigError(f"{source}: {FLOW_KEY} の値 {config.flow!r} は {' / '.join(FLOW_VALUES)} だけ")
+    if config.flow not in FLOW_SETTING_VALUES:
+        raise ConfigError(f"{source}: {FLOW_KEY} の値 {config.flow!r} は {' / '.join(FLOW_SETTING_VALUES)} だけ")
     if config.github_project is not None and config.project_owner_number is None:
         raise ConfigError(f"{source}: github_project の値 {config.github_project!r} が \"<owner>/<番号>\" の形でない")
     if config.tracker == "github" and config.github_project is None:
         raise ConfigError(f"{source}: tracker = \"github\" には github_project = \"<owner>/<番号>\" が要る")
     return config
+
+
+def resolve_task_flow(config_flow: str, difficulty: str | None) -> str:
+    """タスクを進める流れ（`FLOW_VALUES` の1つ）。`config_flow` は `read_config` が検査した設定の `flow`。
+
+    `by-difficulty` のときだけ `difficulty` で分け、`PSTACK_DIFFICULTY` は pstack 流、ほか（無い・語彙の外も）は script 流。
+    """
+    if config_flow == FLOW_BY_DIFFICULTY:
+        return FLOW_PSTACK if difficulty == PSTACK_DIFFICULTY else FLOW_SCRIPT
+    return config_flow
 
 
 # --- 設定の欄の形（`tw config --schema`）と書く口（`tw config set`） -----------------
@@ -638,7 +651,7 @@ def config_entries(project_root: str | None, home: str | None = None, plugin: tu
     }
 
 
-# ワークフロースクリプト（`workflows/task-flow.js`）のフェーズ。`flow` が `script` のときの `steps` の候補で、マージはワークフロースクリプトのフェーズにしない。
+# ワークフロースクリプト（`workflows/task-flow.js`）のフェーズ。script 流に解いたタスクの `steps` の候補で、マージはワークフロースクリプトのフェーズにしない。
 SCRIPT_STEPS = (
     ("implement", "実装", "`## やること` のフェーズを順に実装する"),
     ("accept", "レビュー", "レビュー役が判定し、差し戻しを回す"),
@@ -738,6 +751,7 @@ def config_schema(project_root: str | None, home: str | None = None, plugin: tup
             "values": [
                 {"value": FLOW_SCRIPT, "label": "ワークフロースクリプト", "description": "plugin の workflows/task-flow.js を Workflow で呼ぶ"},
                 {"value": FLOW_PSTACK, "label": "pstack 流", "description": "設計 → 実装 → 検証 → マージ。1件ごとの振り返りが無い"},
+                {"value": FLOW_BY_DIFFICULTY, "label": "難しさで分ける", "description": "difficulty が opus は pstack 流、ほかは script 流"},
             ],
         },
         {
@@ -750,7 +764,7 @@ def config_schema(project_root: str | None, home: str | None = None, plugin: tup
                 {"value": c.value, "label": c.label, "title": c.title, "description": c.description}
                 for c in (*script_step_candidates(), *step_candidates(project_root, home, plugin))
             ],
-            "when": {"key": FLOW_KEY, "values": [FLOW_SCRIPT]},
+            "when": {"key": FLOW_KEY, "values": [FLOW_SCRIPT, FLOW_BY_DIFFICULTY]},
         },
         {
             "key": SHELL_WRITE_GUARD_KEY,
@@ -864,8 +878,8 @@ def config_text_with(text: str, key: str, value: str, label: str = CONFIG_PATH) 
             raise ConfigValueError(f"{key} の値は {' / '.join(COMMIT_TASK_ID_VALUES)} のどちらか: {value!r}")
         quoted = json.dumps(value, ensure_ascii=False)
     elif key == FLOW_KEY:
-        if value not in FLOW_VALUES:
-            raise ConfigValueError(f"{key} の値は {' / '.join(FLOW_VALUES)} だけ: {value!r}")
+        if value not in FLOW_SETTING_VALUES:
+            raise ConfigValueError(f"{key} の値は {' / '.join(FLOW_SETTING_VALUES)} だけ: {value!r}")
         quoted = json.dumps(value)
     else:
         try:
