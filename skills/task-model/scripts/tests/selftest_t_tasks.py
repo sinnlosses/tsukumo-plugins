@@ -845,7 +845,48 @@ def test_lane_reservation() -> None:
               and lanes.lane_of_run("run2", wt1) is not None)
 
 
+def test_lane_redirect() -> None:
+    say("task.py: 起点から ID を渡したレーンのタスクは、cwd を変えずレーンの作業ツリーを対象に動く")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, wt2 = make_repo(os.path.join(tmp, "a"))
+        commit_task(main_path, taskfile.Task("T-100", "並行", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-101", "並行でない", "todo", "sonnet", "Y", (), BODY))
+        lane = os.path.join(os.path.realpath(os.path.join(tmp, "a")), "t-100")
+        run_task(wt1, "claim", "T-100", "--lane")
+        run_task(wt1, "claim", "T-101")
+
+        def same(label: str, *args: str) -> None:
+            from_origin = run_task(wt1, *args)
+            from_lane = run_task(lane, *args)
+            check(label, from_origin.returncode == from_lane.returncode == 0 and from_origin.stdout == from_lane.stdout
+                  and not from_origin.stdout.startswith("NOT_OWNER"), from_origin.stdout + from_origin.stderr + "|" + from_lane.stdout)
+
+        same("起点からの plan-check がレーンからと同じ出力", "plan-check", "T-100")
+        same("起点からの plan-phases がレーンからと同じ出力", "plan-phases", "T-100", "--through", "計画")
+        same("起点からの relay がレーンからと同じ出力", "relay", "T-100", "再開")
+        r = run_task(wt2, "plan-check", "T-100")
+        check("起点でもレーンでもない作業ツリーからは今までどおり NOT_OWNER",
+              r.returncode == 4 and r.stdout.strip() == "NOT_OWNER\tT-100", r.stdout + r.stderr)
+        r = run_task(wt1, "plan-check", "T-101")
+        check("レーンでないタスクは起点のままで動く", r.returncode == 0 and not r.stdout.startswith("NOT_OWNER"), r.stdout + r.stderr)
+        r = run_task(wt1, "release", "T-100")
+        check("起点からの release がレーン側の着手を消す",
+              r.returncode == 0 and ledger.open_claims(lane) == [] and ledger.open_claims(wt1) == ["T-101"], r.stdout + r.stderr)
+
+        lanes.write_lane("T-7", lane, os.path.join(tmp, "gone"), "t-7", wt1)
+        lanes.write_lane("T-8", lane, wt1, "t-8", wt1)
+        lanes.write_lane("T-9", os.path.join(tmp, "no-lane"), wt1, "t-9", wt1)
+        real = os.path.realpath
+        check("redirect_target: 登録なしは今のまま", lanes.redirect_target("T-1", wt1) == wt1)
+        check("redirect_target: 起点からはレーンへ", real(lanes.redirect_target("T-8", wt1)) == real(lane))
+        check("redirect_target: 起点が消えていれば無関係の作業ツリーからもレーンへ", real(lanes.redirect_target("T-7", wt2)) == real(lane))
+        check("redirect_target: 起点が残っていて無関係なら今のまま", lanes.redirect_target("T-8", wt2) == wt2)
+        check("redirect_target: レーンの中からは今のまま", lanes.redirect_target("T-8", lane) == lane)
+        check("redirect_target: レーンの作業ツリーが無ければ今のまま", lanes.redirect_target("T-9", wt1) == wt1)
+
+
 TESTS = (
+    test_lane_redirect,
     test_claim_lane,
     test_lane_reservation,
     test_lane_registry_and_path,

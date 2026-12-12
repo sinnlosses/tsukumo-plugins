@@ -50,6 +50,20 @@ def read_lane(task_id: str, cwd: str | None = None) -> Lane | None:
         return None
 
 
+def redirect_target(task_id: str, toplevel: str) -> str:
+    """起点の作業ツリー（起点が消えていれば無関係の作業ツリーも）から打たれたレーンのタスクの対象を、レーンの作業ツリーへ差し替える。
+    登録簿が読めない・レーンの作業ツリーが無い・レーンの中や無関係の作業ツリーからのときは `toplevel` のまま。"""
+    try:
+        lane = read_lane(task_id, toplevel)
+    except Exception:
+        return toplevel
+    if lane is None or not os.path.isdir(lane.worktree):
+        return toplevel
+    if not os.path.isdir(lane.origin) or os.path.realpath(lane.origin) == os.path.realpath(toplevel):
+        return lane.worktree
+    return toplevel
+
+
 def lanes_of_origin(origin_worktree: str, cwd: str | None = None) -> list[Lane]:
     """`origin_worktree` を起点にするレーン（タスクIDの順）。"""
     d = _dir(cwd)

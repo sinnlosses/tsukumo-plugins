@@ -30,6 +30,7 @@ import beads
 import commit_guard
 import handback_guard
 import lane_hook
+import lanes
 import lap_hook
 import layout
 import gitinfo
@@ -590,6 +591,7 @@ def main(argv: list[str] | None = None) -> None:
     except gitinfo.GitCommandError as e:
         print(str(e), file=sys.stderr)
         raise SystemExit(1)
+    toplevel = _retarget(args, toplevel)
 
     if args.command not in ("config-doctor", "land"):
         refusal = tw_base.format_refusal(toplevel, registry=args.command in ("verify", "verify-check"))
@@ -622,6 +624,14 @@ def main(argv: list[str] | None = None) -> None:
             "（Claude Code は sandbox.excludedCommands に tw を足す）"
         )
         raise SystemExit(11)
+
+
+def _retarget(args: argparse.Namespace, toplevel: str) -> str:
+    """起点の作業ツリーから ID を渡されたレーンのタスクは、cwd を変えずにレーンの作業ツリーを対象にする。"""
+    task_id = getattr(args, "task_id", None)
+    if isinstance(task_id, str) and args.command != "claim":
+        return lanes.redirect_target(task_id, toplevel)
+    return toplevel
 
 
 def _run(toplevel: str, args: argparse.Namespace) -> None:
