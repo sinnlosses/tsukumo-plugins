@@ -36,6 +36,33 @@ def test_finish_without_task_id_in_subject() -> None:
                   repr(subject) + r.stdout + r.stderr)
 
 
+def test_finish_from_origin_for_lane() -> None:
+    say("task.py flow-result・finish: 起点から ID を渡すと、レーンの変更を主ブランチへ入れ、起点は変わらない")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        commit_task(main_path, taskfile.Task("T-100", "並行で束ねる", "todo", "sonnet", "Y", (), BODY))
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        lane = r.stdout.splitlines()[0].rsplit("lane=", 1)[1] if "lane=" in r.stdout else ""
+        check("起点から --lane で着手できる", r.returncode == 0 and os.path.isdir(lane), r.stdout + r.stderr)
+        write(os.path.join(lane, "work.txt"), "x")
+        result_path = write(os.path.join(tmp, "result.md"), RESULT)
+        rel_result = os.path.relpath(result_path, wt1)
+        origin_state = lambda: (git(wt1, "rev-parse", "HEAD").stdout, git(wt1, "status", "--porcelain").stdout,
+                                git(wt1, "diff", "--cached", "--stat").stdout)
+        before = origin_state()
+        r = run_task(wt1, "flow-result", "T-100", "--json-file", "-", stdin=json.dumps({"stopped": False}))
+        check("起点からの flow-result が NOT_OWNER にならない", r.returncode == 0 and not r.stdout.startswith("NOT_OWNER"), r.stdout + r.stderr)
+        r = run_task(wt1, "finish", "T-100", "--result-file", rel_result, "--message", "T-100: 完了", "--add", "work.txt")
+        kinds = [l.split("\t", 1)[0] for l in r.stdout.splitlines()]
+        check("DONE → COMMITTED → SHIPPED で終了コード0",
+              r.returncode == 0 and [k for k in kinds if k in ("DONE", "COMMITTED", "SHIPPED")] == ["DONE", "COMMITTED", "SHIPPED"],
+              r.stdout + r.stderr)
+        check("レーンの変更が主ブランチに入る",
+              "T-100: 完了" in git(main_path, "log", "--oneline", "-3", "main").stdout
+              and git(main_path, "show", "main:work.txt").stdout == "x")
+        check("起点の作業ツリーの HEAD・状態・索引は変わらない", origin_state() == before, str(origin_state()))
+
+
 def test_finish_bundles_done_commit_ship() -> None:
     say("task.py finish: done・コミット・ship が順に並び、ファイルが無ければコミットしない")
     with tempfile.TemporaryDirectory() as tmp:
@@ -449,6 +476,7 @@ def test_finish_stops_on_change_after_accept() -> None:
 
 
 TESTS = (
+    test_finish_from_origin_for_lane,
     test_finish_stops_on_change_after_accept,
     test_finish_stops_on_unlanded_work_branch,
     test_finish_work_landed_sha,
