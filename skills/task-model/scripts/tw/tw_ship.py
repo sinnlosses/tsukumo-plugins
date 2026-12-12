@@ -13,6 +13,7 @@ import beads
 import fold
 import layout
 import gitinfo
+import lanes
 import ledger
 import repos
 import stamps
@@ -47,7 +48,7 @@ def cmd_ship(toplevel: str) -> None:
         released, not_closed = _close_shipped(toplevel)
         after = _after_send(toplevel, released, "NOTHING")
         print(f"NOTHING\t({base} に無いコミットが無い)")
-        tw_base.print_lines(not_closed + after)
+        tw_base.print_lines(not_closed + after + _retire_lanes(toplevel, base, released))
         return
 
     worktrees = gitinfo.list_worktrees(cwd=toplevel)
@@ -116,7 +117,70 @@ def cmd_ship(toplevel: str) -> None:
         f"\tverify={outcome.verify_state}{preship_note}\ttries={outcome.tries}\treleased={','.join(released) or '-'}"
         f"\t{branch_note}"
     )
-    tw_base.print_lines(submodule_lines + not_closed + after)
+    tw_base.print_lines(submodule_lines + not_closed + after + _retire_lanes(toplevel, base, released))
+
+
+def _retire_lanes(toplevel: str, base: str, released: list[str]) -> list[str]:
+    """閉じたタスクのレーンの作業ツリー・枝・登録簿を消し、`LANE_REMOVED`・`LANE_KEPT` の行を返す。
+    消せない理由（cwd がレーンの中・未コミットか未追跡が残る・枝が主ブランチに入っていない・git の拒否）は、マージが済んでいるので失敗にせず残す。"""
+    lines: list[str] = []
+    for task_id in released:
+        lane = lanes.read_lane(task_id, toplevel)
+        if lane is None:
+            continue
+        kept = _retire_one(lane, base)
+        lines.append(kept if kept is not None else f"LANE_REMOVED\t{task_id}\t{lane.worktree}")
+    return lines
+
+
+def _retire_one(lane: lanes.Lane, base: str) -> str | None:
+    """消せたら `None`、残したら `LANE_KEPT` の行。"""
+
+    def kept(reason: str) -> str:
+        return f"LANE_KEPT\t{lane.task_id}\t{lane.worktree}\t{reason}"
+
+    tree = os.path.realpath(lane.worktree)
+    try:
+        here = os.path.realpath(os.getcwd())
+    except OSError:
+        here = tree
+    if here == tree or here.startswith(tree + os.sep):
+        return kept("cwd がレーンの作業ツリーの中にある")
+    if not os.path.isdir(lane.worktree):
+        return kept("作業ツリーのディレクトリが無い")
+    own = tw_base.run_git(lane.worktree, ["status", "--porcelain"])
+    nested = tw_base.run_git(lane.worktree, ["submodule", "foreach", "--recursive", "--quiet", "git status --porcelain"])
+    if own.returncode != 0 or nested.returncode != 0:
+        return kept("作業ツリーの状態を読めない")
+    if own.stdout.strip() or nested.stdout.strip():
+        return kept("未コミットか未追跡のファイルが残っている")
+    base_tree = _lane_base_tree(lane)
+    if base_tree is None:
+        return kept("git を打てる作業ツリーが無い")
+    if tw_base.run_git(base_tree, ["merge-base", "--is-ancestor", lane.branch, base]).returncode != 0:
+        return kept(f"枝 {lane.branch} が {base} に入っていない")
+    reason = _remove_worktree(base_tree, lane.worktree)
+    if reason is not None:
+        return kept(reason)
+    # `-d` は git を打つ作業ツリーの HEAD への合流で判定するので、主ブランチを出している作業ツリーで打つ。
+    on_base = ship.find_base_worktree(gitinfo.list_worktrees(cwd=base_tree), os.path.realpath(lane.worktree), base)
+    deleted = tw_base.run_git(on_base.path if on_base is not None else base_tree, ["branch", "-d", lane.branch])
+    if deleted.returncode != 0:
+        lanes.delete_lane(lane.task_id, base_tree)
+        return kept(f"枝を残す: {_first_line(deleted.stderr)}")
+    lanes.delete_lane(lane.task_id, base_tree)
+    return None
+
+
+def _lane_base_tree(lane: lanes.Lane) -> str | None:
+    """git を打つ共有の作業ツリー。起点が在ればそれ、無ければ `git worktree list` の先頭（どちらもレーンの作業ツリー以外）。"""
+    lane_real = os.path.realpath(lane.worktree)
+    if os.path.isdir(lane.origin) and os.path.realpath(lane.origin) != lane_real:
+        return lane.origin
+    for tree in gitinfo.list_worktrees(cwd=lane.worktree):
+        if os.path.realpath(tree.path) != lane_real and os.path.isdir(tree.path):
+            return tree.path
+    return None
 
 
 def _sync_submodules(base_tree: str) -> list[str]:

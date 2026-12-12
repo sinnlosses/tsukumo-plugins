@@ -73,8 +73,9 @@ def cmd_finish(
     committed = _commit(toplevel, _subject(shown, message, with_id), files)
     if committed is not None:
         _warn_fix_links(toplevel, shown, committed)
+    ledger_dir = ledger.ledger_root(cwd=toplevel)
     tw_ship.cmd_ship(toplevel)
-    events, _ = metrics.read_events(ledger.ledger_root(cwd=toplevel))
+    events, _ = metrics.read_events(ledger_dir)
     for stage in metrics.open_stages(events, shown):
         print(f"OPEN_SPAN\t{shown}\t{stage}")
 

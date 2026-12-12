@@ -8,11 +8,22 @@ from datetime import datetime, timedelta, timezone
 
 from selftest_support import RESULT_FULL, check, git, refuse_direct_run, say, write  # noqa: E402
 import beads  # noqa: E402
+import lanes  # noqa: E402
 import ledger  # noqa: E402
 import taskfile  # noqa: E402
 import tw_accept  # noqa: E402
+import tw_ship  # noqa: E402
 from selftest_body import task_body  # noqa: E402
-from selftest_fixtures import BODY, claimed_work_tree, commit_task, flow_rows, make_repo, run_task  # noqa: E402
+from selftest_fixtures import (  # noqa: E402
+    BODY,
+    FILE_PROTOCOL_ENV,
+    claimed_work_tree,
+    commit_task,
+    flow_rows,
+    make_repo,
+    make_submodule_repo,
+    run_task,
+)
 
 RESULT = RESULT_FULL
 
@@ -61,6 +72,93 @@ def test_finish_from_origin_for_lane() -> None:
               "T-100: 完了" in git(main_path, "log", "--oneline", "-3", "main").stdout
               and git(main_path, "show", "main:work.txt").stdout == "x")
         check("起点の作業ツリーの HEAD・状態・索引は変わらない", origin_state() == before, str(origin_state()))
+
+
+def _lane_traces(main_path: str, lane: str, task_id: str = "t-100") -> list[str]:
+    """レーンの作業ツリー・`git worktree list`・枝・登録簿のうち、残っているもの。"""
+    left = []
+    if os.path.exists(lane):
+        left.append("dir")
+    if lane in git(main_path, "worktree", "list", "--porcelain").stdout:
+        left.append("worktree")
+    if git(main_path, "branch", "--list", task_id).stdout.strip():
+        left.append("branch")
+    if lanes.read_lane("T-100", main_path) is not None:
+        left.append("registry")
+    return left
+
+
+def _lane_finish(repo: tuple, cwd_lane: bool = False, dropped: bool = False, env: dict[str, str] | None = None):
+    main_path, wt1 = repo[0], repo[1]
+    commit_task(main_path, taskfile.Task("T-100", "並行で束ねる", "todo", "sonnet", "Y", (), BODY))
+    git(wt1, "merge", "-q", "--ff-only", "main")
+    r = run_task(wt1, "claim", "T-100", "--lane", env=env)
+    lane = r.stdout.splitlines()[0].rsplit("lane=", 1)[1] if "lane=" in r.stdout else r.stdout + r.stderr
+    if not dropped:
+        write(os.path.join(lane, "work.txt"), "x")
+    args = ["finish", "T-100", "--result-file", "-", "--message", "T-100: 完了"]
+    args += ["--dropped"] if dropped else ["--add", "work.txt"]
+    return lane, run_task(lane if cwd_lane else wt1, *args, stdin=RESULT, env=env)
+
+
+def test_finish_removes_lane() -> None:
+    say("task.py finish: マージのあと、レーンの作業ツリー・枝・登録簿を消して LANE_REMOVED を出す。消せなければ LANE_KEPT で残す")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        lane, r = _lane_finish(repo)
+        lines =r.stdout.splitlines()
+        shipped = next((i for i, l in enumerate(lines) if l.startswith("SHIPPED\t")), -1)
+        check("起点から finish すると SHIPPED のあとに LANE_REMOVED が出て、終了コード0",
+              r.returncode == 0 and shipped >= 0 and f"LANE_REMOVED\tT-100\t{lane}" in lines[shipped + 1:], r.stdout + r.stderr)
+        check("作業ツリー・枝・登録簿のどれも残らない", _lane_traces(repo[0], lane) == [], str(_lane_traces(repo[0], lane)))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = make_submodule_repo(os.path.join(tmp, "a"))
+        lane, r = _lane_finish(repo, env=FILE_PROTOCOL_ENV)
+        check("サブモジュールつきでも消える", r.returncode == 0 and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout
+              and _lane_traces(repo[0], lane) == [], r.stdout + r.stderr + str(_lane_traces(repo[0], lane)))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        lane, r = _lane_finish(repo, cwd_lane=True)
+        check("レーンの中を cwd にした finish は LANE_KEPT で、終了コード0・全部残る",
+              r.returncode == 0 and f"LANE_KEPT\tT-100\t{lane}\t" in r.stdout and "LANE_REMOVED" not in r.stdout
+              and _lane_traces(repo[0], lane) == ["dir", "worktree", "branch", "registry"], r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        main_path, wt1 = repo[0], repo[1]
+        commit_task(main_path, taskfile.Task("T-100", "並行で束ねる", "todo", "sonnet", "Y", (), BODY))
+        git(wt1, "merge", "-q", "--ff-only", "main")
+        r = run_task(wt1, "claim", "T-100", "--lane")
+        lane = r.stdout.splitlines()[0].rsplit("lane=", 1)[1]
+        record = lanes.read_lane("T-100", main_path)
+        write(os.path.join(lane, "stray.txt"), "y")
+        line = tw_ship._retire_one(record, "main")
+        check("未追跡のファイルが残るレーンは LANE_KEPT で残る",
+              line is not None and line.startswith(f"LANE_KEPT\tT-100\t{lane}\t")
+              and _lane_traces(main_path, lane) == ["dir", "worktree", "branch", "registry"], str(line))
+        os.remove(os.path.join(lane, "stray.txt"))
+        git(lane, "commit", "-q", "--allow-empty", "-m", "枝だけ進む")
+        line = tw_ship._retire_one(record, "main")
+        check("枝が主ブランチに入っていなければ LANE_KEPT で残る",
+              line is not None and "入っていない" in line and _lane_traces(main_path, lane) == ["dir", "worktree", "branch", "registry"],
+              str(line))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        lane, r = _lane_finish(repo, dropped=True)
+        check("--dropped で変更の無いレーンは LANE_REMOVED", r.returncode == 0 and f"LANE_REMOVED\tT-100\t{lane}" in r.stdout
+              and _lane_traces(repo[0], lane) == [], r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(os.path.join(tmp, "a"), branch="切らない")
+        commit_task(main_path, taskfile.Task("T-100", "束ねる", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        write(os.path.join(wt1, "work.txt"), "x")
+        r = run_task(wt1, "finish", "T-100", "--result-file", "-", "--message", "T-100: 完了", "--add", "work.txt", stdin=RESULT)
+        check("レーンでない着手のマージには LANE_ の行が出ない",
+              r.returncode == 0 and "SHIPPED\t" in r.stdout and "LANE_" not in r.stdout, r.stdout + r.stderr)
 
 
 def test_finish_bundles_done_commit_ship() -> None:
@@ -477,6 +575,7 @@ def test_finish_stops_on_change_after_accept() -> None:
 
 TESTS = (
     test_finish_from_origin_for_lane,
+    test_finish_removes_lane,
     test_finish_stops_on_change_after_accept,
     test_finish_stops_on_unlanded_work_branch,
     test_finish_work_landed_sha,
