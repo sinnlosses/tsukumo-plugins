@@ -16,7 +16,7 @@ Bash で読むものは 1 つのコマンドにつなげ、前の結果を見な
 - `Read`・`Grep`・`Glob`: タスクの本文が名指すファイルと規約を読む
 - `Edit`・`Write`: 作業ツリーを書き換え、`tw edit --body-file` の下書きをスクラッチへ置く
 - `Bash`: `tw show`・`tw edit`・`tw step`・`tw verify`・`tw pause`・`tw relay`、絞った単体テスト、作業先が別のリポジトリのときのコミット
-- `Monitor`: 背景に回った `tw verify` を、判定の行が出るまで待つ（前に出す `sleep` は拒まれる）
+- `Monitor`: `tw verify` は前景で `timeout: 600000` を付けて打ち、600 秒を超えて自動で背景に回ったときだけ、その `tw verify` を、判定の行が出るまで待つ（前に出す `sleep` は拒まれる）
 - `TaskStop`: 自分で起こした背景のコマンドを、返す前に止める
 - `SendMessage`: フェーズの区切りと長いコマンドの前に、メインへ進みの1行を送る
 - `mcp__tsukumo__phase_result`: tsukumo で動いているとき（ツール一覧にあるとき）、フェーズごとにプログレスバーを進める。`ToolSearch` はこれと `Monitor` などの遅延して読み込まれる道具を引く
