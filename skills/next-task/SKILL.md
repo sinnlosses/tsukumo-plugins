@@ -34,7 +34,7 @@ metadata:
 2. **取り残しを見る**: 行の `着手可否` が `CLAIMED` で、印の列の作業ツリー名が自分
    （`basename "$(git rev-parse --show-toplevel)"`）なら、`${CLAUDE_SKILL_DIR}/leftover-claim.md` を読んで従う。
 
-3. **選ぶ**: `/loop` から呼ばれ、頼み文に ID も対象の種類も無いときは、先に `tw lanes` を打つ。`PICK` が2行以上、または `LANES` の3列目（起点に登録されたレーンの数。状態を問わない）が1以上なら `${CLAUDE_SKILL_DIR}/lane-flow.md` に従う（`LANES_OFF`、または `PICK` が1行以下で3列目が0のときは下へ進む）。
+3. **選ぶ**: `/loop` から呼ばれ、頼み文に ID も対象の種類も無いときは、先に `tw lanes` を打つ。`PICK` が2行以上、または `LANES` の3列目（起点のレーンの数）が1以上なら `${CLAUDE_SKILL_DIR}/lane-flow.md` に従う（ほかは下へ進む）。
    `着手可否` が `READY` の行（先頭ほど優先）から1件。次のとおり選ぶ:
 
    | 候補 | `/loop` から | ユーザーが直接呼んだとき |
