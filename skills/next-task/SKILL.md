@@ -6,9 +6,7 @@ metadata:
   workflow-entry-title: "タスクの実行"
 ---
 
-タスクを1件に決めて着手を登録し、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件進めたいときは
-`/loop /next-task`。続行/停止は `/loop` が決める）。ルールは `task-model` スキルの `WORKFLOW.md`（以下「正典」）。`tw` は
-`task-model` のタスク運用のコマンド（`tw-reference.md`「`tw` コマンドの参照」）。
+タスクを1件に決めて着手を登録し、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件は `/loop /next-task`。続行/停止は `/loop` が決める）。ルールは `task-model` の `WORKFLOW.md`（以下「正典」）、`tw` のコマンドは同じ `tw-reference.md`。
 **`tw` の代わりに `bd` や台帳を手で操作しない。**
 
 ## このプロジェクトの設定（`tw config`）
@@ -18,7 +16,7 @@ metadata:
 タスクは Beads に置かれている（正典「Beads とトラッカー」）。`tracker` の行が
 `github` なら、タスクID は Issue 番号の `GH-<n>` のことがある（`tw status` の1列目の形のまま使い、下の
 `T-xxx` をそう読み替える）。
-`MISSING` の行などで設定が読めないときは `task-model` スキルの `preflight.md` に従う。
+設定が読めないとき（`MISSING` の行など）は手順0の `preflight.md` に従う。
 
 ## 手順
 
@@ -36,13 +34,14 @@ metadata:
 2. **取り残しを見る**: 行の `着手可否` が `CLAIMED` で、印の列の作業ツリー名が自分
    （`basename "$(git rev-parse --show-toplevel)"`）なら、`${CLAUDE_SKILL_DIR}/leftover-claim.md` を読んで従う。
 
-3. **選ぶ**: `着手可否` が `READY` の行（先頭ほど優先）から1件。次のとおり選ぶ:
+3. **選ぶ**: `/loop` から呼ばれ、頼み文に ID も対象の種類も無いときは、先に `tw lanes` を打つ。`PICK` が2行以上なら `${CLAUDE_SKILL_DIR}/lane-flow.md` に従う（`LANES_OFF`・`PICK` が1行以下は下へ進む）。
+   `着手可否` が `READY` の行（先頭ほど優先）から1件。次のとおり選ぶ:
 
    | 候補 | `/loop` から | ユーザーが直接呼んだとき |
    | --- | --- | --- |
    | `READY` で `loopable: Y` | 選ぶ | 選ぶ |
    | `READY` で `loopable: N` | 選ばない | 選んでよい（着手前に判断の要る点を確かめる） |
-   | `HOLD` | 選ばない | ユーザーが ID か「hold を」と指したとき、または `READY` が無いときに、依存がすべて解決済み（正典「status と着手の登録」）のものを選んでよい（選んだら手順4を飛ばし、印を立てずに手順5で `HOLD` と添えて渡す） |
+   | `HOLD` | 選ばない | ユーザーが ID か「hold を」と指したとき、または `READY` が無いときに、依存がすべて解決済みのものを選んでよい（選んだら手順4を飛ばし、手順5で `HOLD` と添えて渡す。`hold.md`） |
    | 頼み文に ID がある（「タスク GH-123 を進めて」の形も含む） | （頼み文は無い） | `READY` から選ばずにその ID を対象にする |
    | 頼み文に ID は無いが、対象の種類・範囲を言う語がある（「不具合修正のどれか」「表示まわりを1つ」） | （頼み文は無い） | 下の「頼み文の語で絞るとき」に従う |
    | 候補が無い | `${CLAUDE_SKILL_DIR}/no-candidate.md` を読んで従う | 同左 |
@@ -76,5 +75,4 @@ metadata:
 
 ## 手順5より前で止まったとき
 
-手順1〜4の表が終了とした行で止まったら、止まったことと先頭語を1文目に置き、表が「添える」としたもの
-（`git status --short`・`git log` の行・理由・ID）を続けて報告する。`/loop` から回っていても続行しない。
+手順1〜4の表が終了とした行で止まったら、`${CLAUDE_SKILL_DIR}/start-stopped.md` の「止まったときの報告」に従う。
