@@ -13,6 +13,7 @@
 # 低優先度（taskpolicy -c utility / nice）で流すのは `CHECK_LOWPRI=1` のときだけ。
 #
 # 1. リポジトリ全体の整合（frontmatter・README の索引・参照先の実在・殻 bin/tw-hook の自己テスト・workflows/pstack-flow.js の自己テスト・公式の claude plugin validate）（いつも）
+# 1b. 取り込む側の検査（git config の check.downstream にコマンドがあるとき。このリポジトリの根を引数に打つ）
 # 2. story-capture の自己テスト（plugins/tsukumo-figure/skills/story-capture/ に当たるとき）
 # 2b. architecture-map の自己テスト（plugins/tsukumo-architecture-map/ に当たるとき）
 # 3. task-model のスクリプトの自己テスト（review_needed.py・review_snapshot.py を含む。台帳と Beads 方式は並べて走らせ、出力は流し終えてから順に出す）
@@ -138,6 +139,17 @@ if [ "$mode" != plan ]; then
     claude plugin validate "$here/plugins/tsukumo-architecture-map"
   else
     echo "claude コマンドが無いので claude plugin validate を飛ばす"
+  fi
+fi
+
+downstream=$(git -C "$here" config --get check.downstream 2>/dev/null || true)
+if [ -n "$downstream" ]; then
+  echo
+  echo "== 取り込む側の検査 =="
+  if [ "$mode" != plan ]; then
+    ran_stages="${ran_stages}取り込む側の検査
+"
+    sh -c "$downstream \"\$1\"" downstream "$here"
   fi
 fi
 
