@@ -1,6 +1,6 @@
 # レーンで2件を並行に進める流れ
 
-`SKILL.md` の手順3の前に `tw lanes` を打ち、`PICK` が2行以上のときに読む。1件の流れ（`script-flow.md`・`ship.md`・`completion-report.md`）を写さず、レーンで違う点だけを書く。同じ点は元の手順書の手順の番号で指す。
+`SKILL.md` の手順3の前に `tw lanes` を打ち、`PICK` が2行以上、または `LANES` の3列目（起点に登録されたレーンの数。状態を問わない）が1以上のときに読む。`PICK` が1行以下でも残ったレーンは手順1で片付ける。1件の流れ（`script-flow.md`・`ship.md`・`completion-report.md`）を写さず、レーンで違う点だけを書く。同じ点は元の手順書の手順の番号で指す。
 進み具合の形は tsukumo の ADR 0130（`docs/architecture/adr/0130-lane-progress-contract-and-pill-dropdown.md`）、レーンの決まりは ADR 0129「5.」「7.」。
 
 **メインの作法**: `cd` しない。`tw` はタスクの ID を渡して起点の作業ツリーから打つ（レーンの作業ツリーが対象になる）。レーンの作業ツリーのファイルは変更しない。確かめるときは `git -C <パス> …` で読む（パスは `CLAIMED` の `lane=`）。
@@ -12,6 +12,8 @@
    | `LEFTOVER`・`GONE` | `tw release <ID>` で片付けてから進む（`LANE_PATCH` のパスは報告に書く） |
    | `ACTIVE`、会話の最初のサイクルで、実行中のワークフロースクリプトが無い | `tw release <ID>` で退避して解放する（`LANE_PATCH` のパスを報告に書く） |
    | `ACTIVE`（上の場合以外） | 新しい組を開始せず、その行を報告して終える |
+
+   片付けたら `tw lanes` を打ち直し、`PICK` が2行以上なら手順2へ、1行以下なら `SKILL.md` の手順3の表へ戻る。
 
 2. **タスクごとに起動する**: `PICK` の順に、1件ずつ次を打つ。前のタスクのワークフロースクリプトを起動してから、次のタスクに着手する（`tw claim --lane` が未消費の予約で `INVALID` を返したら、前の起動が漏れている）。
    1. `tw claim <ID> --lane`（`CLAIMED` の `lane=` を控える。ほかの先頭語は `SKILL.md` の手順4の表）
