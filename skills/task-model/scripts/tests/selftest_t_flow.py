@@ -824,6 +824,31 @@ def test_by_difficulty_claim_and_plan_phases() -> None:
             run_task(wt1, "release", task_id)
 
 
+def test_plan_phases_lanes() -> None:
+    say("tw plan-phases --lanes: 組を並列の群1つで出し、2つ未満・重複・無い ID・ID との併用は何も出さず終了コード2、単件の出力は変わらない")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, branch="切らない")
+        for task_id, summary in (("T-150", "一つ目"), ("T-151", "二つ目")):
+            commit_task(main_path, taskfile.Task(task_id, summary, "todo", "sonnet", "Y", (), PLANNED_BODY))
+        pair = run_task(wt1, "plan-phases", "--lanes", "T-151,T-150")
+        line = next((l for l in pair.stdout.splitlines() if l.startswith("PHASES\t")), "")
+        want = {"phases": [[{"id": "T-151", "name": "二つ目"}, {"id": "T-150", "name": "一つ目"}]], "current": 0, "finishedInGroup": []}
+        got = json.loads(line.split("\t", 2)[2]) if line else None
+        check("2件の組は並列の群1つで引数の順", pair.returncode == 0 and got == want, pair.stdout + pair.stderr)
+        for label, args in (
+            ("1件", ("--lanes", "T-150")),
+            ("重複", ("--lanes", "T-150,T-150")),
+            ("Beads に無い ID", ("--lanes", "T-150,T-999")),
+            ("ID との併用", ("T-150", "--lanes", "T-150,T-151")),
+        ):
+            bad = run_task(wt1, "plan-phases", *args)
+            check(f"{label}は何も出さず終了コード2", bad.returncode == 2 and bad.stdout == "", bad.stdout + bad.stderr)
+        run_task(wt1, "claim", "T-150")
+        single = run_task(wt1, "plan-phases", "T-150")
+        check("単件の出力は PHASES T-150 のまま", single.stdout.startswith("PHASES\tT-150\t") and '"delegatedRange"' in single.stdout and "--lanes" not in single.stdout, single.stdout + single.stderr)
+        run_task(wt1, "release", "T-150")
+
+
 def test_claim_records_flow_and_old_claim_reads_script() -> None:
     say("tw claim: 着手の出来事に解いた flow を欄 flow で残して CLAIMED の行の末尾に flow= を出し、欄の無い旧い claim は metrics.flow_of が script と読む")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1189,6 +1214,7 @@ TESTS = (
     test_flow_journal_pstack_labels,
     test_resolve_task_flow_table,
     test_by_difficulty_claim_and_plan_phases,
+    test_plan_phases_lanes,
     test_claim_records_flow_and_old_claim_reads_script,
     test_metrics_flow_filter,
     test_metrics_lane_filter,

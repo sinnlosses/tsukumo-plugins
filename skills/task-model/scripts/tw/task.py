@@ -217,7 +217,9 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
         "自分が登録した着手について、`work_plan` に渡すフェーズの並びと位置を出す（読むだけ）。",
         r"""自分が登録した着手について、`work_plan` の引数（`phases`・`current`・`finishedInGroup`・あれば `delegatedRange`・`skippedPhases`）をそのまま写せる形で出す（読むだけ）。プログレスバーのフェーズは `tw config` の `steps` の並びの順にマージを足して組む: `implement` なら下の実装のフェーズ、`accept` は「レビュー」、`retrospect` は「振り返り」（並びに `retrospect` が無ければ省く）、`ship` は「マージ」、独自のフェーズ（`config --schema` の候補にある `workflow-step` の印のスキル）は id がスキルの全名・名前が `title` の1フェーズで `delegatedRange` に数えず、候補に無い値はフェーズにしない。既定の並びならレビュー以降は「レビュー」「振り返り」「マージ」。実装のフェーズは `plan-check` と同じ印で決める: `PLAN_REGISTERED` は計画のフェーズなしで各フェーズ、`PLAN_FIRST` と、フェーズが読める `PLAN_NOT_FIRST after-work` は先頭に済みの「計画」を足し、それ以外（`missing`・`unrecorded`・`steps`）は仮の「実装」1フェーズと `delegatedRange` の `{first}` だけ（フェーズの数が未定）。フェーズの数が決まっていれば、`delegatedRange` の `count` は実装のフェーズの直後に続く「レビュー」「振り返り」も含む（間に別のフェーズがあればそこまで）。並びに `implement` が無ければ実装のフェーズも `delegatedRange` も無い。`loopable: N` なら `delegatedRange` なし。`--skipped <フェーズ,…>` は済んだフェーズのうち飛ばしたフェーズの名前で、出力の `skippedPhases` に入る（並びに無い名前と、その位置で済んでいないフェーズは `NO_PHASE`）。連続するフェーズのすべての組が並列の組なら1つの配列にまとめる（`current` は配列を1要素に数える）。`--through <フェーズ>` は、そのフェーズまでと、それ以前を済ませた位置（フェーズは `計画`・`実装`（全フェーズ）・`レビュー`・`振り返り`・フェーズの番号・独自のフェーズのスキルの全名。省略は何も済んでいない位置）。`--also <n,…>` は、並列のまとまりの中で `--through` の後ろにあるが先に済んだフェーズの番号。全部済みにする指定（並びの最後のフェーズまで）と、並びに無いフェーズは何も出さず `NO_PHASE`
 
-出力: `PHASES\tT-xxx\t<JSON 1行>`。`NO_PHASE\tT-xxx\t<理由>`（終了コード2）。`NOT_OWNER`（終了コード4）""",
+`--lanes <ID>,<ID>` は `<ID>` の代わりに渡し（一緒には渡せない。終了コード2）、レーンの組を並列の群1つにして出す（`phases` は `[[{id: タスクID, name: summary}, …]]`・`current` 0・`finishedInGroup` 空・`delegatedRange` なし。順は引数の順）。着手の登録は要らない。ID が2つ未満・重複・Beads に無いときは何も出さず終了コード2
+
+出力: `PHASES\tT-xxx\t<JSON 1行>`（`--lanes` は2列目が `<ID>,<ID>`）。`NO_PHASE\tT-xxx\t<理由>`（終了コード2）。`NOT_OWNER`（終了コード4）""",
     ),
     "verify-check": (
         "いまの中身の鍵を `verify` の記録と照らす（読むだけ）。",
@@ -435,7 +437,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_plan_check.add_argument("task_id")
 
     p_plan_phases = sub.add_parser("plan-phases")
-    p_plan_phases.add_argument("task_id")
+    p_plan_phases.add_argument("task_id", nargs="?")
+    p_plan_phases.add_argument("--lanes")
     p_plan_phases.add_argument("--through")
     p_plan_phases.add_argument("--also")
     p_plan_phases.add_argument("--skipped")
@@ -689,7 +692,13 @@ def _run(toplevel: str, args: argparse.Namespace) -> None:
         elif args.command == "plan-check":
             tw_edit.cmd_plan_check(toplevel, args.task_id)
         elif args.command == "plan-phases":
-            tw_edit.cmd_plan_phases(toplevel, args.task_id, args.through, args.also, args.skipped)
+            if bool(args.lanes) == bool(args.task_id):
+                print("usage: plan-phases は <ID> か --lanes <ID>,<ID> のどちらか1つ", file=sys.stderr)
+                raise SystemExit(2)
+            if args.lanes:
+                tw_edit.cmd_plan_lanes(toplevel, args.lanes)
+            else:
+                tw_edit.cmd_plan_phases(toplevel, args.task_id, args.through, args.also, args.skipped)
         elif args.command == "accept":
             tw_accept.cmd_accept(toplevel, args.task_id, args.after_review)
         elif args.command == "brief" and args.role == tw_brief.ROLE_IMPLEMENTER:

@@ -189,6 +189,23 @@ def cmd_plan_check(toplevel: str, task_id: str) -> None:
     _print_plan_check(toplevel, shown, plan_body, mark, plan_base, drift)
 
 
+def cmd_plan_lanes(toplevel: str, raw: str) -> None:
+    """レーンの組を並列の群1つにした `work_plan` の引数を `PHASES\\t<ID,ID>\\t<JSON 1行>` で出す。2つ未満・重複・Beads に無い ID は何も出さず終了コード2。"""
+    ids = [beads.to_task_id(tw_base.bd_task_id(x.strip())) for x in raw.split(",")]
+    if len(ids) < 2 or len(set(ids)) != len(ids):
+        print(f"usage: --lanes は重複しない2つ以上のタスク ID のコンマ区切り: {raw}", file=sys.stderr)
+        raise SystemExit(2)
+    group = []
+    for shown in ids:
+        issue = beads.listed(toplevel, tw_base.bd_task_id(shown))
+        if issue is None:
+            print(f"usage: {shown} は Beads に無い", file=sys.stderr)
+            raise SystemExit(2)
+        group.append({"id": shown, "name": issue.title})
+    result = {"phases": [group], "current": 0, "finishedInGroup": []}
+    print(f"PHASES\t{','.join(ids)}\t{json.dumps(result, ensure_ascii=False, separators=(',', ':'))}")
+
+
 def cmd_plan_phases(
     toplevel: str, task_id: str, through: str | None, also: str | None, skipped: str | None = None
 ) -> None:
