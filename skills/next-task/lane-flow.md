@@ -23,7 +23,7 @@
 
    **進み具合の登録**（メインは id を作らない）:
    - メインの `work_plan`: `tw plan-phases --lanes <ID>,<ID>` の JSON をそのまま渡す（並列の群1つ。委譲の範囲は無い）
-   - 起動の `args`: `taskId`・`phaseIds`（`tw plan-phases <ID>` の `phases`）・`workPlan`（同じ JSON そのもの）・`isolated: true`
+   - 起動の `args`: `taskId`・`phaseIds`（`tw plan-phases <ID>` の `phases`）・`workPlan`（`tw plan-phases <ID>`（タスク単体）の JSON そのもの。直前の箇条の `--lanes` の JSON ではない）・`isolated: true`
    - 完了の通知が届くたびに委譲ゲートが立つので、同じ並びで `work_plan` を1回呼ぶ。マージした（`SHIPPED`）レーンと、`tw flow-result` で解放した止めたレーンは `finishedInGroup` に追加する。最後に決着したレーンは追加せず、`report` の `workPlanClosing` で閉じる
    - `report` は、走っているレーンがあるあいだは呼ばない（差し戻される）。閉じ方は、全レーンがマージ済みなら `finished`、1つでも止めたら `stopped`。マージ待ちのまま解放したレーンは `finishedInGroup` に追加せず、`stopped` で閉じる
 
