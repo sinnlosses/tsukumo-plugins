@@ -223,7 +223,9 @@ def _close_shipped(
         if shipped is not None and beads.SHIPPED_RANGE_PATTERN.fullmatch("..".join(shipped)):
             beads.run(toplevel, ["update", issue.bd_id, "--set-metadata", f"{beads.SHIPPED_KEY}={'..'.join(shipped)}"], actor)
         reason = "cancelled" if mark == "dropped" else "done"
-        r = beads.run(toplevel, ["close", issue.bd_id, "--reason", reason], actor)
+        # 取り下げは未完了の依存が残っていても閉じる（bd は依存の残る課題の close を --force なしでは拒む）。
+        force = ["--force"] if mark == "dropped" else []
+        r = beads.run(toplevel, ["close", issue.bd_id, "--reason", reason, *force], actor)
         if r.returncode != 0:
             not_closed.append(f"NOT_CLOSED\t{beads.to_task_id(issue.bd_id)}\t{(r.stderr or r.stdout).strip()}")
             continue

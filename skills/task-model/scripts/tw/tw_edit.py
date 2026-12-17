@@ -91,7 +91,7 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
         if taskfile.plan_changed(current, body):
             tw_plan.refuse_unregistered_work_repo(toplevel, body)
         parts = beads.split_body(body)
-        cmd += ["--body-file", "-", "--acceptance", parts.acceptance, "--notes", parts.notes]
+        cmd += beads.body_update_args(parts)
         stdin = parts.description
         metadata = issue.raw.get("metadata")
         metadata = metadata if isinstance(metadata, dict) else {}

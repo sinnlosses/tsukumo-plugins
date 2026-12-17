@@ -81,7 +81,7 @@ def _write_hold(toplevel: str, bd_id: str, shown: str, reason: str, unlock: str 
         raise SystemExit(2)
     body = _with_unlock(body, unlock)
     parts = beads.split_body(body)
-    cmd = ["update", bd_id, "--body-file", "-", "--acceptance", parts.acceptance, "--notes", parts.notes]
+    cmd = ["update", bd_id, *beads.body_update_args(parts)]
     if issue.status not in beads.HOLD_STATUSES:
         cmd += ["--status", beads.HOLD_STATUS]
     r = beads.run(toplevel, cmd, tw_base.actor(toplevel), parts.description)

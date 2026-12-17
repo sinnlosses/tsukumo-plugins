@@ -418,7 +418,7 @@ def cmd_adopt(toplevel: str, args: argparse.Namespace) -> None:
             print(f"LOCKED\t{NEW_ATTEMPTS}回続けて番号を取られた")
             raise SystemExit(4)
     parts = beads.split_body(body)
-    cmd = ["update", new_id, "--body-file", "-", "--acceptance", parts.acceptance, "--notes", parts.notes]
+    cmd = ["update", new_id, *beads.body_update_args(parts)]
     cmd += ["--set-metadata", f"{beads.PLAN_BASE_KEY}={plan_base}"]
     work_repo = repos.work_repo_mark(toplevel, body)
     if work_repo is not None:

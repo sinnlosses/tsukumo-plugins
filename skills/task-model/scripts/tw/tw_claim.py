@@ -390,7 +390,8 @@ def _close_draft(toplevel: str, shown: str, issue: beads.Issue, result: str) -> 
     bd_id = issue.bd_id
     beads.run_ok(toplevel, ["comment", bd_id, "--stdin"], actor, f"{beads.RESULT_HEADING}\n\n{result}\n")
     beads.run_ok(toplevel, ["update", bd_id, "--add-label", beads.CANCELLED_LABEL], actor)
-    beads.run_ok(toplevel, ["close", bd_id], actor)
+    # 却下したドラフトは未完了の依存が残っていても閉じる（bd は依存の残る課題の close を --force なしでは拒む）。
+    beads.run_ok(toplevel, ["close", bd_id, "--force"], actor)
     print(f"DONE\t{shown}\tbeads:{bd_id}\tドラフトを閉じた")
 
 

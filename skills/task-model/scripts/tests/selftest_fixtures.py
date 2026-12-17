@@ -216,7 +216,7 @@ def issue_count(repo: str) -> int:
 
 def set_plan_directly(repo: str, task_id: str, plan: str) -> None:
     """`tw edit` を通さずに `## やること` の中身（Beads の notes）を書き換える。"""
-    _bd(repo, ["update", beads.to_bd_id(task_id), "--notes", plan])
+    _bd(repo, ["update", beads.to_bd_id(task_id), "--notes", plan, "--force"])
 
 
 def set_acceptance_directly(repo: str, task_id: str, acceptance: str) -> None:

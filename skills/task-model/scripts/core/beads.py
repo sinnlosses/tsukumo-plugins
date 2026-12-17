@@ -577,6 +577,16 @@ def split_body(body: str) -> BodyParts:
     return BodyParts(f"{description}\n" if description else "", acceptance, notes, result)
 
 
+def body_update_args(parts: BodyParts) -> list[str]:
+    """`bd update` で本文の欄を丸ごと置き換える引数（description は標準入力から読ませる）。
+
+    bd は空でない notes の `--notes` での上書きを `--force` なしでは拒み、`--notes ""` も拒むので、
+    中身があれば `--force` を添え、空なら `--clear-notes` で空にする。
+    """
+    notes = ["--notes", parts.notes, "--force"] if parts.notes else ["--clear-notes"]
+    return ["--body-file", "-", "--acceptance", parts.acceptance, *notes]
+
+
 def issue_body(issue: Issue, result: str | None = None) -> str:
     """課題の欄から組んだタスクの本文（`compose_body`）。"""
     raw = issue.raw
