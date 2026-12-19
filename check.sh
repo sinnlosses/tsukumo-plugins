@@ -15,7 +15,7 @@
 # 1. リポジトリ全体の整合（frontmatter・README の索引・参照先の実在・殻 bin/tw-hook の自己テスト・workflows/pstack-flow.js の自己テスト・公式の claude plugin validate）（いつも）
 # 1b. 取り込む側の検査（git config の check.downstream にコマンドがあるとき。このリポジトリの根を引数に打つ）
 # 2. story-capture と tsukumo-figure の lib の自己テスト（plugins/tsukumo-figure/skills/story-capture/・plugins/tsukumo-figure/lib/ に当たるとき）
-# 2a. screen-capture と tsukumo-figure の lib の自己テスト（plugins/tsukumo-figure/skills/screen-capture/・plugins/tsukumo-figure/lib/ に当たるとき）
+# 2a. screen-capture の自己テスト（plugins/tsukumo-figure/skills/screen-capture/・plugins/tsukumo-figure/lib/ に当たるとき）
 # 2b. architecture-map の自己テスト（plugins/tsukumo-architecture-map/ に当たるとき）
 # 3. task-model のスクリプトの自己テスト（review_needed.py・review_snapshot.py を含む。台帳と Beads 方式は並べて走らせ、出力は流し終えてから順に出す）
 #    絞れるときは tests/selftest_scope.py の対応の表が決め、selftest_task.py に当たる selftest_t_* だけを流す。表に載らないファイルは全件

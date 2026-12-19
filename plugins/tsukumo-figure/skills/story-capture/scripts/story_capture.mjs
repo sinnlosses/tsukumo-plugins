@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { ExitError, loadPlaywright } from "../../../lib/playwright.mjs";
 import { serveStatic } from "../../../lib/static_server.mjs";
 
-export { ExitError, serveStatic };
+export { ExitError };
 
 const normalize = (p) => p.replace(/\\/g, "/").replace(/^\.\//, "");
 
