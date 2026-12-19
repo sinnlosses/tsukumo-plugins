@@ -54,6 +54,6 @@ node $SC shoot --url /tmp/story/base-static --ids <id,id> --out /tmp/story/<タ�
 | --- | --- |
 | 0 | 撮れた（`SHOT\t<label>\t<id>\t<パス>` が1件1行） |
 | 2 | 引数の誤り |
-| 3 | 撮れない環境（`playwright` が対象の `node_modules` にもスクリプト自身の位置から上にも無い・chromium が起きない・Storybook に届かない・`base-worktree` の build 失敗） |
+| 3 | 撮れない環境（`playwright` が対象の `node_modules` にも `lib/playwright.mjs` の位置から上にも無い・chromium が起きない・Storybook に届かない・`base-worktree` の build 失敗） |
 
 3 のとき、`npx` での取得やグローバルな導入はしない。導入は人がやる。
