@@ -33,10 +33,10 @@ _FRICTION_NONE = re.compile(r"friction log: なし\s*$")
 VERDICT_WORDS = ("REVIEW", "SKIP", "NOTHING", "NO_RANGE")
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
-IMPLEMENTER_SECTIONS = ("常に", "計画どおり", "書き直し", "古い計画", "別のリポジトリ", "並列のフェーズ", "目視")
+IMPLEMENTER_SECTIONS = ("常に", "計画どおり", "書き直し", "古い計画", "別のリポジトリ", "目視")
 ACCEPTOR_SECTIONS = ("常に", "同じリポジトリ", "別のリポジトリ", "レビュー", "文書", "目視", "目視待ち", "2回目以降")
 
-def cmd_brief_implementer(toplevel: str, task_id: str, step: int | None, rewrite: bool, visual: bool) -> None:
+def cmd_brief_implementer(toplevel: str, task_id: str, rewrite: bool, visual: bool) -> None:
     shown, _issue, plan_body, mark, _base, drift = tw_edit.own_plan(toplevel, task_id)
     template_path, sections = _template(toplevel, ROLE_IMPLEMENTER, IMPLEMENTER_SECTIONS)
     specs, steps_error = taskfile.plan_step_specs(plan_body) if taskfile.has_plan(plan_body) else ((), "missing")
@@ -48,20 +48,10 @@ def cmd_brief_implementer(toplevel: str, task_id: str, step: int | None, rewrite
         and not uncovered
         and not unknown
     )
-    if not planned and step is not None:
-        _usage("brief implementer: --step は計画どおりに渡すときだけ（書き直しの依頼はフェーズを持たない）")
-    if planned and step is not None and not 1 <= step <= len(specs):
-        _usage(f"brief implementer: --step は 1〜{len(specs)}")
-    step = step or 1
     values = {"task_id": shown, "here": os.path.dirname(template_path), "task_model": TASK_MODEL_DIR, "claimed": toplevel}
     chosen = ["常に"]
     if planned:
         chosen.append("計画どおり")
-        values["step"] = str(step)
-        pairs, _serial = taskfile.parallel_steps(specs)
-        if any(step in pair for pair in pairs):
-            chosen.append("並列のフェーズ")
-            values["touched"] = "、".join(f"`{p}`" for p in specs[step - 1].files) or "（欄が空）"
     else:
         chosen.append("書き直し")
         if taskfile.has_plan(plan_body) and mark is None and drift is not None:
