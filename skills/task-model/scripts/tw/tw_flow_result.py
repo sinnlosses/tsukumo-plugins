@@ -42,6 +42,8 @@ def _accept_body(judgment: dict) -> str:
         lines.append(finding if finding.startswith("- ") else f"- 指摘: {finding}")
     for visual in _lines(judgment.get("visual")):
         lines.append(visual if visual.startswith("- 目視:") else f"- 目視: {visual}")
+    for delegation in _lines(judgment.get("delegations")):
+        lines.append(delegation if delegation.startswith("- 委譲すること:") else f"- 委譲すること: {delegation}")
     lines.extend(_lines(judgment.get("notes")))
     return "\n".join(lines)
 

@@ -443,6 +443,7 @@ def _flow_passed(accept: bool = True) -> dict:
                 "visual": "撮った画は崩れていない",
                 "friction": "なし",
                 "human": "不要",
+                "delegations": ["見出しの語は人が決める", "- 委譲すること: 色は人が決める"],
                 "notes": "- 補足: 一行目\n- 補足: 二行目",
             },
         }
@@ -469,7 +470,7 @@ def test_flow_result_writes_relays_and_releases() -> None:
         check("受け入れに判定・材料・指摘2行・目視・notes が書かれる",
               accepted.startswith("RELAY\tT-100\t受け入れ\n判定: 受け入れ\n- 材料: friction=なし human=不要\n")
               and "- 指摘: 画面が狭い\n- 指摘: 余白が足りない\n" in accepted
-              and "- 目視: 撮った画は崩れていない\n" in accepted
+              and "- 目視: 撮った画は崩れていない\n- 委譲すること: 見出しの語は人が決める\n- 委譲すること: 色は人が決める\n- 補足: 一行目" in accepted
               and accepted.rstrip().endswith("- 補足: 一行目\n- 補足: 二行目"), accepted)
         check("振り返りに retrospect.line が書かれる",
               _relay_out(wt1, "T-100", "振り返り") == "RELAY\tT-100\t振り返り\n- 振り返り: 兆候なし\n",

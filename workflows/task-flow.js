@@ -63,6 +63,7 @@ const JUDGMENT = {
     visual: { type: "string" },
     friction: { type: "string" },
     human: { type: "number" },
+    delegations: { type: "array", items: { type: "string" } },
     notes: { type: "string" },
   },
   required: ["verdict", "acceptKind", "findings", "findingKinds", "friction", "human"],
@@ -126,6 +127,8 @@ const relaySentence = (key) =>
 const ACCEPTOR_REQUEST =
   `タスク ${taskId} のレビュー役。起動時の文脈（hook が渡した追加の文脈）の1行目が判定の行、続く行が \`tw accept\` の出力と依頼文。依頼文に従って判定する。` +
   "判定の行の最初の語を acceptKind に、`SNAPSHOT` の行の木の SHA を tree に写す（その行が無ければ tree は空）。" +
+  "判定の語 `受け入れ` は verdict を accept、`差し戻し` は reject にする。`- 委譲すること:` の行は1行ずつ delegations に入れ（notes・findings には入れない）、" +
+  "委譲先が直せる指摘も目視の `否` も無く `- 委譲すること:` だけが残るときは accept にする。" +
   "1行目が `STOP` で始まるか判定の行が無ければ、acceptKind を STOP にし、reason にその行（無ければ「起動時の文脈にレビューの準備が無い」）を入れ、verdict は reject でよい。"
 
 const result = { stopped: false }
