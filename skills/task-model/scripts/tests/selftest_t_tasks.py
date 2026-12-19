@@ -598,8 +598,8 @@ def test_brief_head_fixed_lines() -> None:
               "変数" in head and "絶対パスのリテラル" in head and "Write" in head, head)
     check("実装: 一時ファイルと tw edit の下書きはスクラッチへ Write して --body-file で渡す",
           "--body-file" in implementer and "スクラッチ" in implementer, implementer)
-    check("レビュー: tw（tw verify-check・tw verify を含む）を打たず、判定だけを返す",
-          "`tw` を打たない" in acceptor and "tw verify-check" in acceptor and "判定だけ" in acceptor, acceptor)
+    check("レビュー: 状態を変える tw と tw verify を打たず、読むだけの tw show などは打てる。判定だけを返す",
+          "状態を変える `tw`" in acceptor and "`tw show`" in acceptor and "判定だけ" in acceptor, acceptor)
 
 
 def _work_home_lines(tree: str) -> list[str]:

@@ -1546,7 +1546,7 @@ def test_commit_guard_git_operations() -> None:
 
 @weight(9)
 def test_commit_guard_acceptor() -> None:
-    say("task.py commit-guard: レビュー役（--acceptor か agent_type）は tw と検証コマンドの直打ちを拒み、読む形は通す")
+    say("task.py commit-guard: レビュー役（--acceptor か agent_type）は書き込みの tw と検証コマンドの直打ちを拒み、読む形（tw show など）は通す")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`./check.sh`")
         commit_task(main_path, taskfile.Task("T-100", "拒む", "todo", "sonnet", "Y", (), BODY))
@@ -1560,13 +1560,16 @@ def test_commit_guard_acceptor() -> None:
             return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if r.stdout else None
 
         refused = (
-            "tw show GH-1",
+            "tw edit GH-1 --summary x",
             "tw verify",
             "tw accept T-100",
             "/usr/local/bin/tw accept T-100",
-            "env X=1 tw status",
-            "X=1 tw status",
-            "command tw status",
+            "env X=1 tw edit GH-1 --summary x",
+            "X=1 tw edit GH-1 --summary x",
+            "command tw edit GH-1 --summary x",
+            "tw relay T-100 確かめ方 --body-file -",
+            "tw config set verify true",
+            "tw show GH-1 && tw edit GH-1 --summary x",
             "git status && tw verify",
             f"cd {wt1} && tw verify",
             "./check.sh",
@@ -1581,7 +1584,13 @@ def test_commit_guard_acceptor() -> None:
             "twine upload",
             "ls tw",
             "tw 'unclosed",
-            f"cd {wt2} && tw show GH-1",
+            f"cd {wt2} && tw edit GH-1 --summary x",
+            "tw show GH-1",
+            "env X=1 tw status",
+            "/usr/local/bin/tw show GH-1",
+            "tw verify-check",
+            "tw relay T-100 確かめ方",
+            "tw config",
         )
         for label, flags, fields in (
             ("--acceptor", ("--acceptor",), {}),
@@ -1593,6 +1602,8 @@ def test_commit_guard_acceptor() -> None:
             for command in passed:
                 check(f"通す（{label}）: {command}", denied(command, wt1, *flags, **fields) is None)
             check(f"記録の無い木では通す（{label}）", denied("tw verify", wt2, *flags, **fields) is None)
+            check(f"拒む（{label}）: レビュー役の tw edit", denied("tw edit T-100 --summary x", wt1, *flags, **fields) is not None)
+            check(f"通す（{label}）: レビュー役の tw show", denied("tw show T-100", wt1, *flags, **fields) is None)
             reason = denied("tw verify", wt1, *flags, **fields)
             check(f"tw の理由はレビュー役向け（{label}）", reason is not None and "レビュー役" in reason, str(reason))
             reason = denied("./check.sh", wt1, *flags, **fields)

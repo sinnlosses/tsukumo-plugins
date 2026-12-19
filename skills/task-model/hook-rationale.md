@@ -42,7 +42,7 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 - `commit-guard` が通す形: コミットを作る git のサブコマンドのうち `merge`・`pull`・`rebase` は、その作業ツリーで `ref-guard` が効いていれば git の hook に任せる（主ブランチへの早送りや祖先への更新で通ることがある）。`commit`・`cherry-pick`・`revert`・`am` は主ブランチの祖先にならないコミットを必ず作るので、委譲先（入力に `agent_id`）なら `ref-guard` が効いていても任せずに拒み、拒否を `subagent` として残す（`ref-guard` は呼び手を見分けられず `不明` で残す）。`ref-guard` を外す書き方でも読むだけのコマンドは通す。設定 `shell_write_guard = "project"` ならシェルでの書き換えは見ない。検証コマンドは `--plan`・`--help`・`-h` を含む打ち方（段を流さない読むだけの旗）なら通す。作業先が別のリポジトリのときは、作業先の作業ツリー（枝の名前がタスクIDの小文字）での書き換えと検証コマンドの直打ちも拒み、そこでのコミットは拒まない。
 - 委譲先への拒否の例外: `git stash` は `list`・`show`・`--help` を通す。`git add` は `--` の後ろの `-A` をファイル名として通し、`-n`/`--dry-run` も通す。`git push` は `-n`/`--dry-run` を除いて拒む。`tw land`・`tw ship` は Python から git を打つので Bash の hook を通らず、対象外。
 - 書き込みの `bd`（`update`・`close`・`create`・`reclaim`・`unclaim`・`reopen`・`delete`・`label`・`dep add|remove`・`kv set|clear`・`config set` など）は主のセッションにも拒む。`show`・`list`・`ready`・`kv get`・`dep list`・`--readonly` 付きは通し、コマンドに `bd` の語があるときだけ解析する。
-- レビュー役（`agent_type` の最後の `:` より後ろがレビュー役のエージェント名、または手で付ける `--acceptor`）には、`tw` を打つ単純コマンドと検証コマンドの直打ちを拒む。判定は書き方の文字列で、`sh -c '…'` の中は見ない。レビュー役への拒否では `tw verify` は案内しない（出力を読んで判定だけを返させるため）。
+- レビュー役（`agent_type` の最後の `:` より後ろがレビュー役のエージェント名、または手で付ける `--acceptor`）には、書き込みの `tw` を打つ単純コマンドと検証コマンドの直打ちを拒む。読むだけの `tw`（`show`・`status`・`verify-check` など。一覧は `commit_guard.py` の `ACCEPTOR_TW_READS`）は通す。読む `tw show` が拒まれて往復になるのを避けるため（2026-12-18 の監査で、拒否88件のうち対応の付いた17件はすべて `tw show`）。判定は書き方の文字列で、`sh -c '…'` の中は見ない。レビュー役への拒否では `tw verify` は案内しない（出力を読んで判定だけを返させるため）。
 - `agent_type` を見ない理由: `agent_type` は `--agent` で起こした主のセッションにも入る。だから掛かるかどうかは `agent_id` の有無で決め、`agent_type` はレビュー役の規則を足すときだけ使う。
 - `handback-guard` が `## 構造の変更` の節の欠けを見るのは、最後のフェーズの返却の本文（`SubagentHandback`）だけ。
 - `handback-guard` は、作業のある返却（途中のフェーズも含む）の本文（`SubagentHandback`）に `friction log:` の箇条が1行も無くても拒まず、`FRICTION_LOG_MISSING` を log-only で記録して通す（レビュー役の材料では missing）。書き忘れ1件でタスク全体を止めないため。作業の無い返却と本文が読めない `SubagentStop` は通す。書き方は `implementer-brief.md` の `## 報告` の friction log の項。
@@ -51,7 +51,7 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 
 #### `accept-hook` でレビューの準備と締めを打つ件
 
-ワークフロースクリプト（`flow = "script"`）のレビューの準備（`tw accept`・`tw brief acceptor`）と締め（`tw accept --after-review`）は判断の要らない決まった手順で、レビュー役は `tw` を打てない（上の `commit-guard` のレビュー役の規則）。そのため以前は周回ごとに準備と締めの agent を起こしていた。レビュー役の `SubagentStart`・`SubagentStop` の hook で打てば、その起動が消える。仕様の正典は `tw accept-hook --help`。
+ワークフロースクリプト（`flow = "script"`）のレビューの準備（`tw accept`・`tw brief acceptor`）と締め（`tw accept --after-review`）は判断の要らない決まった手順で、レビュー役は書き込みの `tw` を打てない（上の `commit-guard` のレビュー役の規則）。そのため以前は周回ごとに準備と締めの agent を起こしていた。レビュー役の `SubagentStart`・`SubagentStop` の hook で打てば、その起動が消える。仕様の正典は `tw accept-hook --help`。
 
 - 確かめた範囲（2026-11-08）: `SubagentStart` の hook が返す `hookSpecificOutput.additionalContext` は、`claude -p` の `Agent` で起こした `general-purpose` の最初の文脈に届いた。ワークフローの agent の transcript の先頭には `SubagentStart` の `hook_success` が1件ずつある。レビュー役の transcript では `StructuredOutput` の行が `SubagentStop` の行より前にあり、`SubagentStop` の入力には `agent_transcript_path`・`stop_hook_active` が入る。
 - 確かめていないこと: ワークフローの agent に `additionalContext` が届くか（`Agent` の起動では届いた）、`SubagentStop` の起動時点で transcript の書き込みが済んでいるか（読めなければ 0.5 秒おきに最大4回読み直し、それでも読めなければ締めを打たない）、同じイベントの hook が `hooks.json` の順に走るか（`accept-hook` を `lap-hook` の前に置く）。

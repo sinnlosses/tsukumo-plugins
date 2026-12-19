@@ -4,7 +4,7 @@
 python の書き込み）と、設定の `verify`・`verify_before_ship` と同じコマンドの直打ち
 （段を流さない読むだけの旗 `--plan`・`--help`・`-h` を含む打ち方は通す）と、`ref-guard` を外す書き方
 （`TW_REF_GUARD_ALLOW=`・`export TW_REF_GUARD_ALLOW`・`core.hooksPath` を書き換える形。読むだけのコマンドは通す）と、委譲先の `git stash`・`git add -A`・`git push`・`git worktree remove`・`git branch -d`、
-書き込みの `bd`（主のセッションも）、レビュー役の `tw` と検証コマンド。判定しきれない書き方は通す。
+書き込みの `bd`（主のセッションも）、レビュー役の書き込みの `tw` と検証コマンド。判定しきれない書き方は通す。
 コミットは、作業先で `ref-guard` が効いていれば（`ref_guard.inactive_reason` が `None`）拒まず git の hook に任せる。
 ただし委譲先（入力に `agent_id`）の `ALWAYS_NEW_COMMIT_SUBCOMMANDS` は、主ブランチの祖先にならないコミットを必ず作るので
 ここで拒み、台帳に `subagent` として残す（`ref-guard` は呼び手を見分けられない）。
@@ -32,6 +32,9 @@ import ref_guard
 COMMIT_SUBCOMMANDS = ("commit", "merge", "pull", "cherry-pick", "revert", "am", "rebase")
 ALWAYS_NEW_COMMIT_SUBCOMMANDS = frozenset({"commit", "cherry-pick", "revert", "am"})
 READ_ONLY_FLAGS = ("--plan", "--help", "-h")
+ACCEPTOR_TW_READS = frozenset(
+    "show status find plan-check verify-check config config-doctor metrics lanes relay".split()
+)
 BD_WRITES = frozenset(
     "assign close comment create create-form delete edit gate heartbeat label link note priority promote q reclaim "
     "reopen set-state tag todo unclaim update duplicate supersede import init sync batch compact flatten gc prune "
@@ -192,12 +195,14 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
         return None
     acceptor = acceptor or _is_acceptor(payload)
     if acceptor:
-        for where in _tw_calls(command, start):
+        for where, args in _tw_calls(command, start):
+            if _acceptor_tw_reads(args):
+                continue
             claims = _open_claims_at(where)
             if claims:
                 return "ACCEPTOR_TW", (
                     f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では、"
-                    "レビュー役は tw を打たない。依頼文が渡した出力を読んで、判定だけを返す"
+                    "レビュー役は状態を変える tw を打たない。読むだけの tw（show・status・verify-check など）は打てる。判定だけを返す"
                 )
     if _disarms_ref_guard(command):
         for where in dict.fromkeys([start, *(s.where for s in _simple_commands(command, start) if s.where)]):
@@ -270,16 +275,28 @@ def _is_acceptor(payload: dict) -> bool:
     return isinstance(agent_type, str) and agent_type.rsplit(":", 1)[-1] == "acceptor"
 
 
-def _tw_calls(command: str, start: str) -> list[str]:
-    """`tw` を打つ単純コマンドの実効の作業先の並び。"""
-    found: list[str] = []
+def _acceptor_tw_reads(args: list[str]) -> bool:
+    """`tw` の引数（先頭は `tw`）が状態を変えない読み取りか。`relay` は `--body-file` なし、`config` は `set` なしだけ。"""
+    rest = args[1:]
+    if not rest or rest[0] not in ACCEPTOR_TW_READS:
+        return False
+    if rest[0] == "relay":
+        return not any(a == "--body-file" or a.startswith("--body-file=") for a in rest)
+    if rest[0] == "config":
+        return "set" not in rest[1:]
+    return True
+
+
+def _tw_calls(command: str, start: str) -> list[tuple[str, list[str]]]:
+    """`tw` を打つ単純コマンドの `(実効の作業先, 引数の並び)`。"""
+    found: list[tuple[str, list[str]]] = []
     for simple in _simple_commands(command, start):
         if simple.where is None:
             continue
         args, _targets = _split_redirects(simple.words)
         args = _without_prefix(args)
         if args and os.path.basename(args[0]) == "tw":
-            found.append(simple.where)
+            found.append((simple.where, args))
     return found
 
 
