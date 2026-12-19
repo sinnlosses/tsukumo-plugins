@@ -32,11 +32,7 @@
 
 4. **完了の通知を受ける**: 先にプログレスバーの位置を確かめて `work_plan` を渡す（渡すまで作業のツールは拒まれる）。位置は `tw plan-phases T-xxx --through <走った最後のフェーズ>`
    （`振り返り`・`レビュー`・`実装`・独自のフェーズのスキルの全名のうち、ワークフロースクリプトが走らせた最後のもの）。`phaseSummary` は戻り値から書く。
-   - 戻り値が `{ stopped: true, phase }`: 次の順で進める。委譲先の未コミットの変更が作業ツリーに残ったまま release すると、次の周の `tw claim` が `DIRTY` で止まるため、先に退避する（作業ツリーを触るのは自分の作業ツリーだけ）
-     1. `git status --short` で未コミットの変更を見る
-     2. あれば、新規ファイルを `git add -N <パス>` で入れ、`git diff` を作業ツリーの外の絶対パス（`${TMPDIR}` かスクラッチの `<ID>-stopped.patch`）へ保存する
-     3. 保存を確かめてから、`git restore` で追跡済みの変更を戻し、新規ファイルを `git rm -q -f` で消す（`git status --short` が空になる）
-     4. `tw flow-result T-xxx --json-file - --patch <保存したパス> --transcript-dir <dir>`（保存するものが無ければ `--patch` を付けない。`<dir>` は手順3と同じ `Transcript dir`）に、戻り値の JSON を標準入力で渡す。`再開` の書き込みと release は `tw` が行う（patch は `git apply <パス>` で読み戻せる）。`LEFTOVER` が出たら退避の漏れなので、2・3 の手順で残りを別の patch へ退避し、そのパスを `report` に書く。`RELEASED` の行を確かめて、`workPlanClosing: stopped` の `report` を渡す
+   - 戻り値が `{ stopped: true, phase }`: `tw flow-result T-xxx --json-file - --transcript-dir <dir>`（`<dir>` は手順3と同じ `Transcript dir`）に、戻り値の JSON を標準入力で渡す。未コミットの変更の退避（`git apply <パス>` で読み戻せる patch）・`再開` の書き込み・release は `tw` が行う。出た `STOPPED_PATCH`・`LEFTOVER` のパスや件数を `report` に書き、`RELEASED` の行を確かめて、`workPlanClosing: stopped` の `report` を渡す
    - 通ったとき: 戻り値の JSON を `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に標準入力で渡し、最後の行が `FINISH_READY` なら続ける（フェーズの所要は `tw` が journal から台帳の `flow_stage` に写す。`受け入れ`・`振り返り` の引き継ぎは `tw` が書き、`実装` はワークフロースクリプトの実装の agent が返す前に書く。形は `task-model` の `WORKFLOW.md`「フェーズの引き継ぎ」）。
      `### 作業先` が別のリポジトリなら、`${CLAUDE_SKILL_DIR}/other-repo-land.md`（`tw lap` の囲みと `tw land <枝> --fold`、先頭語の表）に従って合流し、`LANDED`・`KEPT` を確かめてからマージへ進む。続けて `${CLAUDE_SKILL_DIR}/ship.md` の手順で `tw finish` を打つ
 

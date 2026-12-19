@@ -1042,7 +1042,7 @@ def test_handback_guard_parallel_steps() -> None:
 
 @weight(6)
 def test_handback_guard_friction_log() -> None:
-    say("task.py handback-guard: 作業のある返却の本文に friction log の行が無ければ拒む")
+    say("task.py handback-guard: 作業のある返却の本文に friction log の行が無くても拒まず、log-only で記録する")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, verify="`true`")
         commit_task(main_path, taskfile.Task("T-100", "友の記録", "todo", "sonnet", "Y", (), BODY))
@@ -1059,14 +1059,25 @@ def test_handback_guard_friction_log() -> None:
 
         write(os.path.join(wt1, "work.txt"), "x\n")
         r = run_task(wt1, "verify")
+        def friction_rows() -> list[str]:
+            d = os.path.join(gitinfo.git_common_dir(wt1), "hook-denials")
+            if not os.path.isdir(d):
+                return []
+            return [
+                line for name in os.listdir(d) for line in open(os.path.join(d, name), encoding="utf-8")
+                if '"FRICTION_LOG_MISSING"' in line and '"log-only"' in line
+            ]
+
         out = handback("終わった\n")
-        reason = out["hookSpecificOutput"]["permissionDecisionReason"] if out is not None else ""
-        check("作業があり friction log の行が無い本文は FRICTION_LOG_MISSING で拒む",
-              r.returncode == 0 and out is not None and "friction log" in reason, r.stdout + r.stderr + reason)
+        context = out["hookSpecificOutput"].get("additionalContext", "") if out is not None else ""
+        check("作業があり friction log の行が無い本文は拒まず通し、missing として扱う知らせを添え、log-only で1行記録する",
+              r.returncode == 0 and passed(out) and "missing" in context and len(friction_rows()) == 1,
+              r.stdout + r.stderr + str(out) + str(friction_rows()))
         check("`- friction log: なし` がある本文は通す", passed(handback("終わった\n- friction log: なし\n")))
         out = handback("終わった\nfriction log: なし\n")
-        check("箇条の無い `friction log: なし` の本文は FRICTION_LOG_MISSING で拒む",
-              out is not None and "friction log" in out["hookSpecificOutput"].get("permissionDecisionReason", ""), str(out))
+        check("箇条の無い `friction log: なし` の本文も拒まず通し、log-only で1行足す",
+              passed(out) and "friction log" in out["hookSpecificOutput"].get("additionalContext", "") and len(friction_rows()) == 2,
+              str(out))
         check("色つきの行がある本文も通す", passed(handback("終わった\n- 黄: 検証が1回落ちた（tw verify）\n")))
         check("本文が読めない SubagentStop は通す", run_handback_guard(tmp, wt1) is None)
 

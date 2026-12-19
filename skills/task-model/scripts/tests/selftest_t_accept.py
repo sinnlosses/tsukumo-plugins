@@ -343,7 +343,21 @@ def test_brief_acceptor_how_without_relay() -> None:
         check("確かめ方の値が 無い", r.returncode == 0 and len(how) == 1 and how[0].endswith(": 無い"), r.stdout + r.stderr)
 
 
+def test_brief_acceptor_friction_missing_without_log_lines() -> None:
+    say("task.py brief acceptor: 引き継ぎ 実装 に friction log の行が無ければ、材料の friction は missing")
+    with tempfile.TemporaryDirectory() as tmp:
+        wt1 = _claimed_repo(tmp)
+        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 規約: 読んだ節\n")
+        r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
+        check("friction の値が missing", r.returncode == 0 and "`friction` の値（`tw brief` が決めた1語）: `missing`" in r.stdout,
+              r.stdout + r.stderr)
+        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 実装 フェーズ1: friction log: なし\n")
+        r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
+        check("friction log の行があれば none", "`friction` の値（`tw brief` が決めた1語）: `none`" in r.stdout, r.stdout)
+
+
 TESTS = (
+    test_brief_acceptor_friction_missing_without_log_lines,
     test_brief_acceptor_how_reads_relay,
     test_brief_acceptor_how_without_relay,
     test_brief_acceptor_docs_section,

@@ -37,7 +37,7 @@
 
 4. **完了の通知ごとにマージする**: 通知が届いた順に、そのタスクの `tw flow-result <ID> --json-file - --transcript-dir <dir>` を打つ（`script-flow.md` の手順4の「通ったとき」）。`FINISH_READY` なら `ship.md` の手順で `tw finish <ID> …` を打つ。マージは1件ずつで、前の `tw finish` が終了してから次を打つ。
 
-5. **停止のタスク**（戻り値が `{ stopped: true }`）: `tw flow-result <ID> --json-file - --transcript-dir <dir>` に戻り値を渡す。`--patch` は付けず、`script-flow.md` の手順4の退避（1〜3）もしない（退避と解放は tw が行う）。出た `LANE_PATCH` のパスを報告に書く。ほかのレーンは継続する。
+5. **停止のタスク**（戻り値が `{ stopped: true }`）: `tw flow-result <ID> --json-file - --transcript-dir <dir>` に戻り値を渡す。`--patch` は付けない（退避と解放は tw が行う）。出た `LANE_PATCH` のパスを報告に書く。ほかのレーンは継続する。
 
 6. **`tw finish` が止まったタスク**: `VERIFY_FAILED`・`CONFLICT` は `ship-stopped.md` の表のまま進める。待つあいだ、ほかのレーンのマージを先に進めてよい。
 

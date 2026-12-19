@@ -512,11 +512,25 @@ def test_flow_result_writes_relays_and_releases() -> None:
               _relay_out(wt1, "T-103", "再開") == "RELAY\tT-103\t再開\nimplement\n", _relay_out(wt1, "T-103", "再開"))
 
         run_task(wt1, "claim", "T-104")
+        write(os.path.join(wt1, "shared.txt"), "line1\nedited\n")
         write(os.path.join(wt1, "leftover.txt"), "leftover\n")
         r = flow(wt1, "T-104", {"stopped": True, "phase": "retrospect", "reason": "r"})
         rows = r.stdout.splitlines()
-        check("未コミットの変更があれば RELEASED の前に LEFTOVER が出て、最後の行は RELEASED",
-              len(rows) >= 2 and rows[-2] == "LEFTOVER\tT-104\t1" and rows[-1] == "RELEASED\tT-104\tretrospect\tr", r.stdout)
+        patch_row = next((row.split("\t") for row in rows if row.startswith("STOPPED_PATCH\t")), None)
+        patch_path = patch_row[2] if patch_row is not None and len(patch_row) == 3 else ""
+        check("未コミットの変更があれば RELEASED の前に STOPPED_PATCH が出て LEFTOVER は出ず、最後の行は RELEASED",
+              patch_row is not None and patch_row[1] == "T-104" and not any(row.startswith("LEFTOVER") for row in rows)
+              and rows[-1] == "RELEASED\tT-104\tretrospect\tr"
+              and os.path.dirname(patch_path) == os.path.join(ledger.ledger_root(wt1), "stopped-patches"), r.stdout + r.stderr)
+        check("退避のあと作業ツリーは空で、再開に patch のパスが入る",
+              git(wt1, "status", "--short", "--untracked-files=all").stdout.strip() == ""
+              and _relay_out(wt1, "T-104", "再開") == f"RELAY\tT-104\t再開\nretrospect\n- patch: {patch_path}\n",
+              git(wt1, "status", "--short").stdout + _relay_out(wt1, "T-104", "再開"))
+        git(wt1, "apply", patch_path)
+        check("patch を git apply すると変更が戻る",
+              open(os.path.join(wt1, "shared.txt"), encoding="utf-8").read() == "line1\nedited\n"
+              and os.path.isfile(os.path.join(wt1, "leftover.txt")))
+        git(wt1, "checkout", "--", "shared.txt")
         os.remove(os.path.join(wt1, "leftover.txt"))
 
         run_task(wt1, "claim", "T-105")

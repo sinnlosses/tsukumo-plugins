@@ -12,6 +12,7 @@ import ship
 import tw_base
 
 PATCH_DIR_NAME = "lane-patches"
+STOPPED_PATCH_DIR_NAME = "stopped-patches"
 
 
 def save_patch(lane: lanes.Lane, base: str) -> tuple[str | None, str | None]:
@@ -55,9 +56,49 @@ def save_branch_patch(lane: lanes.Lane, base: str, base_tree: str) -> tuple[str 
     return _write_patch(lane, base_tree, diff.stdout)
 
 
+def save_and_clean_worktree(toplevel: str, task_id: str) -> tuple[str | None, str | None]:
+    """レーンでない着手の作業ツリーの未コミットの変更（`tw_base.leftover_paths` の範囲）を台帳の根の `stopped-patches/` の patch に保存し、
+    保存できたときだけ作業ツリーを戻す（追跡済みは `git restore`、未追跡・新規は `git rm -f`）。
+    (パス, None)。変更が無ければ (None, None)、失敗なら (None, 理由) で作業ツリーは触らない。"""
+    paths = tw_base.leftover_paths(toplevel)
+    if not paths:
+        return None, None
+    in_head = tw_base.run_git(toplevel, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", *paths])
+    if in_head.returncode != 0:
+        return None, f"HEAD のファイルを読めない: {_first_line(in_head.stderr)}"
+    tracked = {p for p in in_head.stdout.split("\0") if p}
+    new_paths = [p for p in paths if p not in tracked and os.path.lexists(os.path.join(toplevel, p))]
+    if new_paths:
+        added = tw_base.run_git(toplevel, ["add", "-N", "--", *new_paths])
+        if added.returncode != 0:
+            return None, f"新規のファイルを差分に入れられない: {_first_line(added.stderr)}"
+    diff = tw_base.run_git(toplevel, ["diff", "--binary", "HEAD", "--", *paths])
+    if diff.returncode != 0:
+        return None, f"差分を読めない: {_first_line(diff.stderr)}"
+    if not diff.stdout.strip():
+        return None, None
+    saved, reason = _write_patch_file(task_id, toplevel, diff.stdout, STOPPED_PATCH_DIR_NAME)
+    if saved is None:
+        return None, reason
+    restore = [p for p in paths if p in tracked]
+    if restore:
+        done = tw_base.run_git(toplevel, ["restore", "--staged", "--worktree", "--", *restore])
+        if done.returncode != 0:
+            return saved, f"作業ツリーを戻せない: {_first_line(done.stderr)}"
+    if new_paths:
+        removed = tw_base.run_git(toplevel, ["rm", "-q", "-f", "--", *new_paths])
+        if removed.returncode != 0:
+            return saved, f"新規のファイルを消せない: {_first_line(removed.stderr)}"
+    return saved, None
+
+
 def _write_patch(lane: lanes.Lane, tree: str, text: str) -> tuple[str | None, str | None]:
-    directory = os.path.join(ledger.ledger_root(tree), PATCH_DIR_NAME)
-    path = os.path.join(directory, f"{lane.task_id}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.patch")
+    return _write_patch_file(lane.task_id, tree, text, PATCH_DIR_NAME)
+
+
+def _write_patch_file(task_id: str, tree: str, text: str, directory_name: str) -> tuple[str | None, str | None]:
+    directory = os.path.join(ledger.ledger_root(tree), directory_name)
+    path = os.path.join(directory, f"{task_id}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.patch")
     try:
         os.makedirs(directory, exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as f:

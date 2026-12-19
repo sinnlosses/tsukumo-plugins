@@ -175,10 +175,12 @@ def decide(payload: dict, refusal: Callable[[str, str | None], tuple[str, str] |
             _record_long_handback(payload, body, cwd)
         return None
     rule, reason = verdict
-    if rule.startswith(tw_handback.STRUCTURE_RULE_PREFIX):
+    log_only = tw_handback.log_only_keys(rule)
+    if log_only:
         if not is_handback:
             return None
-        agent_scope.record_denial(payload, "tw-handback-guard", rule, ledger.DENIAL_LOG_ONLY)
+        for key in log_only:
+            agent_scope.record_denial(payload, "tw-handback-guard", key, ledger.DENIAL_LOG_ONLY)
         _record_long_handback(payload, body, cwd)
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": reason}}
     agent_scope.record_denial(payload, "tw-handback-guard", rule)

@@ -34,30 +34,21 @@
    実装役の最後のフェーズの返却の `- 規約:` の行をそのまま `- 規約: <読んだ節の名前>`（読まなかったら `- 規約: なし`）として写し、
    レビュー役の `- 指摘:` のうち `規約:` で始まる行を差し戻しの回をまたいで数えて `- 規約の指摘: <件数>` として写す。
 
-   `dropped` にするときは `--dropped` を付け、理由を結果に書く。`DONE` は
-   stage せず（`## 結果` は Beads の comment に入る）、コミットは作業のファイルだけ
-   （振り返りのドラフトは Beads の課題なので入れない）。`--add` を省くと、作業ツリーの変更のうち通常のファイル
-   （`.tw/local`・symlink・サブモジュールと `.gitmodules` は除く）が**個別に** `git add` され（`git add -A` は使わない）、**1コミット**になる。
-   一覧が意図と違うときだけ `--add` をファイルごとに繰り返して明示する（空白・コンマで1つにまとめない）。
-   件名の `T-xxx:` は tw が一度だけ付けるので、`--message` は `<何をしたか>` だけを渡す（旧形式の `T-xxx: <何をしたか>` を渡しても二重にならない）。
-   末尾の署名は正典「コミットメッセージ」に従って `--message` に入れる。差分が無ければ
-   `NO_COMMIT` を出してコミットせず、そのまま ship へ進む（`tw ship` が `NOTHING` を返して閉じる）。
-   コミットのあとに作業ツリーへ残った変更は `UNADDED\t<パス>` の行で出る（`--add` で渡さなかったもの）。省略時に除いた symlink とサブモジュール
-   （指す先のずれ・中の変更・追加・削除・移動。索引に載った分は戻す。設定の `.gitmodules` は URL の変更だけでも
-   `SKIPPED\t.gitmodules\tsubmodule` で外す）は `SKIPPED\t<パス>\t<symlink|submodule>` で出て、
-   作業ツリーに残るので続く `tw ship` が `DIRTY` で止まる（自動ではコミットしない。サブモジュールは新しくして送り直すか、
-   意図してコミットするなら `--add` で明示する。symlink は `.gitignore` に入れるか消すかを人が決める）。
-   知見は `## 結果`・`## 注意`・正典の docs・新しいタスクへ置く。
-   `tw finish` は `tw done`・コミット・`tw ship` の行をそのまま並べ、止まる行（`NOT_OWNER`・`CONFLICT` など）が出たら
-   以降を打たず、`${CLAUDE_SKILL_DIR}/ship-stopped.md` の表で読む。先頭の行が `CHANGED_AFTER_ACCEPT` なら、並びのレビューより後ろの独自のフェーズが
-   レビューしたあとの作業ツリーを変えている（何も書かれていない）。そのフェーズが変えた差分を戻して打ち直すか、変更を残すなら
-   もう一度レビューを通してから打ち直す。`DONE` の次に `COMMITS_SINCE_CLAIM` が続いたら、`tw finish` はそこで（`tw done` は済んだまま）
-   コミットも `tw ship` も打たず終了コード12で止まる。`${CLAUDE_SKILL_DIR}/commits-since-claim.md` に従って判断し、
-   同じ `--message` で `tw finish T-xxx --resume --message '<何をしたか>'` を打って続ける（`--result-file` は要らない。
-   `done` を飛ばして `RESUMED` を出し、コミット→`tw ship` まで進む）。`--resume` なしで `tw finish`・`tw done` を打ち直すと、
-   `ALREADY_DONE`（終了コード4）で止まる。
-   `tw finish` は終わりに、`start` だけで `end` の無いフェーズを `OPEN_SPAN\tT-xxx\t<フェーズ>` の行で出す（出力のみ。終了コードは変わらない）。
-   手順の打ち漏れの印なので、完了報告に写す。`sync` の start・end は `tw finish`／`tw ship` が自分で出す。
+   `dropped` にするときは `--dropped` を付け、理由を結果に書く。コミットは作業のファイルだけ（`DONE` は `## 結果` を stage しない。振り返りのドラフトも入れない）。
+   `--add` を省くと通常のファイルが個別に `git add` されて1コミットになる（`git add -A` は使わない）。`--add` は意図と違うときだけ、ファイルごとに繰り返す。
+   `--message` は `<何をしたか>` だけを渡す（`T-xxx:` は tw が付ける）。末尾の署名は正典「コミットメッセージ」に従って入れる。
+   知見は `## 結果`・`## 注意`・正典の docs・新しいタスクへ置く。`tw finish` は `tw done`・コミット・`tw ship` の行をそのまま並べ、
+   止まる行（`NOT_OWNER`・`CONFLICT` など）が出たら以降を打たず、`${CLAUDE_SKILL_DIR}/ship-stopped.md` の表で読む。出力の読み方は次の表。
+
+   | 出力 | すること |
+   | --- | --- |
+   | `NO_COMMIT` | 差分が無い。コミットせず ship へ進む（`tw ship` が `NOTHING` を返して閉じる） |
+   | `UNADDED\t<パス>` | コミットのあとに作業ツリーへ残った変更（`--add` で渡さなかったもの）。要るなら `--add` で明示して送り直す |
+   | `SKIPPED\t<パス>\t<symlink\|submodule>` | `--add` 省略時に除いた symlink・サブモジュール（`.gitmodules` は URL の変更だけでも `submodule`）。作業ツリーに残り、続く `tw ship` が `DIRTY` で止まる。サブモジュールは新しくして送り直すか、意図してコミットするなら `--add` で明示する。symlink は `.gitignore` に入れるか消すかを人が決める |
+   | 先頭が `CHANGED_AFTER_ACCEPT` | 並びのレビューより後ろの独自のフェーズが、レビューしたあとの作業ツリーを変えている（何も書かれていない）。その差分を戻して打ち直すか、変更を残すならもう一度レビューを通してから打ち直す |
+   | `DONE` の次に `COMMITS_SINCE_CLAIM`（終了コード12） | `tw done` は済んだまま、コミットも `tw ship` も打たずに止まる。`${CLAUDE_SKILL_DIR}/commits-since-claim.md` に従って判断し、同じ `--message` で `tw finish T-xxx --resume --message '<何をしたか>'` を打つ（`--result-file` は要らない。`RESUMED` を出し、コミット→`tw ship` まで進む） |
+   | `ALREADY_DONE`（終了コード4） | `--resume` なしで `tw finish`・`tw done` を打ち直した。`${CLAUDE_SKILL_DIR}/ship-stopped.md` の表で読む |
+   | `OPEN_SPAN\tT-xxx\t<フェーズ>` | `start` だけで `end` の無いフェーズ（出力のみ。終了コードは変わらない）。手順の打ち漏れの印なので完了報告に写す。`sync` の start・end は `tw finish`／`tw ship` が自分で出す |
 
 2. **送ったあとを読む**: 手順 1 の `tw finish`（`COMMITS_SINCE_CLAIM` で止まったあとは `tw finish --resume`）の出力の最後の行（`tw ship` の判定）で分ける。
 

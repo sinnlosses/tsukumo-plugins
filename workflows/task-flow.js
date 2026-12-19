@@ -227,7 +227,7 @@ const runImplement = async () => {
       "conventionLines には、`tw brief implementer` の決まりに従って報告に書く `- 規約:` の行（あれば `- 規約の指摘:` の行も）を1行1要素で入れる。" +
       "frictionLines には、フェーズごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
       `（1フェーズ1行。何も起きなかったフェーズは \`- 実装 フェーズ<n>: friction log: なし\`、起きたフェーズはそのフェーズの色つきの行）。` +
-      "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。frictionLines は空にしない。" +
+      "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。空で返すと材料の friction は missing になる。" +
       UNVERIFIED_SENTENCE +
       "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
       relaySentence("実装"),
@@ -249,14 +249,6 @@ const runImplement = async () => {
       stopped: true,
       phase: "implement",
       reason: `tw step の STEPPED が ${stepped} 行しかない（${implCount - 1} 行が要る）。途中のフェーズの記録が欠けている`,
-      implement,
-    }
-  }
-  if (implement.frictionLines.length === 0) {
-    return {
-      stopped: true,
-      phase: "implement",
-      reason: "frictionLines が空（フェーズごとの friction log の行が返っていない）。レビューへ進まない",
       implement,
     }
   }

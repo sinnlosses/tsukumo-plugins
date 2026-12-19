@@ -40,7 +40,7 @@
 5. **完了の通知を受ける**: 先にプログレスバーの位置を確かめて `work_plan` を渡す（渡すまで作業のツールは拒まれる）。位置は `tw plan-phases T-xxx --through <走った最後のフェーズ>`
    （`検証`・`実装`・`設計` のうち、ワークフロースクリプトが走らせた最後のもの）。`phaseSummary` は戻り値から書く。
    - 戻り値が `{ stopped: true, phase, reason }`（設計でフェーズの数が合わない・検証の3回目の `FAIL`・`pstackRoot` 無しなど）: `script-flow.md` 手順4の「`stopped: true`」と同じ順で進める。
-     先に未コミットの変更を作業ツリーの外へ退避し、`tw flow-result T-xxx --json-file - --patch <保存したパス> --transcript-dir <dir>` に戻り値の JSON を標準入力で渡し、`RELEASED` を確かめて、止まったフェーズ（`phase`）と `reason` を `workPlanClosing: stopped` の `report` に書く。
+     `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に戻り値の JSON を標準入力で渡し（退避は `tw` が行う）、`RELEASED` を確かめて、止まったフェーズ（`phase`）と `reason` を `workPlanClosing: stopped` の `report` に書く。
    - 通ったとき: 戻り値の JSON を `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に標準入力で渡し、最後の行が `FINISH_READY` なら続ける。
      戻り値の `verify.verdict` が `PASS+NOTES` なら、`verify.notes` の注を直さずに完了報告へ写す。
      `### 作業先` が別のリポジトリなら、`${CLAUDE_SKILL_DIR}/other-repo-land.md` に従って合流し、`LANDED`・`KEPT` を確かめてからマージへ進む。続けて `${CLAUDE_SKILL_DIR}/ship.md` の手順で `tw finish` を打つ（レビューの記録は要らない。並びに振り返りのフェーズが無いので `--reflection skipped`）。

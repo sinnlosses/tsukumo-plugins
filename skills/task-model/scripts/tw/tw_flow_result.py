@@ -109,6 +109,12 @@ def cmd_flow_result(toplevel: str, task_id: str, json_path: str, patch: str | No
     if patch is None and lane is not None and os.path.isdir(lane.worktree):
         patch = tw_lane_release.save_patch(lane, gitinfo.base_branch(toplevel))[0]
         saved_here = patch is not None
+    elif patch is None and lane is None:
+        patch, problem = tw_lane_release.save_and_clean_worktree(toplevel, shown)
+        if patch is not None:
+            print(f"STOPPED_PATCH\t{shown}\t{patch}")
+        if problem is not None:
+            print(f"退避できなかった: {problem}", file=sys.stderr)
     body = phase if patch is None else f"{phase}\n- patch: {patch}"
     tw_relay.write_relay(toplevel, bd_id, shown, "再開", body)
     if transcript_dir is not None:
