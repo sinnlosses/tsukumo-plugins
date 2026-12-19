@@ -20,7 +20,7 @@ description: Storybook のあるリポジトリでフロントの部品を直し
 
 ## 手順
 
-`SC=${CLAUDE_SKILL_DIR}/scripts/story_capture.mjs`。Playwright は対象のリポジトリの `node_modules` から読み、無ければこのスクリプト自身の位置から上へたどって読む。
+`SC=${CLAUDE_SKILL_DIR}/scripts/story_capture.mjs`。Playwright は対象のリポジトリの `node_modules` から読み、無ければ`lib/playwright.mjs` の位置から上へたどって読む。
 
 1. **着手時に前を撮る。** Storybook が動いていればその URL（例 `http://localhost:6006`）、無ければ `storybook-static/` を使う。
 

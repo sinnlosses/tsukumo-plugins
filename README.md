@@ -154,7 +154,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 もう1つのスキル `tsukumo-figure:story-capture` は、ほかのリポジトリで tsukumo を開いてフロントを直したときに、最終レポートへ前後の画を載せるためのもの。
 Storybook の `index.json` と `git diff` で変えた部品に当たる story だけを選び、`iframe.html?id=<story-id>` の `#storybook-root` を Playwright で撮る
 （着手時に `before`、直したあとに `after`。撮り忘れには主ブランチを一時の worktree で build する `base-worktree`）。
-Playwright は対象のリポジトリの `node_modules` → スクリプト自身の位置から上へたどる解決の順で読み、どちらにも無ければ終了コード 3 で止まる。外部サービスは使わない。
+Playwright は対象のリポジトリの `node_modules` → `lib/playwright.mjs` の位置から上へたどる解決の順で読み、どちらにも無ければ終了コード 3 で止まる。外部サービスは使わない。
 
 ## 3つ目のプラグイン `tsukumo-architecture-map`
 

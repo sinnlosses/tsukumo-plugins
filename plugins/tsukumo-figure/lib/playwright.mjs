@@ -11,7 +11,7 @@ export class ExitError extends Error {
 
 export const PLAYWRIGHT_PACKAGES = ["playwright", "@playwright/test", "playwright-core"];
 
-const OWN_DIR = path.dirname(fileURLToPath(import.meta.url));
+export const OWN_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 export function findPlaywright({ packages = PLAYWRIGHT_PACKAGES, roots }) {
   for (const root of roots) {
