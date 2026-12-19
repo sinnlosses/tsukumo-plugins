@@ -11,13 +11,3 @@ tools: Bash, Read, Grep, Glob, Skill, ToolSearch, StructuredOutput, TaskStop
 
 互いの結果に依らない読み取り（`Read`・`Grep`・`Glob`）は、同じ応答に並べて呼ぶ（応答のたびに文脈を読み直すため）。
 Bash で読むものは 1 つのコマンドにつなげ、前の結果を見ないと決まらない呼び出しだけを次の応答へ送る。
-
-許可の列の道具は、レビューの仕事（`acceptor-brief.md` と依頼文の手順）が呼ぶものだけを持つ。
-
-- `Read`・`Grep`・`Glob`: 差分・完了条件・規約・画像を読み、全体についての事実を数え直す
-- `Bash`: 依頼文が渡す差分のコマンドと「確かめ方」の各行を打つ（シェルでの書き換えと書き込みの `tw`・検証コマンドの直打ちは、`agent_type` でレビュー役と見分けた `tw commit-guard` が拒む。読むだけの `tw` は通す）
-- `Skill`: `tsukumo-workflow:comment-audit` を読む
-- `TaskStop`: 背景に回ったコマンドを残して返さないよう、返す前に止める。背景のコマンドを待つ仕事は無いので `Monitor` は持たない
-- `StructuredOutput`: ワークフロースクリプトの schema で返す。`ToolSearch` は遅延して読み込まれる `TaskStop` を引く
-
-`Edit`・`Write` は持たない（書き換えない）。進みの1行を送る仕事も、プログレスバーを進める仕事（レビューの `phase_result` は振り返り役が呼ぶ）も無いので、`SendMessage`・`mcp__tsukumo__phase_result` も持たない。

@@ -124,7 +124,7 @@ const BAR_COMMON = [
   "## 基準",
   `- タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行う。`,
   "- Agent ツールで別の agent を起動しない（入れ子の agent は起動しない。調査も自分の Read・Grep・Bash で行う）。",
-  "- tsukumo の phase_result がツール一覧に無いときは ToolSearch で select:mcp__tsukumo__phase_result を引いてから呼ぶ。返そうとして phase_result の関門に残りのフェーズの申告を求めて拒否されても、自分のフェーズの phase_result 以外は呼ばず、同じ返却を返し直す。",
+  "- 返そうとして phase_result の関門に残りのフェーズの申告を求めて拒否されても、自分のフェーズの phase_result 以外は呼ばず、同じ返却を返し直す。",
   "- フェーズの区切りと長いコマンドの前に、SendMessage({ to: \"main\" }) で `状況 | 何をした・何が分かった` の1行を送信する。",
   "- `vendor/tsukumo-plugins` は読み込み元なので、`git submodule update`・`git checkout` などで動かさない。",
   `- 判断の記録は \`tw relay ${taskId} 判断\` の最後の版を読み、列 ts・phase・decision・why・evidence・result の TSV に行を追加して、全体を \`tw relay ${taskId} 判断 --body-file -\` の標準入力へ書き戻す。会話の文面は写さない。`,
