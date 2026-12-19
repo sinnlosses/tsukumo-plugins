@@ -182,9 +182,9 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
     ),
     "relay": (
         "フェーズの結果を、後のフェーズが読む引き継ぎ（Beads の comment）として鍵ごとに書く・読む。",
-        r"""`--body-file` を付けると、本文を鍵 `<鍵>` の引き継ぎとして、`## 申し送り: <鍵>` で始まる comment に書く（WORKFLOW.md「フェーズの引き継ぎ」。書けるのは自分が着手を登録したタスクだけで、違えば何も書かずに `NOT_OWNER`、終了コード4）。空の本文は消した扱いになる。付けなければ、その鍵の最後の comment の本文を出す（着手の登録によらない）。鍵は自由な語で、空かタブ・改行を含めば終了コード2。comment は `release`・`claim` で消えず、GitHub に出さない。無い ID は `NOT_READY`（終了コード4）
+        r"""`--body-file` を付けると、本文を鍵 `<鍵>` の引き継ぎとして、`## 申し送り: <鍵>` で始まる comment に書く（WORKFLOW.md「フェーズの引き継ぎ」。書けるのは自分が着手を登録したタスクだけで、違えば何も書かずに `NOT_OWNER`、終了コード4）。空の本文は消した扱いになる。付けなければ、その鍵の最後の comment の本文を出す（着手の登録によらない）。鍵を省けば、そのタスクにある鍵の一覧を出す（終了コード0。`--body-file` との組は終了コード2）。鍵は自由な語で、空かタブ・改行を含めば終了コード2。comment は `release`・`claim` で消えず、GitHub に出さない。無い ID は `NOT_READY`（終了コード4）
 
-出力: `RELAYED\tT-xxx\t<鍵>`・`RELAY\tT-xxx\t<鍵>`（次の行から本文）・`NONE\tT-xxx\t<鍵>`（無いか空）・`NOT_OWNER\tT-xxx`・`NOT_READY\tT-xxx\t存在しない`""",
+出力: `RELAYED\tT-xxx\t<鍵>`・`RELAY\tT-xxx\t<鍵>`（次の行から本文）・`NONE\tT-xxx\t<鍵>`（無いか空）・`KEYS\tT-xxx\t<鍵,…>`（鍵を省いたとき。鍵が1つも無ければ `NONE\tT-xxx`）・`NOT_OWNER\tT-xxx`・`NOT_READY\tT-xxx\t存在しない`""",
     ),
     "flow-result": (
         "ワークフロースクリプトの戻り値の JSON から、引き継ぎを書き、止まっていれば release までを行う。",
@@ -469,7 +469,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("lanes")
     p_relay = sub.add_parser("relay")
     p_relay.add_argument("task_id")
-    p_relay.add_argument("key")
+    p_relay.add_argument("key", nargs="?", default=None)
     p_relay.add_argument("--body-file", dest="body_file", default=None)
     p_flow = sub.add_parser("flow-result")
     p_flow.add_argument("task_id")

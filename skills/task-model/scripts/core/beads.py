@@ -384,6 +384,18 @@ def last_relay(comment_list: list[dict], key: str) -> str | None:
     return found or None
 
 
+def relay_keys(comment_list: list[dict]) -> list[str]:
+    """引き継ぎの鍵のうち、最後の comment の本文が空でないもの（初めて書かれた順）。空の本文は鍵を消した扱い。"""
+    keys: list[str] = []
+    for c in comment_list:
+        first = str(c.get("text") or "").partition("\n")[0]
+        if first.startswith(RELAY_HEADING_PREFIX):
+            key = first[len(RELAY_HEADING_PREFIX) :]
+            if key not in keys:
+                keys.append(key)
+    return [k for k in keys if last_relay(comment_list, k) is not None]
+
+
 # --- Task への写し ----------------------------------------------------------------
 
 

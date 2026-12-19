@@ -31,6 +31,7 @@ class _Checked:
     body: str
     plan_base: str | None
     work_repo: str | None
+    filled: tuple[int, ...] = ()
 
 
 def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
@@ -63,9 +64,10 @@ def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
     if error is not None:
         print(f"usage: {error}", file=sys.stderr)
         raise SystemExit(2)
+    body, filled = taskfile.fill_uncovered(body)
     tw_plan.refuse_unregistered_work_repo(toplevel, body)
     plan_base = tw_plan.registered_plan_base(toplevel, body) if taskfile.has_plan(body) and not args.draft else None
-    return _Checked(summary, deps, fixes, body, plan_base, repos.work_repo_mark(toplevel, body))
+    return _Checked(summary, deps, fixes, body, plan_base, repos.work_repo_mark(toplevel, body), filled)
 
 
 def _level_metadata(args: argparse.Namespace) -> dict[str, str]:
@@ -167,6 +169,7 @@ def cmd_new(toplevel: str, args: argparse.Namespace) -> None:
         tw_plan.warn_id_in_docs(beads.to_task_id(bd_id), body)
         tw_plan.warn_large_plan(beads.to_task_id(bd_id), body)
         tw_plan.warn_red_steps(beads.to_task_id(bd_id), body)
+        tw_plan.warn_plan_uncovered(beads.to_task_id(bd_id), checked.filled)
         tw_plan.warn_main_only_tools(beads.to_task_id(bd_id), body, args.loopable)
         tw_base.print_lines(lines)
         return
@@ -183,6 +186,7 @@ def cmd_new(toplevel: str, args: argparse.Namespace) -> None:
     tw_plan.warn_id_in_docs(beads.to_task_id(bd_id), body)
     tw_plan.warn_large_plan(beads.to_task_id(bd_id), body)
     tw_plan.warn_red_steps(beads.to_task_id(bd_id), body)
+    tw_plan.warn_plan_uncovered(beads.to_task_id(bd_id), checked.filled)
     tw_plan.warn_main_only_tools(beads.to_task_id(bd_id), body, args.loopable)
     tw_base.print_lines(trk.push_created([bd_id]))
 
@@ -327,6 +331,7 @@ def cmd_new_batch(toplevel: str, path: str) -> None:
         tw_plan.warn_id_in_docs(beads.to_task_id(final), checked.body)
         tw_plan.warn_large_plan(beads.to_task_id(final), checked.body)
         tw_plan.warn_red_steps(beads.to_task_id(final), checked.body)
+        tw_plan.warn_plan_uncovered(beads.to_task_id(final), checked.filled)
         tw_plan.warn_main_only_tools(beads.to_task_id(final), checked.body, entry_args.loopable)
     tw_base.print_lines(lines)
     if failure is not None:
@@ -388,6 +393,7 @@ def cmd_adopt(toplevel: str, args: argparse.Namespace) -> None:
     if error is not None:
         print(f"usage: {error}", file=sys.stderr)
         raise SystemExit(2)
+    body, filled = taskfile.fill_uncovered(body)
     tw_plan.refuse_unregistered_work_repo(toplevel, body)
     plan_base = tw_plan.registered_plan_base(toplevel, body)
     trk = tracker.session(toplevel)
@@ -436,5 +442,6 @@ def cmd_adopt(toplevel: str, args: argparse.Namespace) -> None:
     tw_plan.warn_id_in_docs(beads.to_task_id(new_id), body)
     tw_plan.warn_large_plan(beads.to_task_id(new_id), body)
     tw_plan.warn_red_steps(beads.to_task_id(new_id), body)
+    tw_plan.warn_plan_uncovered(beads.to_task_id(new_id), filled)
     tw_plan.warn_main_only_tools(beads.to_task_id(new_id), body, args.loopable)
     tw_base.print_lines(trk.after([new_id]))

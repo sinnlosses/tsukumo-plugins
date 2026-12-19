@@ -444,14 +444,36 @@ def plan_coverage(body: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
 
 
 def coverage_refusal(body: str) -> str | None:
-    """フェーズの `- 満たす完了条件:` が `## 完了条件` を覆わないとき、その理由。"""
-    uncovered, unknown = plan_coverage(body)
-    parts = []
-    if uncovered:
-        parts.append(f"完了条件の {','.join(map(str, uncovered))} 行目がどのフェーズの `- {PLAN_COVERS_FIELD}:` にも引かれていない")
+    """フェーズの `- 満たす完了条件:` が `## 完了条件` に無い行を引いているとき、その理由。引かれていない行は拒まず `fill_uncovered` が補う。"""
+    unknown = plan_coverage(body)[1]
     if unknown:
-        parts.append(f"`- {PLAN_COVERS_FIELD}:` の {','.join(map(str, unknown))} は完了条件に無い行")
-    return "。".join(parts) or None
+        return f"`- {PLAN_COVERS_FIELD}:` の {','.join(map(str, unknown))} は完了条件に無い行"
+    return None
+
+
+def fill_uncovered(body: str) -> tuple[str, tuple[int, ...]]:
+    """どのフェーズにも引かれていない完了条件の行を最後のフェーズの `- 満たす完了条件:` に足した本文と、足した行番号。
+
+    欠けが無い本文はそのまま返す。最後のフェーズに欄が無ければ見出しの次の行に置き、`なし` の欄は番号に置き換える。
+    """
+    uncovered = plan_coverage(body)[0]
+    if not uncovered:
+        return body, ()
+    specs = plan_step_specs(body)[0]
+    lines = body.split("\n")
+    start = next(i for i, line in enumerate(lines) if line.rstrip() == PLAN_HEADING)
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    heading = max(i for i in range(start + 1, end) if _PLAN_STEP_LINE.match(lines[i].rstrip()))
+    block_end = next((i for i in range(heading + 1, end) if lines[i].startswith("### ")), end)
+    merged = ",".join(map(str, sorted({*(specs[-1].covers or ()), *uncovered})))
+    field = f"- {PLAN_COVERS_FIELD}: {merged}"
+    for i in range(heading + 1, block_end):
+        if lines[i].startswith(f"- {PLAN_COVERS_FIELD}:"):
+            lines[i] = field
+            break
+    else:
+        lines.insert(heading + 1, field)
+    return "\n".join(lines), uncovered
 
 
 def _parse_after(n: int, raw: str | None) -> tuple[tuple[int, ...], str | None]:

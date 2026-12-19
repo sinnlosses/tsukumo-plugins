@@ -64,6 +64,7 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
     state = None
     current = beads.issue_body(issue)
     body = current
+    filled: tuple[int, ...] = ()
     difficulties = beads.attribute_values(issue, beads.DIFFICULTY_KEY)
     old_difficulty = difficulties[0] if difficulties else "?"
     difficulty = args.difficulty or old_difficulty
@@ -87,6 +88,8 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
         if error is not None:
             print(f"usage: {error}", file=sys.stderr)
             raise SystemExit(2)
+        if any(taskfile.section_changed(current, body, h) for h in (taskfile.PLAN_HEADING, taskfile.ACCEPTANCE_HEADING)):
+            body, filled = taskfile.fill_uncovered(body)
         _refuse_frame_change(shown, taskfile.changed_frame_sections(current, body), args.change_frame)
         if taskfile.plan_changed(current, body):
             tw_plan.refuse_unregistered_work_repo(toplevel, body)
@@ -155,6 +158,7 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
     ):
         tw_plan.warn_report_names(body)
         tw_plan.warn_id_in_docs(shown, body)
+    tw_plan.warn_plan_uncovered(shown, filled)
     plan_edited = bool(body_files) and taskfile.section_changed(current, body, taskfile.PLAN_HEADING)
     if plan_edited or args.loopable:
         loopable_values = beads.attribute_values(issue, beads.LOOPABLE_KEY)

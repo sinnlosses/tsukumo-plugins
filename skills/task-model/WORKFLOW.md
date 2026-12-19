@@ -577,7 +577,7 @@ verify = "./check.sh"        # 作業先の .tw/config.toml に検証コマン�
 `## 申し送り: <鍵>` の1行で始まり、空行のあとに本文が続く。書くのも読むのも `tw relay`（`tw-reference.md`）で、`bd` を直に打たない。
 
 - 書く: `tw relay T-xxx <鍵> --body-file <path|->`。書けるのは着手の登録の持ち主だけ。空の本文は、その鍵を消した扱いになる
-- 読む: `tw relay T-xxx <鍵>`。着手の登録によらず、その鍵の最後の comment の本文を出す。無いか空なら `NONE`
+- 読む: `tw relay T-xxx <鍵>`。着手の登録によらず、その鍵の最後の comment の本文を出す。無いか空なら `NONE`。鍵を省くと、そのタスクにある鍵の一覧（`KEYS`。1つも無ければ `NONE`）を出す
 - 同じ鍵は最後に書いたものが正で、前のものは comment の履歴に残る。`tw release`・`tw claim`・`tw done` では消えない。
   comment は Beads だけに置き、トラッカーには出さない（`TRACKER.md`「タスクの要素と Beads の保存先」）
 - 各フェーズは自分の鍵を、自分のフェーズの終わりに書く。済ませた（`finished`）ときも飛ばした（`skipped`）ときも書き直し、

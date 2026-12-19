@@ -570,6 +570,47 @@ def test_warn_red_step() -> None:
               r.stdout + r.stderr)
 
 
+@weight(2)
+def test_warn_plan_uncovered_and_relay_keys() -> None:
+    say("task.py new・edit・relay: 引かれていない完了条件は最後のフェーズへ足して警告し、relay は鍵なしで鍵の一覧を出す")
+    body = task_body(
+        [("書く", "- 満たす完了条件: 1"), ("確かめる", "x")], ["shared.txt"], acceptance="1. a\n2. b\n3. c"
+    )
+    fixed, filled = taskfile.fill_uncovered(body)
+    check("欠けた行を最後のフェーズの欄に足し、足した番号を返す",
+          filled == (2, 3) and "### 2. 確かめる\n- 満たす完了条件: 2,3\n" in fixed, fixed)
+    check("欠けの無い本文は変えない", taskfile.fill_uncovered(fixed) == (fixed, ()), fixed)
+    unknown = body.replace("- 満たす完了条件: 1", "- 満たす完了条件: 1,9")
+    check("完了条件に無い行を引けば今までどおり拒む", taskfile.coverage_refusal(unknown) is not None, str(unknown))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _main_path, wt1, _wt2 = make_repo(tmp)
+        base = ("--summary", "x", "--difficulty", "sonnet", "--loopable", "N")
+        r = run_task(wt1, "new", *base, "--body-file", "-", stdin=body)
+        task_id = r.stdout.split("\t")[1]
+        check("new は拒まず、標準エラーに足した行を知らせる",
+              r.returncode == 0 and f"WARN_PLAN_UNCOVERED\t{task_id}\t2,3\t" in r.stderr, r.stdout + r.stderr)
+        check("本文には最後のフェーズへ足した欄が書かれる", "- 満たす完了条件: 2,3" in shown_body(wt1, task_id), shown_body(wt1, task_id))
+        r = run_task(wt1, "plan-check", task_id)
+        check("足したあとの計画に PLAN_UNCOVERED は出ない", "PLAN_UNCOVERED" not in r.stdout, r.stdout + r.stderr)
+        r = run_task(wt1, "edit", task_id, "--body-file", "-", stdin=body)
+        check("edit も書き直した ## やること の欠けを足して知らせる",
+              r.returncode == 0 and f"WARN_PLAN_UNCOVERED\t{task_id}\t2,3\t" in r.stderr, r.stdout + r.stderr)
+        r = run_task(wt1, "new", *base, "--body-file", "-", stdin=unknown)
+        check("存在しない行を引く new は拒む", r.returncode == 2, r.stdout + r.stderr)
+
+        r = run_task(wt1, "relay", task_id)
+        check("鍵が1つも無ければ NONE", r.returncode == 0 and r.stdout == f"NONE\t{task_id}\n", r.stdout + r.stderr)
+        run_task(wt1, "claim", task_id)
+        run_task(wt1, "relay", task_id, "実装", "--body-file", "-", stdin="x\n")
+        run_task(wt1, "relay", task_id, "確かめ方", "--body-file", "-", stdin="y\n")
+        run_task(wt1, "relay", task_id, "直し", "--body-file", "-", stdin="z\n")
+        run_task(wt1, "relay", task_id, "直し", "--body-file", "-", stdin="\n")
+        r = run_task(wt1, "relay", task_id)
+        check("鍵なしは書いた鍵の一覧（消した鍵を除く）を出す",
+              r.returncode == 0 and r.stdout == f"KEYS\t{task_id}\t実装,確かめ方\n", r.stdout + r.stderr)
+
+
 def _git_repo_with(path: str, name: str) -> str:
     os.makedirs(path)
     git(path, "init", "-q", "-b", "main")
@@ -830,6 +871,7 @@ TESTS = (
     test_lanes_pick,
     test_work_repo_name,
     test_warn_red_step,
+    test_warn_plan_uncovered_and_relay_keys,
     test_direct_removed,
     test_warn_main_only_tool,
     test_plan_phases_ids,

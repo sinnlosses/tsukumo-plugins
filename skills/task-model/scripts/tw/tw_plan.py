@@ -66,6 +66,15 @@ def warn_red_steps(task_id: str, body: str) -> None:
         )
 
 
+def warn_plan_uncovered(task_id: str, filled: tuple[int, ...]) -> None:
+    """どのフェーズにも引かれていなかった完了条件の行を最後のフェーズに引いたとき、標準エラーに `WARN_PLAN_UNCOVERED` を1行出す（拒まない）。"""
+    if filled:
+        print(
+            f"WARN_PLAN_UNCOVERED\t{task_id}\t{','.join(map(str, filled))}\t完了条件のこの行がどのフェーズにも引かれていなかったので、最後のフェーズの `- 満たす完了条件:` に足した。フェーズを見直す",
+            file=sys.stderr,
+        )
+
+
 def refuse_unregistered_work_repo(toplevel: str, body: str) -> None:
     """`### 作業先` が登録簿に無い名前なら `usage:`・終了コード2、登録簿の名前でパスが引けなければ `MISSING`・終了コード6。"""
     reason = repos.registry_refusal(toplevel, body)
