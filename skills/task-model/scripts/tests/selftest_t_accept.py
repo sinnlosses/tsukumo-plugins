@@ -279,8 +279,6 @@ def test_brief_acceptor_round_with_images() -> None:
         head = r.stdout.splitlines()[0] if r.stdout else ""
         check("--round だけなら節は 2回目以降 のみ",
               r.returncode == 0 and head.startswith("BRIEF\tT-100\tacceptor\t2回目以降\t"), r.stdout + r.stderr)
-        r = run_task(wt1, *base, "--visual-wait", "--image", "/abs/a.png")
-        check("--round と --visual-wait の組は終了コード2", r.returncode == 2, r.stdout + r.stderr)
 
 
 def test_brief_acceptor_visual_criterion_without_images() -> None:

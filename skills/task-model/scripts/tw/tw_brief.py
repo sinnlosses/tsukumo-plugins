@@ -33,7 +33,7 @@ VERDICT_WORDS = ("REVIEW", "SKIP", "NOTHING", "NO_RANGE")
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 IMPLEMENTER_SECTIONS = ("常に", "計画どおり", "書き直し", "古い計画", "別のリポジトリ", "目視")
-ACCEPTOR_SECTIONS = ("常に", "同じリポジトリ", "別のリポジトリ", "レビュー", "文書", "目視", "目視待ち", "2回目以降")
+ACCEPTOR_SECTIONS = ("常に", "同じリポジトリ", "別のリポジトリ", "レビュー", "文書", "目視", "2回目以降")
 
 def cmd_brief_implementer(toplevel: str, task_id: str, rewrite: bool, visual: bool) -> None:
     shown, _issue, plan_body, mark, _base, drift = tw_edit.own_plan(toplevel, task_id)
@@ -72,21 +72,14 @@ def cmd_brief_acceptor(
     accept_file: str | None,
     images: list[str],
     visual: bool,
-    visual_wait: bool,
     round_number: int | None,
     since: str | None,
 ) -> None:
-    if visual_wait and (round_number is not None or accept_file is not None):
-        _usage("brief acceptor: --visual-wait は --round・--accept-file と一緒に打てない")
-    if visual and visual_wait:
-        _usage("brief acceptor: --visual は --visual-wait とは一緒に打てない")
-    if visual_wait and not images:
-        _usage("brief acceptor: --visual-wait には --image が要る")
     if round_number is not None and (since is None or accept_file is not None):
         _usage("brief acceptor: --round には --since が要り、--accept-file とは一緒に打てない")
     if round_number is None and since is not None:
         _usage("brief acceptor: --since は --round と一緒に打つ")
-    if not visual_wait and round_number is None and accept_file is None:
+    if round_number is None and accept_file is None:
         _usage("brief acceptor: --accept-file（tw accept か review_needed.py の出力）が要る")
     verdict, tree_sha, marks = _read_verdict(tw_base.read_body(accept_file)) if accept_file is not None else ("", None, [])
     shown, issue, plan_body, _mark, _base, _drift = tw_edit.own_plan(toplevel, task_id)
@@ -106,10 +99,6 @@ def cmd_brief_acceptor(
         "images": "\n".join(f"- `{p}`" for p in images) or "（報告に画像のパスが無い）",
     }
     look = ["目視"] if images or visual or taskfile.visual_required(criteria) else []
-    if visual_wait:
-        values["criteria"] = criteria
-        _print_brief(shown, ROLE_ACCEPTOR, sections, ["目視待ち"], values)
-        return
     if round_number is not None:
         now = _snapshot(tree)
         values.update(round=str(round_number), since=since or "", now=now)

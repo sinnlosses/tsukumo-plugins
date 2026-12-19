@@ -886,7 +886,7 @@ def test_handback_guard() -> None:
         check("検証のあとに中身を変えると block（NOT_VERIFIED content）",
               "NOT_VERIFIED\tcontent" in _block_reason(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause")
-        check("tw pause で PAUSED を出し、いまの中身なら通す（目視待ち・止めて返す）",
+        check("tw pause で PAUSED を出し、いまの中身なら通す（止めて返す）",
               r.returncode == 0 and r.stdout.startswith("PAUSED\t") and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         write(os.path.join(wt1, "work.txt"), "z\n")

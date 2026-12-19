@@ -45,7 +45,7 @@ OPEN_LIMIT = 5
 FIX_WINDOW = timedelta(days=7)
 LOWER_IS_WORSE = ("shipped", "reflection_none_ratio")
 STAGE_ORDER = ("計画", "直し", "委譲", "検証", "レビュー", "レビュー役", "振り返り", "合流", "マージ", "反映")
-ROUTES = ("direct", "normal", "split", "escalated")
+ROUTES = ("direct", "normal")
 LAP_STAGE_NAMES = {"direct": "直し", "delegate": "委譲", "accept": "レビュー", "review": "レビュー役", "retro": "振り返り", "land": "合流", "sync": "反映"}
 KIND_STAGE_NAMES = {"claim": "計画", "step": "委譲", "verify": "検証", "done": "マージ"}
 JOURNAL_LAP_STAGES = ("delegate", "review", "retro")
@@ -331,11 +331,7 @@ def _stage_of(event: Event) -> str | None:
 
 
 def route_of(run: list[Event]) -> str:
-    """`direct`（`lap direct` があり `lap delegate` が無い）・`split`（`model` 欄を持つ最初の `lap delegate` のモデルが
-    `difficulty` と違う）・`escalated`（`split` のあとに `model` が `difficulty` と同じ `lap delegate` がある）・`normal`。"""
-    modeled = [e for e in run if e.kind == "lap" and e.fields.get("stage") == "delegate" and "model" in e.fields]
-    if modeled and modeled[0].fields["model"] != modeled[0].fields.get("difficulty"):
-        return "escalated" if any(e.fields["model"] == e.fields.get("difficulty") for e in modeled[1:]) else "split"
+    """`direct`（`lap direct` があり `lap delegate` が無い）・`normal`。"""
     stages = {e.fields.get("stage") for e in run if e.kind == "lap"}
     return "direct" if "direct" in stages and "delegate" not in stages else "normal"
 

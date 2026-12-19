@@ -130,15 +130,12 @@ LAP_STAGES = ("delegate", "accept", "review", "retro", "land", "sync")
 LAP_EDGES = ("start", "end")
 
 
-def cmd_lap(toplevel: str, task_id: str, stage: str, edge: str | None = None, model: str | None = None) -> None:
+def cmd_lap(toplevel: str, task_id: str, stage: str, edge: str | None = None) -> None:
     if stage not in LAP_STAGES:
         print(f"usage: フェーズ {stage!r} が {'・'.join(LAP_STAGES)} のどれでもない", file=sys.stderr)
         raise SystemExit(2)
     if edge is not None and edge not in LAP_EDGES:
         print(f"usage: 端 {edge!r} が {'・'.join(LAP_EDGES)} のどちらでもない", file=sys.stderr)
-        raise SystemExit(2)
-    if model is not None and (stage, edge) != ("delegate", "start"):
-        print("usage: --model は delegate start にだけ付けられる", file=sys.stderr)
         raise SystemExit(2)
     shown = beads.to_task_id(beads.to_bd_id(task_id))
     if shown not in tw_base.claimed_here(toplevel):
@@ -155,8 +152,7 @@ def cmd_lap(toplevel: str, task_id: str, stage: str, edge: str | None = None, mo
     if stage != "delegate" and stage in _open_laps(toplevel, shown):
         print(f"LAPPED\t{shown}\t{stage}\t{edge}")
         return
-    extra = {"model": model} if model is not None else {}
-    tw_base.record(toplevel, "lap", shown, stage=stage, edge=edge, **extra)
+    tw_base.record(toplevel, "lap", shown, stage=stage, edge=edge)
     if stage in ("accept", "review"):
         close_open_lap(toplevel, shown, "delegate")
     print(f"LAPPED\t{shown}\t{stage}\t{edge}")
@@ -358,7 +354,7 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[tuple[str, ..
         f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返そうとした"
         f"（{' / '.join(gaps)}）。## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
         f"tw verify を通してから返す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
-        f"最後でないフェーズを済ませて返すときは tw step <ID> <フェーズの番号> を打ってから返す。目視待ちで返すとき・判断が要って止めて返すとき・計画を作業の後に書いたときは、"
+        f"最後でないフェーズを済ませて返すときは tw step <ID> <フェーズの番号> を打ってから返す。判断が要って止めて返すとき・計画を作業の後に書いたときは、"
         f"tw pause を打ってから返す（並列のフェーズの担当は tw pause <ID> <フェーズの番号>。tw step・tw pause は着手した作業ツリーで打つ。打ったあとに中身を変えたら打ち直す）"
     )
 
