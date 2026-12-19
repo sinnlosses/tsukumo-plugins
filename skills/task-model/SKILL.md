@@ -1,6 +1,6 @@
 ---
 name: task-model
-description: "タスクという概念の形（本文の枠、status と着手の登録、difficulty の基準、loopable、ドラフトの課題、結果の書き方、マージ、Beads〔bd〕との対応）と、それを扱う tw コマンドの実装・参照（サブコマンド、終了コード、hook の関門、トラッカー〔GitHub・Jira〕との同期）の正典。タスク運用のスキルが参照する。ユーザーが「タスク運用のルールを教えて」「difficulty の基準は？」「tw コマンドの終了コードは？」「GitHub の Issue とどう同期する？」と聞いたときに読む。手順は持たず、何も書き換えない。"
+description: "タスクの形（本文の枠・status・difficulty・ドラフト・結果）と tw コマンドの正典。タスク運用のスキルが名前で呼ぶ。手順は持たず、何も書き換えない。"
 user-invocable: false
 ---
 
