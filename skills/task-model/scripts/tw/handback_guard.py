@@ -32,7 +32,7 @@ HANDBACK_TOKEN_LIMIT = 2000
 
 
 def run(
-    stdin: IO[str], stdout: IO[str], refusal: Callable[[str, str | None], tuple[str, str] | None], agent_scoped: bool = False
+    stdin: IO[str], stdout: IO[str], refusal: Callable[[str, str | None], tuple[tuple[str, ...], str] | None], agent_scoped: bool = False
 ) -> None:
     try:
         payload = json.loads(stdin.read())
@@ -158,7 +158,7 @@ def _record_long_handback(payload: dict, body: str | None, cwd: str) -> None:
     _record_count(payload, cwd, "long-handback", tokens=tokens)
 
 
-def decide(payload: dict, refusal: Callable[[str, str | None], tuple[str, str] | None]) -> dict | None:
+def decide(payload: dict, refusal: Callable[[str, str | None], tuple[tuple[str, ...], str] | None]) -> dict | None:
     """出す JSON。通すなら `None`。"""
     event = payload.get("hook_event_name")
     is_stop = event in STOP_EVENTS
@@ -174,16 +174,15 @@ def decide(payload: dict, refusal: Callable[[str, str | None], tuple[str, str] |
         if is_handback:
             _record_long_handback(payload, body, cwd)
         return None
-    rule, reason = verdict
-    log_only = tw_handback.log_only_keys(rule)
-    if log_only:
+    rules, reason = verdict
+    if tw_handback.is_log_only(rules):
         if not is_handback:
             return None
-        for key in log_only:
+        for key in rules:
             agent_scope.record_denial(payload, "tw-handback-guard", key, ledger.DENIAL_LOG_ONLY)
         _record_long_handback(payload, body, cwd)
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": reason}}
-    agent_scope.record_denial(payload, "tw-handback-guard", rule)
+    agent_scope.record_denial(payload, "tw-handback-guard", ",".join(rules))
     if is_stop:
         return {"decision": "block", "reason": reason}
     return {

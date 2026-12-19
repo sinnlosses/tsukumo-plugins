@@ -247,10 +247,9 @@ FRICTION_RULE = "FRICTION_LOG_MISSING"
 LOG_ONLY_RULES = (STRUCTURE_RULE_PREFIX, FRICTION_RULE)
 
 
-def log_only_keys(rule: str) -> list[str]:
-    """`handback_refusal` の規則のキー（複数に当たれば `,` でつなぐ）が、すべて拒まず記録する規則なら、その1件ずつ。1つでも拒む規則なら空。"""
-    keys = rule.split(",")
-    return keys if all(key.startswith(LOG_ONLY_RULES) for key in keys) else []
+def is_log_only(rules: tuple[str, ...]) -> bool:
+    """`handback_refusal` の規則のキーが、すべて拒まず記録する規則か。1つでも拒む規則なら偽。"""
+    return bool(rules) and all(key.startswith(LOG_ONLY_RULES) for key in rules)
 
 
 STRUCTURE_ARROW = re.compile(r"->|-\.>")
@@ -301,11 +300,11 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
     return rule, f"{STRUCTURE_HEADING} の節の{bad}行目が形に合わない"
 
 
-def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | None:
-    """`where` の作業ツリーから委譲先が返すのを拒む `(規則のキー, 理由)`。通すなら `None`。
+def handback_refusal(where: str, body: str | None = None) -> tuple[tuple[str, ...], str] | None:
+    """`where` の作業ツリーから委譲先が返すのを拒む `(規則のキーのタプル, 理由)`。通すなら `None`。
 
     拒むのは `PLAN_OR_VERIFY_MISSING`（計画か検証が欠けた）だけ。次の規則のキーは拒否ではなく、通したうえで知らせる文を理由に返す
-    （呼び手の `handback_guard.decide` が `additionalContext` にし、規則ごとに log-only で記録する。両方に当たれば規則のキーは `,` でつなぎ、理由は ` / ` でつなぐ）。
+    （呼び手の `handback_guard.decide` が `additionalContext` にし、規則ごとに log-only で記録する。両方に当たれば規則のキーはタプルに並べ、理由は ` / ` でつなぐ）。
     `FRICTION_LOG_MISSING`（作業のある返却の本文、途中のフェーズも含めて `friction log:` で始まる箇条が1行も無い。friction は missing として扱う。
     作業の無い返却と本文が読めない経路は対象外）と、構造の節が合わない次の4つ。
     `STRUCTURE_SECTION_MISSING`（節が無い）・`_EMPTY`（空）・`_NO_MARK`（形に合わない最初の行の頭が `+ `・`- `・`~ ` でない）・
@@ -352,10 +351,10 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[str, str] | N
                 f"図は figure を none の理由で言う"
             )
         if rules:
-            return ",".join(rules), " / ".join(notices)
+            return tuple(rules), " / ".join(notices)
         return None
     shown = ",".join(claims)
-    return "PLAN_OR_VERIFY_MISSING", (
+    return ("PLAN_OR_VERIFY_MISSING",), (
         f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返そうとした"
         f"（{' / '.join(gaps)}）。## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
         f"tw verify を通してから返す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
