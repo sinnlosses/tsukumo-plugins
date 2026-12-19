@@ -2,17 +2,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { ExitError, loadPlaywright } from "../../../lib/playwright.mjs";
 
-export class ExitError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
+export { ExitError };
 
 const normalize = (p) => p.replace(/\\/g, "/").replace(/^\.\//, "");
 
@@ -125,23 +120,8 @@ export function serveStatic(dir) {
   });
 }
 
-const PLAYWRIGHT_PACKAGES = ["playwright", "@playwright/test", "playwright-core"];
-
-function loadPlaywright(repo) {
-  const req = createRequire(path.join(repo, "noop.js"));
-  for (const name of PLAYWRIGHT_PACKAGES) {
-    try {
-      const mod = req(name);
-      if (mod?.chromium) return mod;
-    } catch {
-      // 次の名前を試す
-    }
-  }
-  throw new ExitError(3, `${repo} の node_modules に ${PLAYWRIGHT_PACKAGES.join("・")} のどれも無い。導入は人がやる（このスクリプトは取得しない）`);
-}
-
 export async function shoot({ url, ids, out, label, repo = process.cwd() }, log) {
-  const { chromium } = loadPlaywright(path.resolve(repo));
+  const { chromium, install } = loadPlaywright(path.resolve(repo));
   const isDir = !/^https?:\/\//.test(url);
   const server = isDir ? await serveStatic(url) : null;
   const root = (server?.url ?? url).replace(/\/$/, "");
@@ -150,7 +130,7 @@ export async function shoot({ url, ids, out, label, repo = process.cwd() }, log)
     try {
       browser = await chromium.launch();
     } catch (e) {
-      throw new ExitError(3, `chromium を起こせない: ${String(e.message).split("\n")[0]}`);
+      throw new ExitError(3, `chromium を起こせない: ${String(e.message).split("\n")[0]}。導入は人がやる: ${install}`);
     }
     const context = await browser.newContext({ reducedMotion: "reduce" });
     const dest = path.join(out, label);

@@ -20,7 +20,7 @@ description: Storybook のあるリポジトリでフロントの部品を直し
 
 ## 手順
 
-`SC=${CLAUDE_SKILL_DIR}/scripts/story_capture.mjs`。Playwright は対象のリポジトリの `node_modules` から読む。
+`SC=${CLAUDE_SKILL_DIR}/scripts/story_capture.mjs`。Playwright は対象のリポジトリの `node_modules` から読み、無ければこのスクリプト自身の位置から上へたどって読む。
 
 1. **着手時に前を撮る。** Storybook が動いていればその URL（例 `http://localhost:6006`）、無ければ `storybook-static/` を使う。
 
@@ -54,6 +54,6 @@ node $SC shoot --url /tmp/story/base-static --ids <id,id> --out /tmp/story/<タ�
 | --- | --- |
 | 0 | 撮れた（`SHOT\t<label>\t<id>\t<パス>` が1件1行） |
 | 2 | 引数の誤り |
-| 3 | 撮れない環境（`playwright` が `node_modules` に無い・chromium が起きない・Storybook に届かない・`base-worktree` の build 失敗） |
+| 3 | 撮れない環境（`playwright` が対象の `node_modules` にもスクリプト自身の位置から上にも無い・chromium が起きない・Storybook に届かない・`base-worktree` の build 失敗） |
 
 3 のとき、`npx` での取得やグローバルな導入はしない。導入は人がやる。

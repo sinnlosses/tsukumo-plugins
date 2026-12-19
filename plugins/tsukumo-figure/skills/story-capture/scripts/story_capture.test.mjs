@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { findPlaywright } from "../../../lib/playwright.mjs";
 import { main, selectStories } from "./story_capture.mjs";
 
 const index = {
@@ -66,7 +68,9 @@ test("引数の誤りは終了コード 2", async () => {
   }
 });
 
-test("playwright が無ければ shoot は終了コード 3 で止まる", async () => {
+const ownReadable = findPlaywright({ roots: [path.dirname(fileURLToPath(import.meta.url))] }) !== null;
+
+test("playwright が無ければ shoot は終了コード 3 で止まる", { skip: ownReadable && "スクリプト自身の位置から playwright が読める" }, async () => {
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), "sc-bare-"));
   const origErr = console.error;
   console.error = () => {};
