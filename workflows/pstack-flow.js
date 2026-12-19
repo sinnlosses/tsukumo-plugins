@@ -216,7 +216,8 @@ const verifyRequest = (round) =>
   [
     kickoff(`検証のフェーズ（${round} 人目の検証役。実装も直しもしていない）`),
     ...BAR_COMMON,
-    "- 書き手と別の検証役として、`## 完了条件` を基準に、変更したものを使用する人と同じ面で確認する（画面は tsukumo の capture-view で撮影する、CLI は実行する、文書は本文を読む）。",
+    "- 書き手と別の検証役として、`## 完了条件` を基準に、変更したものを使用する人と同じ面で確認する（画面は tsukumo の capture-view で撮影する、CLI は対象の振る舞いを確かめる範囲で実行する、文書は本文を読む）。",
+    "- 検証コマンド（check の全段）は打たない。検証済みかは `tw verify-check` の結果（`VERIFIED_SAME` なら実装役が検証済みの木のまま）で受け取り、`tw verify` で打ち直さない。",
     `- 判定の前に \`tw relay ${taskId} 判断\`・\`tw relay ${taskId} 設計\`・\`tw relay ${taskId} 実装\` を読む。作業ツリーのファイルは書き換えない。`,
     "- verdict は PASS・PASS+NOTES・FAIL のどれか。FAIL は完了条件を満たさない行か、使用する人が遭遇する不具合があるときだけ。reason に根拠、notes に注、checked に確認した行ごとの1行を入れる。",
     '- verdict が PASS か PASS+NOTES なら、返す前に phase_result を { step: "verify", outcome: "finished", summary: <判定と根拠を1〜2文> } で1回呼ぶ。FAIL なら phase_result を呼ばない。',
