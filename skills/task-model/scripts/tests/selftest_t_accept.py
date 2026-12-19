@@ -322,20 +322,19 @@ def _how_lines(stdout: str) -> list[str]:
 
 
 def test_brief_acceptor_how_reads_relay() -> None:
-    say("task.py brief acceptor: 引き継ぎ 確かめ方 があれば、確かめ方の値はその行を ` / ` でつないだもの")
-    body = task_body([("書く", "- 確かめ方: 計画の欄QQ")], ["shared.txt"])
+    say("task.py brief acceptor: 計画の各フェーズの - 確かめ方: の欄があれば、確かめ方の値はその欄を ` / ` でつないだもの")
+    body = task_body([("書く", "- 確かめ方: 計画の欄QQ"), ("直す", "- 確かめ方: 計画の欄RR")], ["shared.txt"])
     with tempfile.TemporaryDirectory() as tmp:
         wt1 = _claimed_repo(tmp, body=body)
-        run_task(wt1, "relay", "T-100", "確かめ方", "--body-file", "-", stdin="1\tコマンド\tmake test\n2\t目視\t狭い幅を撮る\n")
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
         how = _how_lines(r.stdout)
-        check("記録の2行がつながって載り、計画の欄は載らない",
-              r.returncode == 0 and len(how) == 1 and how[0].endswith(": 1\tコマンド\tmake test / 2\t目視\t狭い幅を撮る"),
+        check("計画の2つの欄がつながって載る",
+              r.returncode == 0 and len(how) == 1 and how[0].endswith(": 計画の欄QQ / 計画の欄RR"),
               r.stdout + r.stderr)
 
 
 def test_brief_acceptor_how_without_relay() -> None:
-    say("task.py brief acceptor: 引き継ぎ 確かめ方 も計画の欄も無ければ、確かめ方の値は 無い")
+    say("task.py brief acceptor: 計画の欄が無ければ、確かめ方の値は 無い")
     with tempfile.TemporaryDirectory() as tmp:
         wt1 = _claimed_repo(tmp, body=task_body([("書く", "x")], ["shared.txt"]))
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
@@ -347,13 +346,16 @@ def test_brief_acceptor_friction_missing_without_log_lines() -> None:
     say("task.py brief acceptor: 引き継ぎ 実装 に friction log の行が無ければ、材料の friction は missing")
     with tempfile.TemporaryDirectory() as tmp:
         wt1 = _claimed_repo(tmp)
-        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 規約: 読んだ節\n")
+        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 画像: /tmp/x.png\n")
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
         check("friction の値が missing", r.returncode == 0 and "`friction` の値（`tw brief` が決めた1語）: `missing`" in r.stdout,
               r.stdout + r.stderr)
         run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 実装 フェーズ1: friction log: なし\n")
         r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
         check("friction log の行があれば none", "`friction` の値（`tw brief` が決めた1語）: `none`" in r.stdout, r.stdout)
+        run_task(wt1, "relay", "T-100", "実装", "--body-file", "-", stdin="- 委譲なし\n")
+        r = run_task(wt1, "brief", "acceptor", "T-100", "--accept-file", "-", stdin="NOTHING\n")
+        check("- 委譲なし の行だけでも none", "`friction` の値（`tw brief` が決めた1語）: `none`" in r.stdout, r.stdout)
 
 
 TESTS = (

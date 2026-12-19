@@ -26,9 +26,8 @@ SNAPSHOT_SCRIPT = os.path.join(TASK_MODEL_DIR, "scripts", "core", "review_snapsh
 RULE_FILES = ("AGENTS.md", "CLAUDE.md")
 RELAY_IMPLEMENT_KEY = "実装"
 RELAY_FIX_KEY = "直し"
-RELAY_VERIFY_KEY = "確かめ方"
 IMAGE_LINE_PREFIX = "- 画像:"
-NO_DELEGATION_LINE = "- 規約: 委譲なし"
+NO_DELEGATION_LINE = "- 委譲なし"
 _FRICTION_NONE = re.compile(r"friction log: なし\s*$")
 VERDICT_WORDS = ("REVIEW", "SKIP", "NOTHING", "NO_RANGE")
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
@@ -134,7 +133,7 @@ def cmd_brief_acceptor(
         criteria=criteria,
         rules="・".join(f"`{p}`" for p in rules) or "無い（作業ツリーの根に規約のファイルが無い）",
         verdict="`" + verdict.replace("\t", "\\t") + "`" + "".join(f" 印: `{m.replace(chr(9), chr(92) + 't')}`" for m in marks),
-        how=_verify_ways(toplevel, shown, plan_body),
+        how=_verify_ways(plan_body),
         friction=_friction_value(toplevel, shown),
     )
     _print_brief(shown, ROLE_ACCEPTOR, sections, chosen, values)
@@ -143,12 +142,9 @@ def cmd_brief_acceptor(
 _VERIFY_WAY = re.compile(r"^[ \t]*- 確かめ方:[ \t]*(.+?)[ \t]*$", re.MULTILINE)
 
 
-def _verify_ways(toplevel: str, shown: str, plan_body: str) -> str:
-    """引き継ぎ `確かめ方`（レビュー役が実装の前に決めた記録）の行を ` / ` でつないだ1行。
-    記録が無ければ計画のフェーズの `- 確かめ方:` の欄をつなぎ、それも無ければ `無い`。"""
-    relayed = beads.last_relay(beads.comments(toplevel, beads.to_bd_id(shown)), RELAY_VERIFY_KEY) or ""
-    lines = [line.strip() for line in relayed.splitlines() if line.strip()]
-    return " / ".join(lines or _VERIFY_WAY.findall(plan_body)) or "無い"
+def _verify_ways(plan_body: str) -> str:
+    """計画のフェーズの `- 確かめ方:` の欄を ` / ` でつないだ1行。欄が無ければ `無い`。"""
+    return " / ".join(_VERIFY_WAY.findall(plan_body)) or "無い"
 
 
 def _read_verdict(text: str) -> tuple[str, str | None, list[str]]:
@@ -183,7 +179,7 @@ def _relay_images(toplevel: str, shown: str) -> list[str]:
 
 def _friction_value(toplevel: str, shown: str) -> str:
     """引き継ぎ `実装` から材料の `friction` の値（`none`・`some`・`missing`）を決める。委譲先の報告の行は返さない。
-    `- ドラフト:`（子項目ごと）・`- 規約:`・`- 実装 計画:` の行は数えない。`- 規約: 委譲なし` は friction log の行が無くても `none`。"""
+    `- ドラフト:`（子項目ごと）・`- 実装 計画:`・`- 委譲なし` の行は数えない。`- 委譲なし` は friction log の行が無くても `none`。"""
     body = beads.last_relay(beads.comments(toplevel, beads.to_bd_id(shown)), RELAY_IMPLEMENT_KEY)
     if body is None:
         return "missing"
@@ -196,7 +192,7 @@ def _friction_value(toplevel: str, shown: str) -> str:
         if in_draft and line[:1] in (" ", "\t"):
             continue
         in_draft = False
-        if line.startswith("- ") and not line.startswith(("- 規約:", "- 実装 計画:", IMAGE_LINE_PREFIX)):
+        if line.startswith("- ") and not line.startswith(("- 実装 計画:", IMAGE_LINE_PREFIX)) and line.strip() != NO_DELEGATION_LINE:
             counted.append(line)
     if any(not _FRICTION_NONE.search(line) for line in counted):
         return "some"

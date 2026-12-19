@@ -411,8 +411,8 @@ def test_done_required_lines() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         wt1 = claimed(tmp)
         run_task(wt1, "lap", "T-100", "direct")
-        r = run_task(wt1, "done", "T-100", "--result-file", "-", stdin="- 検証コマンド: 1 pass\n- 振り返り: 近道（省いた）\n")
-        check("近道でも - 規約: が欠ければ拒む", refused(r, wt1, "- 規約:"), r.stdout + r.stderr)
+        r = run_task(wt1, "done", "T-100", "--result-file", "-", stdin="- 検証コマンド: 1 pass\n")
+        check("近道でも - 振り返り: が欠ければ拒む", refused(r, wt1, "- 振り返り:"), r.stdout + r.stderr)
         r = run_task(wt1, "done", "T-100", "--reflection", "skipped", "--result-file", "-",
                      stdin=RESULT_REQUIRED + "- 振り返り: 近道（省いた）\n")
         check("近道でも揃えば通る", r.returncode == 0, r.stdout + r.stderr)

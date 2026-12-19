@@ -214,7 +214,7 @@ def test_finish_refuses_missing_result_lines() -> None:
         r = run_task(wt1, "finish", "T-100", "--result-file", "-", "--message", "T-100: 完了", "--add", "work.txt",
                      stdin="- 検証コマンド: 1 pass\n")
         check("欠けた行の名前を出して終了コード2",
-              r.returncode == 2 and "- 規約:" in r.stderr, r.stdout + r.stderr)
+              r.returncode == 2 and "- 振り返り:" in r.stderr, r.stdout + r.stderr)
         check("DONE・COMMITTED・SHIPPED のどれも出ない",
               not any(k in r.stdout for k in ("DONE", "COMMITTED", "SHIPPED")), r.stdout)
         check("主ブランチにコミットが無く、done の記録も無い",

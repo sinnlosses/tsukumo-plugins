@@ -36,7 +36,7 @@ STUCK_UNLOCK = "止まった理由を人が読み、計画を直すか分けた�
 REFLECTION_VALUES = ("none", "some", "skipped")
 REFLECTION_SKIPPED_LINE ="- 振り返り: 近道（省いた）"
 REFLECTION_OFF_LINE = "- 振り返り: 設定で外した"
-REQUIRED_RESULT_LINES = ("- 検証コマンド:", "- 規約:", "- 規約の指摘:", "- 振り返り:")
+REQUIRED_RESULT_LINES = ("- 検証コマンド:", "- 振り返り:")
 VISUAL_RESULT_LINE = "- 目視:"
 VERIFY_FILLED_LINE = "- 検証コマンド: 通過（直近の tw verify が通過）"
 

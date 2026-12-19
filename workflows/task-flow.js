@@ -3,7 +3,7 @@ export const meta = {
   description: "着手が登録されたタスク1件を、実装 → レビュー → 振り返りのフェーズで進める（マージは呼んだ側が tw finish で行う）",
   whenToUse: "tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直しは呼ぶ側が済ませてから）",
   phases: [
-    { title: "Implement", detail: "model が opus なら先に contract-writer が完了条件の行ごとの確かめ方を引き継ぎに置き、implementer が ## やること のフェーズを順に実装し、フェーズごとに phase_result を呼ぶ" },
+    { title: "Implement", detail: "implementer が ## やること のフェーズを順に実装し、フェーズごとに phase_result を呼ぶ" },
     { title: "Accept", detail: "acceptor の起動と停止で hook（tw accept-hook）が tw accept の準備と締めを打ち、acceptor が判定する。差し戻しは上限2回。レビューより後ろで最初に走る agent（独自のフェーズか振り返り）がレビューの phase_result も呼ぶ" },
     { title: "Retrospect", detail: "retrospector が retrospect スキルで兆候を判定し、phase_result を呼ぶ" },
     { title: "Custom step", detail: "並びの独自のフェーズ（workflow-step の印のあるスキル）ごとに step-runner を1体起こし、スキルを呼ばせる。stopped なら並びを止める" },
@@ -19,7 +19,7 @@ export const meta = {
 //   from       呼び直すときに始めるフェーズ（steps の値。並びに無ければ先頭から）
 //   isolated   true のとき、全部の agent() に isolation: "worktree" を渡す（作業ツリーは tw の WorktreeCreate hook が決める）。省略・true 以外は渡さない
 //   計画の判定と書き直しは呼ぶ側（メイン）が起こす前に済ませる。phaseIds に impl- の id が無く impl だけなら、計画が未確定なので起動を拒む
-// 戻り値: { stopped: false, conventionLines?, implement, accept, retrospect, steps? } か { stopped: true, phase, reason }
+// 戻り値: { stopped: false, implement, accept, retrospect, steps? } か { stopped: true, phase, reason }
 //   steps は独自のフェーズの値 → step-runner の返した { outcome, reason?, summary? }
 
 const REJECT_LIMIT = 2
@@ -34,37 +34,13 @@ const IMPLEMENT = {
     verifyPassed: { type: "boolean" },
     draftLines: { type: "array", items: { type: "string" } },
     stepLines: { type: "array", items: { type: "string" } },
-    conventionLines: { type: "array", items: { type: "string" } },
     frictionLines: { type: "array", items: { type: "string" } },
     unverifiedCriteria: { type: "array", items: { type: "integer" } },
     images: { type: "array", items: { type: "string" } },
     stopped: { type: "boolean" },
     reason: { type: "string" },
   },
-  required: ["changedFiles", "verifyCommand", "verifyResult", "verifyPassed", "stepLines", "conventionLines", "frictionLines", "unverifiedCriteria", "stopped"],
-}
-
-const VERIFY_KINDS = ["コマンド", "目視", "差分"]
-
-const CONTRACT = {
-  type: "object",
-  properties: {
-    criteria: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          line: { type: "integer" },
-          kind: { type: "string", enum: VERIFY_KINDS },
-          how: { type: "string" },
-        },
-        required: ["line", "kind", "how"],
-      },
-    },
-    undecided: { type: "array", items: { type: "integer" } },
-    reason: { type: "string" },
-  },
-  required: ["criteria", "undecided"],
+  required: ["changedFiles", "verifyCommand", "verifyResult", "verifyPassed", "stepLines", "frictionLines", "unverifiedCriteria", "stopped"],
 }
 
 const UNVERIFIED_SENTENCE =
@@ -128,7 +104,6 @@ const startAt = steps.includes(args.from) ? steps.indexOf(args.from) : 0
 const runs = (step) => steps.includes(step) && steps.indexOf(step) >= startAt
 const acceptAt = steps.indexOf("accept")
 const modelOpt = typeof args.model === "string" ? { model: args.model } : {}
-const CONTRACT_MODELS = ["opus"]
 // 実装・直しの effort。skills/task-model/WORKFLOW.md の対応表の effort の列と同じ（載せていない model は既定のまま）
 const EFFORT_BY_MODEL = { haiku: "medium" }
 const effortOpt = Object.hasOwn(EFFORT_BY_MODEL, args.model) ? { effort: EFFORT_BY_MODEL[args.model] } : {}
@@ -146,7 +121,7 @@ const COMMON =
 // レビュー役の起動の hook（tw accept-hook）が tw brief acceptor で読む引き継ぎ
 const relaySentence = (key) =>
   `返す直前に、着手した作業ツリーで \`tw relay ${taskId} ${key} --body-file -\` の標準入力（一時ファイルに書かない）へ、` +
-  "frictionLines・draftLines・conventionLines の行と、images の画像ごとに `- 画像: <絶対パス>` の行をそのまま書く。"
+  "frictionLines・draftLines の行と、images の画像ごとに `- 画像: <絶対パス>` の行をそのまま書く。"
 
 const ACCEPTOR_REQUEST =
   `タスク ${taskId} のレビュー役。起動時の文脈（hook が渡した追加の文脈）の1行目が判定の行、続く行が \`tw accept\` の出力と依頼文。依頼文に従って判定する。` +
@@ -175,40 +150,8 @@ const customTitles = Object.fromEntries(
   steps.filter((step) => !ALL_STEPS.includes(step) && runs(step)).map((step) => [step, titleOf(step, (id) => id === step)]),
 )
 
-// レビュー役の立場の agent が実装の前に完了条件の行ごとの確かめ方を決め、引き継ぎ `確かめ方` に置く（実装役とレビュー役が読む）
-const runContract = async () => {
-  if (!CONTRACT_MODELS.includes(args.model)) {
-    return null
-  }
-  const contract = await agent(
-    `タスク ${taskId} の実装の前の記録の回。作業ツリーのファイルは書き換えない。\`tw show ${taskId}\` の ## 完了条件 を行ごとに読み、` +
-      `各行を実装のあとにどう確かめるか（種類は ${VERIFY_KINDS.join("・")}。コマンドなら打つコマンド、目視なら撮る場面と見るところ、差分なら読む箇所）を決める。` +
-      "行番号は ## 完了条件 の番号（番号が無ければ上から 1 で数える）。決めたものを criteria に { line, kind, how } で入れ、" +
-      "確かめ方を決められない行（文言が曖昧で、合否を分ける観点が1つに定まらない行）は criteria に入れず undecided に行番号を入れ、reason にわけを書く。" +
-      `返す直前に \`tw relay ${taskId} 確かめ方 --body-file -\` の標準入力（一時ファイルに書かない）へ、criteria の行ごとに \`<line>\\t<kind>\\t<how>\` の1行を書く。` +
-      "指示ファイル（AGENTS.md など）は常駐で載らない。検証コマンドの名前が要る行は、検証を `tw verify` と書く。ほかの規則（E2E の更新・会話内容の扱いなど）が要る行は、作業ツリーの根の AGENTS.md を Read で開いて決める。" +
-      "tw relay 以外の tw と検証コマンドは打たない。",
-    { agentType: "tsukumo-workflow:contract-writer", schema: CONTRACT, label: "確かめ方", phase: implementTitle, ...isolationOpt },
-  )
-  if (contract === null) {
-    return { stopped: true, phase: "implement", reason: "記録の回の agent が null を返した" }
-  }
-  if (contract.undecided.length > 0) {
-    return {
-      stopped: true,
-      phase: "implement",
-      reason: `完了条件 ${contract.undecided.join(",")} の確かめ方を決められない: ${contract.reason ?? "（理由なし）"}`,
-    }
-  }
-  return null
-}
-
 const runImplement = async () => {
   phase(implementTitle)
-  const contractStop = await runContract()
-  if (contractStop !== null) {
-    return contractStop
-  }
   const implement = await agent(
     `${COMMON}\n` +
       `最初に \`tw brief implementer ${taskId}\` を打ち、出力の2行目以降の決まりを読んで従う。` +
@@ -224,7 +167,6 @@ const runImplement = async () => {
       "schema の stopped を true、reason に理由を入れて返す。" +
       `最後のフェーズのあと \`tw verify\` を打ち、打ったコマンド・結果の要点・通ったかを返す。` +
       "返す欄は schema のとおり。draftLines には委譲先の報告に書く `- ドラフト:` の行があれば入れる。" +
-      "conventionLines には、`tw brief implementer` の決まりに従って報告に書く `- 規約:` の行（あれば `- 規約の指摘:` の行も）を1行1要素で入れる。" +
       "frictionLines には、フェーズごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
       `（1フェーズ1行。何も起きなかったフェーズは \`- 実装 フェーズ<n>: friction log: なし\`、起きたフェーズはそのフェーズの色つきの行）。` +
       "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。空で返すと材料の friction は missing になる。" +
@@ -252,7 +194,6 @@ const runImplement = async () => {
       implement,
     }
   }
-  result.conventionLines = implement.conventionLines
   return null
 }
 

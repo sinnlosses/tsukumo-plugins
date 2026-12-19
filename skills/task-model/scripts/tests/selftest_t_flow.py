@@ -431,7 +431,7 @@ def _relay_out(wt: str, task_id: str, key: str) -> str:
 
 
 def _flow_passed(accept: bool = True) -> dict:
-    result: dict = {"stopped": False, "conventionLines": ["- 規約: x"], "implement": {"ok": True}}
+    result: dict = {"stopped": False, "implement": {"ok": True}}
     if accept:
         result["accept"] = {
             "rounds": 1,
