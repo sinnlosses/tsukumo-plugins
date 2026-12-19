@@ -316,8 +316,9 @@ const runAccept = async () => {
     round += 1
     const fix = await agent(
       `${COMMON}\nレビュー役の指摘を直す。指摘:\n${JSON.stringify(judgment.findings)}\n` +
-        `直したら作業ツリー（着手した側。別のリポジトリのタスクなら \`tw brief implementer ${taskId}\` が言う作業先の作業ツリー）でコミットし、\`tw verify\` を打つ。` +
-        "コミットのあとに打つ。打ったコマンド・結果の要点・通ったかを返す。" +
+        "直したらコミットせず、変更を作業ツリーに残して `tw verify` を打つ。" +
+        `別のリポジトリが作業先のときだけ、\`tw brief implementer ${taskId}\` が言う作業先の作業ツリーでコミットし、コミットのあとに \`tw verify\` を打つ。` +
+        "打ったコマンド・結果の要点・通ったかを返す。" +
         "frictionLines には、この直しで気づいた点を `- <色>: <何が起きたか>（<根拠の場所>）` で1行以上入れる（何も無ければ `- 直し: friction log: なし`）。" +
         UNVERIFIED_SENTENCE +
         "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
