@@ -1,6 +1,6 @@
 {
   "name": "tsukumo-figure",
-  "description": "図の構造を JSON で書くと PNG に撮るスキルと、Storybook の変えた部品の story を前後で撮るスキル",
+  "description": "図の構造を JSON で書くと PNG に撮るスキルと、Storybook の変えた部品の story を前後で撮るスキルと、Web 画面を撮影・操作して検査するスキル",
   "author": {
     "name": "sinnlosses",
     "url": "https://github.com/sinnlosses"

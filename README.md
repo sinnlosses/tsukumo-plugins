@@ -153,6 +153,11 @@ Storybook の `index.json` と `git diff` で変えた部品に当たる story �
 （着手時に `before`、直したあとに `after`。撮り忘れには主ブランチを一時の worktree で build する `base-worktree`）。
 Playwright は対象のリポジトリの `node_modules` → `lib/playwright.mjs` の位置から上へたどる解決の順で読み、どちらにも無ければ終了コード 3 で止まる。外部サービスは使わない。
 
+3つ目のスキル `tsukumo-figure:screen-capture` は、tsukumo 以外のリポジトリの Web 画面（開発サーバー・静的 HTML）を実際に開いて撮影・操作し、結果を最終レポートの `Shots`・`Picture` に載せるためのもの。
+`--steps` の JSON（`goto`・`click`・`fill`・`press`・`wait`・`shot`。要素は役割と名前・ラベル・テキスト・`data-testid` で指し、座標は使わない）を順に実行し、
+`shot` ごとに PNG と aria スナップショットを書いて `SHOT` の行を出す。ページの例外・`console.error`・失敗したリクエスト・5xx は `ERROR` の行になる。
+Playwright の解決は story-capture と同じ `lib/playwright.mjs`で、撮った画と作業ファイルは `/tmp` に置く。
+
 ## 3つ目のプラグイン `tsukumo-architecture-map`
 
 リポジトリのアーキテクチャの地図（大・中・小のモジュールとエッジ、地図と実装のずれ）を `.architecture-map.json` に書く作り手（`plugins/tsukumo-architecture-map/`）。同じマーケットプレイスから入れる。

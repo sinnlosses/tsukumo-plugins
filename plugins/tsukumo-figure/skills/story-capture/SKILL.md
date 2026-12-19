@@ -14,7 +14,7 @@ description: Storybook のあるリポジトリでフロントの部品を直し
 | 場面 | 手段 |
 | --- | --- |
 | Storybook のあるリポジトリで部品を直す | このスキル。**着手時（変更の前）に `before` を撮る** |
-| 画面全体・Storybook に無い場面を撮る | webapp-testing など。ここは story 単位だけ |
+| 画面全体・Storybook に無い場面を撮る | screen-capture。ここは story 単位だけ |
 | 撮り忘れて変更が済んでいる | `base-worktree` で主ブランチの Storybook を build して `before` を撮る |
 | Storybook が無い | 使わない |
 

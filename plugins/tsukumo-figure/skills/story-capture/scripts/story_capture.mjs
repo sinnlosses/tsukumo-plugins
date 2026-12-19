@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ExitError, loadPlaywright } from "../../../lib/playwright.mjs";
+import { serveStatic } from "../../../lib/static_server.mjs";
 
-export { ExitError };
+export { ExitError, serveStatic };
 
 const normalize = (p) => p.replace(/\\/g, "/").replace(/^\.\//, "");
 
@@ -99,25 +99,6 @@ async function cmdSelect(argv, log) {
   for (const id of ids) log(id);
   for (const f of noStory) log(`NO_STORY\t${f}`);
   return 0;
-}
-
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
-
-export function serveStatic(dir) {
-  const root = path.resolve(dir);
-  const server = http.createServer((req, res) => {
-    const rel = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    const file = path.join(root, rel === "/" ? "index.html" : rel);
-    if (!file.startsWith(root) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
-      res.writeHead(404).end();
-      return;
-    }
-    res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
-    fs.createReadStream(file).pipe(res);
-  });
-  return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve({ url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }));
-  });
 }
 
 export async function shoot({ url, ids, out, label, repo = process.cwd() }, log) {
