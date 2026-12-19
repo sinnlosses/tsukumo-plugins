@@ -252,7 +252,7 @@ const runAccept = async () => {
     round += 1
     const fix = await agent(
       `${COMMON}\nレビュー役の指摘を直す。指摘:\n${JSON.stringify(judgment.findings)}\n` +
-        "直したらコミットせず、変更を作業ツリーに残して `tw verify` を打つ。" +
+        "直したら `tw verify` を打つ。" +
         `別のリポジトリが作業先のときだけ、\`tw brief implementer ${taskId}\` が言う作業先の作業ツリーでコミットし、コミットのあとに \`tw verify\` を打つ。` +
         "打ったコマンド・結果の要点・通ったかを返す。" +
         "frictionLines には、この直しで気づいた点を `- <色>: <何が起きたか>（<根拠の場所>）` で1行以上入れる（何も無ければ `- 直し: friction log: なし`）。" +

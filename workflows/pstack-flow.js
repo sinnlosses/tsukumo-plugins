@@ -122,7 +122,7 @@ const kickoff = (role) =>
 // tsukumo の口。worker.md の「依頼文の基準が全て」に載せるため、基準として書く
 const BAR_COMMON = [
   "## 基準",
-  `- タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行い、シェルで書かない。コミットしない（マージはメインの tw finish がする）。`,
+  `- タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行う。`,
   "- Agent ツールで別の agent を起動しない（入れ子の agent は起動しない。調査も自分の Read・Grep・Bash で行う）。",
   "- tsukumo の phase_result がツール一覧に無いときは ToolSearch で select:mcp__tsukumo__phase_result を引いてから呼ぶ。返そうとして phase_result の関門に残りのフェーズの申告を求めて拒否されても、自分のフェーズの phase_result 以外は呼ばず、同じ返却を返し直す。",
   "- フェーズの区切りと長いコマンドの前に、SendMessage({ to: \"main\" }) で `状況 | 何をした・何が分かった` の1行を送信する。",

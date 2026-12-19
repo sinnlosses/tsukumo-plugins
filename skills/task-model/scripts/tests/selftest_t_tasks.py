@@ -590,16 +590,14 @@ def _brief_always_section(role_file: str) -> str:
 
 
 def test_brief_head_fixed_lines() -> None:
-    say("依頼文の型: `常に` の頭に書き込みの正しい形（実装・レビュー）と tw を打たない旨（レビュー）が固定の行である")
+    say("依頼文の型: `常に` の頭に、書き換えは Edit・Write で検証は tw verify（実装）と判定だけを返す旨（レビュー）が固定の行である。hook が拒む禁止は書かない")
     implementer = _brief_always_section("implementer-request.md")
     acceptor = _brief_always_section("acceptor-request.md")
-    for name, head in (("実装", implementer), ("レビュー", acceptor)):
-        check(f"{name}: 書き先を変数・コマンド置換にせず絶対パスのリテラルで Write する",
-              "変数" in head and "絶対パスのリテラル" in head and "Write" in head, head)
-    check("実装: 一時ファイルと tw edit の下書きはスクラッチへ Write して --body-file で渡す",
-          "--body-file" in implementer and "スクラッチ" in implementer, implementer)
-    check("レビュー: 状態を変える tw と tw verify を打たず、読むだけの tw show などは打てる。判定だけを返す",
-          "状態を変える `tw`" in acceptor and "`tw show`" in acceptor and "判定だけ" in acceptor, acceptor)
+    check("実装: 書き換えは Edit・Write、検証は tw verify。下書きはスクラッチへ Write して --body-file で渡す",
+          all(word in implementer for word in ("`Edit`", "`Write`", "`tw verify`", "スクラッチ", "--body-file")), implementer)
+    check("実装: hook が拒む書き込みの列挙（sed -i）を書かない", "`sed -i`" not in implementer, implementer)
+    check("レビュー: 判定だけを返す。hook が拒む状態を変える tw の禁止は書かない",
+          "判定だけ" in acceptor and "状態を変える" not in acceptor, acceptor)
 
 
 def _work_home_lines(tree: str) -> list[str]:
