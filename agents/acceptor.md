@@ -20,4 +20,4 @@ Bash で読むものは 1 つのコマンドにつなげ、前の結果を見な
 - `TaskStop`: 背景に回ったコマンドを残して返さないよう、返す前に止める。背景のコマンドを待つ仕事は無いので `Monitor` は持たない
 - `StructuredOutput`: ワークフロースクリプトの schema で返す。`ToolSearch` は遅延して読み込まれる `TaskStop` を引く
 
-`Edit`・`Write` は持たない（書き換えない）。進みの1行を送る仕事も、プログレスバーを進める仕事（レビューの `phase_result` は振り返り役が呼ぶ）も無いので、`SendMessage`・`mcp__tsukumo__phase_result` も持たない。差し戻しのあとの依頼はメインの `SendMessage` で届くが、受け取るのに道具は要らない。
+`Edit`・`Write` は持たない（書き換えない）。進みの1行を送る仕事も、プログレスバーを進める仕事（レビューの `phase_result` は振り返り役が呼ぶ）も無いので、`SendMessage`・`mcp__tsukumo__phase_result` も持たない。
