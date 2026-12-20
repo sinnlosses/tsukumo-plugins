@@ -27,7 +27,6 @@ import tw_handback
 HANDBACK_TOOL = "SubagentHandback"
 STOP_EVENTS = ("SubagentStop", "Stop")
 WRITE_TOOLS = ("Edit", "Write", "NotebookEdit")
-LONG_DELEGATION_STEPS = 100
 HANDBACK_TOKEN_LIMIT = 2000
 
 
@@ -97,40 +96,6 @@ def _handback_body(payload: dict) -> str | None:
     return message if isinstance(message, str) else None
 
 
-def _step_count(transcript_path: str) -> int:
-    """委譲先の transcript の歩数（`usage` を持つ assistant メッセージの id の種類数）。中身は読み取らず数だけ返す。読めなければ 0。"""
-    ids: set[str] = set()
-    try:
-        with open(transcript_path, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(entry, dict) or entry.get("type") != "assistant":
-                    continue
-                message = entry.get("message")
-                if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
-                    continue
-                step_id = message.get("id") or entry.get("uuid")
-                if isinstance(step_id, str):
-                    ids.add(step_id)
-    except OSError:
-        return 0
-    return len(ids)
-
-
-def _record_long_delegation(payload: dict, cwd: str) -> None:
-    """返却を通した委譲の歩数が `LONG_DELEGATION_STEPS` を超えていたら、`long-delegation` を台帳へ件数として残す（記録だけ。落ちても返却を変えない）。"""
-    path = payload.get("agent_transcript_path")
-    if not isinstance(path, str) or not os.path.isdir(cwd):
-        return
-    steps = _step_count(path)
-    if steps <= LONG_DELEGATION_STEPS:
-        return
-    _record_count(payload, cwd, "long-delegation", steps=steps)
-
-
 def _record_count(payload: dict, cwd: str, kind: str, **fields: int) -> None:
     """着手の記録がちょうど1件なら、件数として数える出来事を台帳へ残す（落ちても返却を変えない）。"""
     try:
@@ -169,8 +134,6 @@ def decide(payload: dict, refusal: Callable[[str, str | None], tuple[tuple[str, 
     body = _handback_body(payload) if is_handback else None
     verdict = refusal(cwd, body)
     if verdict is None:
-        if is_stop:
-            _record_long_delegation(payload, cwd)
         if is_handback:
             _record_long_handback(payload, body, cwd)
         return None

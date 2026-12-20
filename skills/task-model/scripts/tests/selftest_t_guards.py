@@ -693,17 +693,17 @@ def test_agent_scoped_guard() -> None:
               and all(argv[1:] == ["lap-hook"] for argv in lap_hooks.values()),
               str(lap_hooks))
         start_matcher = next((m for e, m in lap_hooks if e == "SubagentStart"), None) or ""
-        stop_matcher = next((m for e, m in lap_hooks if e == "SubagentStop"), None) or ""
-        check("lap-hook の matcher は lap_hook の実装役・レビュー役の名前（裸と plugin 付き）に当たり、ほかに当たらない",
+        stop_matchers = [m for e, m in lap_hooks if e == "SubagentStop"]
+        check("lap-hook の SubagentStart の matcher は lap_hook の実装役・振り返り役の名前（裸と plugin 付き）に当たり、ほかに当たらない",
               {"implementer", "no-delegate"} <= set(lap_hook.IMPLEMENTER_TYPES)
               and all(re.search(start_matcher, f"{p}{t}")
                       for t in (*lap_hook.IMPLEMENTER_TYPES, lap_hook.RETROSPECTOR_TYPE) for p in ("", "tsukumo-workflow:"))
-              and all(re.search(stop_matcher, f"{p}{lap_hook.ACCEPTOR_TYPE}") for p in ("", "tsukumo-workflow:"))
-              and not any(re.search(m, n) for m in (start_matcher, stop_matcher)
+              and not any(re.search(start_matcher, n)
                           for n in ("Explore", "", "tsukumo-workflow:acceptor-x", "no-delegate-x", "implementer-x",
-                                    "my-implementer", "retrospector-x"))
-              and not any(re.search(stop_matcher, f"tsukumo-workflow:{n}") for n in ("implementer", "no-delegate")),
-              f"{start_matcher!r} {stop_matcher!r}")
+                                    "my-implementer", "retrospector-x")),
+              repr(start_matcher))
+        check("lap-hook の SubagentStop には matcher が無い（pstack 流の agent の停止の歩数も数えるため）",
+              stop_matchers == [None], repr(stop_matchers))
         accept_hooks = [(e, m) for e, m, argv in all_hooks if argv[1:] == ["accept-hook"]]
         stop_events = [(e, argv[1:]) for e, _, argv in all_hooks if e == "SubagentStop"]
         check("hooks/hooks.json は SubagentStart・SubagentStop でレビュー役（裸と plugin 付き）にだけ当たる accept-hook を呼び、"
@@ -787,9 +787,6 @@ def test_agent_scoped_guard() -> None:
         run_lap_hook(tmp, wt1, _subagent_stop("retrospector"))
         check("開いている retro は retrospector の停止で end を1つだけ書いて閉じる",
               retro_edges() == [*opened, "end"], repr(retro_edges()))
-        check("hooks.json の SubagentStop の matcher は retrospector の停止にも当たる",
-              all(re.search(stop_matcher, f"{p}{lap_hook.RETROSPECTOR_TYPE}") for p in ("", "tsukumo-workflow:")),
-              repr(stop_matcher))
         fake_root = tempfile.mkdtemp(dir=tmp)
         os.makedirs(os.path.join(fake_root, "bin"))
         shutil.copy2(os.path.join(PLUGIN_ROOT, "bin", "tw-hook"), os.path.join(fake_root, "bin", "tw-hook"))
@@ -803,6 +800,41 @@ def test_agent_scoped_guard() -> None:
             check(f"hooks.json の {event}（matcher {matcher}）の {hook[1:]} は、サブエージェントで tw が落ちると"
                   f"終了コード {2 if blocks else 1}（{'止める' if blocks else '通す'}）",
                   r.returncode == (2 if blocks else 1) and r.stdout == "" and "boom" in r.stderr, r.stdout + r.stderr)
+
+
+@weight(3)
+def test_lap_hook_long_delegation() -> None:
+    say("task.py lap-hook: 書いた印のある委譲の停止で歩数が100を超えたら long-delegation を1行書く")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp)
+        disarm_ref_guard(main_path)
+        commit_task(main_path, taskfile.Task("T-100", "歩数", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        write(os.path.join(wt1, "work.txt"), "x\n")
+        _send_edit(tmp, wt1, "a-long")
+
+        def transcript(name: str, steps: int) -> str:
+            lines = [{"type": "assistant", "uuid": f"u{i}", "message": {"id": f"m{i}", "usage": {"output_tokens": 1}}} for i in range(steps)]
+            return write(os.path.join(tmp, name), "".join(json.dumps(line) + "\n" for line in lines))
+
+        def longs() -> list[dict]:
+            return [e for e in flow_rows(wt1) if e["event"] == "long-delegation"]
+
+        def stop(agent_id: str, path: str, agent_type: str = "tsukumo-pstack:poteto-agent") -> None:
+            run_lap_hook(tmp, wt1, {"hook_event_name": "SubagentStop", "agent_id": agent_id, "agent_type": agent_type,
+                                    "agent_transcript_path": path})
+
+        stop("a-long", transcript("t100.jsonl", 100))
+        check("歩数100の停止は long-delegation を書かない", longs() == [], repr(longs()))
+        stop("a-other", transcript("t101.jsonl", 101))
+        check("書いた印の無い agent の停止は歩数が多くても書かない", longs() == [], repr(longs()))
+        stop("a-long", transcript("t101b.jsonl", 101))
+        check("印のある agent の歩数101の停止は long-delegation を steps つきで1行書く（agent の種類は問わない）",
+              [(e["task"], e["steps"], e["agent"]) for e in longs()] == [("T-100", 101, "a-long")], repr(longs()))
+        extra = os.path.join(stamps.worktree_state_dir(wt1), stamps.OPEN_CLAIMS_DIR_NAME, "T-999")
+        write(extra, "")
+        stop("a-long", transcript("t102.jsonl", 102))
+        check("着手の記録が2件なら書かない", len(longs()) == 1, repr(longs()))
 
 
 def _send_edit(tmp: str, where: str, agent_id: str, file_path: str | None = None, tool_input: dict | None = None) -> None:
@@ -1855,6 +1887,7 @@ TESTS = (
     test_commit_guard_other_repo,
     test_work_repo_guard,
     test_agent_scoped_guard,
+    test_lap_hook_long_delegation,
     test_accept_hook_prepare,
     test_accept_hook_close,
     test_readonly_git,
