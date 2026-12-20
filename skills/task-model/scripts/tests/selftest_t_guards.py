@@ -602,6 +602,10 @@ def test_work_repo_guard() -> None:
               run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt"), env=spied) is None and not os.path.exists(spy_log))
         check("作業先のある着手は Beads を引いて拒む（spy が効いている）",
               run_work_repo_guard(tmp, wt1, os.path.join(work_repo, "f.txt"), env=spied) is not None and os.path.exists(spy_log))
+        run_task(wt2, "edit", "T-101", "--section", "やること", "--body-file", "-",
+                 stdin=f"### 1. 書く\n\n### 作業先\n- `{work_repo}`\n")
+        check("claim のあとに tw edit で ### 作業先 を足した着手も、Beads の引き直しなしの印で見分けて拒む",
+              run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt")) is not None)
         run_task(wt2, "release", "T-101")
         check("通す: 着手の登録が無い作業ツリー", run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt")) is None)
         check("通す: 読めない入力は何も出さない", run_task(tmp, "handback-guard", "--agent-scoped", stdin="not json").stdout == "")

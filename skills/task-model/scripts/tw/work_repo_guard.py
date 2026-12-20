@@ -3,8 +3,8 @@
 拒むときだけ stdout に JSON を1行出し、終了コードはいつも0。
 
 plugin の `hooks/hooks.json` は `Edit`・`Write`・`NotebookEdit` を `handback-guard` の1回の起動にまとめ、その中から `deny_output` を呼ぶ
-（別プロセスを立てない）。作業先が別のリポジトリの着手は、`claim` が残す `task-main-dirty/T-xxx` の記録で見分け、
-記録の無い着手では Beads を引かずに通す（`claim` のあとに `### 作業先` を足した着手は見ない）。
+（別プロセスを立てない）。作業先が別のリポジトリの着手は、`claim` と、着手中の `## やること` を書き換える `edit` が残す `task-work-repo/T-xxx` の印で見分け、
+印の無い着手では Beads を引かずに通す（それより前の版の `claim` が残した `task-main-dirty/T-xxx` も印と見る）。
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def decide(payload: dict) -> str | None:
 
 
 def _refusal(toplevel: str, task_id: str, target: pathlib.Path) -> str | None:
-    if stamps.read_main_dirty(task_id, cwd=toplevel) is None:
+    if not stamps.has_work_repo_mark(task_id, cwd=toplevel):
         return None
     issue = beads.show(toplevel, beads.to_bd_id(task_id))
     if issue is None:

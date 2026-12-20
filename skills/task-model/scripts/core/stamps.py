@@ -25,6 +25,7 @@ PAUSE_STAMP_FILE_NAME = "task-pause-stamp"
 STEP_STAMPS_DIR_NAME = "task-step-stamps"
 OPEN_CLAIMS_DIR_NAME = "task-open-claims"
 MAIN_DIRTY_DIR_NAME = "task-main-dirty"
+WORK_REPO_MARK_DIR_NAME = "task-work-repo"
 # `.tw/local/` を作るときに旧い保存先（`.tw/` 直下、無ければ `git_dir`）から移すもの。
 _CARRIED_OVER = (
     VERIFY_OWED_FILE_NAME,
@@ -326,6 +327,21 @@ def read_main_dirty(task_id: str, cwd: str | None = None) -> list[str] | None:
         return None
     with open(path, encoding="utf-8") as f:
         return [line for line in f.read().split("\n") if line]
+
+
+def write_work_repo_mark(task_id: str, cwd: str | None = None) -> None:
+    """着手中のタスクの `### 作業先` が別のリポジトリだという印（中身は空）。`claim` と、着手中の `## やること` を書き換える `edit` が置く。
+    `work-repo-guard` が Beads を引かずに見分けるためのもので、`main-dirty` の「着手時点の汚れ」の意味とは別。"""
+    d = os.path.join(worktree_state_dir(cwd), WORK_REPO_MARK_DIR_NAME)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, task_id), "w", encoding="utf-8"):
+        pass
+
+
+def has_work_repo_mark(task_id: str, cwd: str | None = None) -> bool:
+    """`write_work_repo_mark` の印か、それより前の版の `claim` が残した `main-dirty` の記録があるか。"""
+    base = worktree_state_read_dir(cwd)
+    return any(os.path.isfile(os.path.join(base, d, task_id)) for d in (WORK_REPO_MARK_DIR_NAME, MAIN_DIRTY_DIR_NAME))
 
 
 def _write_key(path: str, key: ContentKey, extra: tuple[str, ...] = ()) -> None:

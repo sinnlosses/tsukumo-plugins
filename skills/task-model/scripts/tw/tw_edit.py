@@ -15,6 +15,7 @@ import beads
 import doc_budget
 import layout
 import repos
+import stamps
 import taskfile
 import tracker
 import tw_base
@@ -152,6 +153,14 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
         r = beads.run(toplevel, edge, tw_base.actor(toplevel))
         if r.returncode != 0:
             raise beads.BeadsError(f"bd {' '.join(edge[:2])} が失敗: {(r.stderr or r.stdout).strip()}")
+    if (
+        body_files
+        and issue.status == "in_progress"
+        and issue.assignee == tw_base.actor(toplevel)
+        and taskfile.plan_changed(current, body)
+        and repos.work_repo_mark(toplevel, body) is not None
+    ):
+        stamps.write_work_repo_mark(shown, cwd=toplevel)
     print(f"EDITED\t{shown}")
     if body_files and any(
         taskfile.section_changed(current, body, heading) for heading in (taskfile.PLAN_HEADING, taskfile.ACCEPTANCE_HEADING)

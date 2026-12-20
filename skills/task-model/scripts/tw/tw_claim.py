@@ -490,6 +490,7 @@ def _snapshot_work_main_dirty(toplevel: str, shown: str, plan_body: str) -> None
     if main is None:
         return
     try:
+        stamps.write_work_repo_mark(shown, cwd=toplevel)
         stamps.write_main_dirty(shown, gitinfo.dirty_paths(cwd=main), cwd=toplevel)
     except (OSError, gitinfo.GitCommandError) as e:
         print(f"main-dirty: 作業先の本体 {main} の汚れを記録できない（{type(e).__name__}: {e}）", file=sys.stderr)
