@@ -330,8 +330,8 @@ def read_main_dirty(task_id: str, cwd: str | None = None) -> list[str] | None:
 
 
 def write_work_repo_mark(task_id: str, cwd: str | None = None) -> None:
-    """着手中のタスクの `### 作業先` が別のリポジトリだという印（中身は空）。`claim` と、着手中の `## やること` を書き換える `edit` が置く。
-    `work-repo-guard` が Beads を引かずに見分けるためのもので、`main-dirty` の「着手時点の汚れ」の意味とは別。"""
+    """着手中のタスクに `### 作業先` があるという印（中身は空）。`claim` は別のリポジトリのときだけ、着手中の `## やること` を書き換える `edit` は同じリポジトリでも置く。
+    同じリポジトリかの判定は `work-repo-guard` が印のあとに行う。印は Beads を引かずに見分けるためのもので、`main-dirty` の「着手時点の汚れ」の意味とは別。"""
     d = os.path.join(worktree_state_dir(cwd), WORK_REPO_MARK_DIR_NAME)
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, task_id), "w", encoding="utf-8"):

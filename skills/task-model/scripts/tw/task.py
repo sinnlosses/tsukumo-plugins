@@ -296,7 +296,7 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
     ),
     "work-repo-guard": (
         "Claude Code の PreToolUse hook から呼ばれ、着手中のタスクの作業先（別のリポジトリ）の本体の作業ツリーへの Edit・Write・NotebookEdit を拒む。",
-        r"""Claude Code の `PreToolUse` hook から呼ばれる。plugin の `hooks/hooks.json` は別に起動せず、matcher `Edit|Write|NotebookEdit` の `handback-guard` の1回の起動の中でこの判定を当てる（このサブコマンドは同じ判定を単独で打つ口）。主のセッションにもサブエージェントにも掛かる。着手が `claim` で残す `task-main-dirty/T-xxx` の記録（`### 作業先` が別のリポジトリのときだけ残る）の無い着手は、Beads を引かずに通す。入力の `cwd` で着手が登録されたタスクの `### 作業先` が別のリポジトリで、書き先がその本体の作業ツリーの中にあり、枝の名前がタスクIDの小文字の作業先の作業ツリーの中でないときに拒む。理由に `git worktree add` の1行を添える。着手した作業ツリーの中・どちらでもない場所・作業先が無いか同じリポジトリのタスク・着手の登録が無い作業ツリー・タスクや作業ツリーが引けないときは通す。
+        r"""Claude Code の `PreToolUse` hook から呼ばれる。plugin の `hooks/hooks.json` は別に起動せず、matcher `Edit|Write|NotebookEdit` の `handback-guard` の1回の起動の中でこの判定を当てる（このサブコマンドは同じ判定を単独で打つ口）。主のセッションにもサブエージェントにも掛かる。`claim` と、着手中の `## やること` を書き換える `edit` が残す `task-work-repo/T-xxx` の印（それより前の版の `claim` が残した `task-main-dirty/T-xxx` も印と見る）の無い着手は、Beads を引かずに通す。入力の `cwd` で着手が登録されたタスクの `### 作業先` が別のリポジトリで、書き先がその本体の作業ツリーの中にあり、枝の名前がタスクIDの小文字の作業先の作業ツリーの中でないときに拒む。理由に `git worktree add` の1行を添える。着手した作業ツリーの中・どちらでもない場所・作業先が無いか同じリポジトリのタスク・着手の登録が無い作業ツリー・タスクや作業ツリーが引けないときは通す。
 
 出力: 拒むときだけ JSON 1行（deny）。通すときは何も出さない
 
