@@ -1,6 +1,10 @@
 """`tw work-repo-guard`: Claude Code の `PreToolUse` hook の入力（stdin の JSON）を読み、`Edit`・`Write`・`NotebookEdit` の書き先が、
 着手中のタスクの `### 作業先`（別のリポジトリ）の本体の作業ツリーの中なら拒む。タスクや作業ツリーが引けないときは通す。
 拒むときだけ stdout に JSON を1行出し、終了コードはいつも0。
+
+plugin の `hooks/hooks.json` は `Edit`・`Write`・`NotebookEdit` を `handback-guard` の1回の起動にまとめ、その中から `deny_output` を呼ぶ
+（別プロセスを立てない）。作業先が別のリポジトリの着手は、`claim` が残す `task-main-dirty/T-xxx` の記録で見分け、
+記録の無い着手では Beads を引かずに通す（`claim` のあとに `### 作業先` を足した着手は見ない）。
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import agent_scope
 import beads
 import gitinfo
 import ledger
+import stamps
 import taskfile
 import tw_handback
 
@@ -28,23 +33,24 @@ def run(stdin: IO[str], stdout: IO[str]) -> None:
         return
     if not isinstance(payload, dict):
         return
+    out = deny_output(payload)
+    if out is not None:
+        stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+
+
+def deny_output(payload: dict) -> dict | None:
+    """拒むときの出力の JSON（拒否の記録も残す）。通すなら `None`。"""
     reason = decide(payload)
     if reason is None:
-        return
+        return None
     agent_scope.record_denial(payload, "tw-work-repo-guard", RULE)
-    stdout.write(
-        json.dumps(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": reason,
-                }
-            },
-            ensure_ascii=False,
-        )
-        + "\n"
-    )
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }
 
 
 def decide(payload: dict) -> str | None:
@@ -58,9 +64,12 @@ def decide(payload: dict) -> str | None:
     if not isinstance(path, str) or not path:
         return None
     try:
+        claims = ledger.open_claims(cwd=cwd)
+        if not claims:
+            return None
         target = (pathlib.Path(cwd) / path).resolve()
         toplevel = gitinfo.git_toplevel(cwd)
-        for task_id in ledger.open_claims(cwd=cwd):
+        for task_id in claims:
             reason = _refusal(toplevel, task_id, target)
             if reason is not None:
                 return reason
@@ -70,6 +79,8 @@ def decide(payload: dict) -> str | None:
 
 
 def _refusal(toplevel: str, task_id: str, target: pathlib.Path) -> str | None:
+    if stamps.read_main_dirty(task_id, cwd=toplevel) is None:
+        return None
     issue = beads.show(toplevel, beads.to_bd_id(task_id))
     if issue is None:
         return None

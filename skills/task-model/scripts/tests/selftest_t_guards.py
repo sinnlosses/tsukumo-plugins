@@ -27,7 +27,7 @@ import stamps  # noqa: E402
 import taskfile  # noqa: E402
 import tw_handback  # noqa: E402
 import tw_plan  # noqa: E402
-from selftest_fixtures import BODY, commit_task, disarm_ref_guard, flow_rows, hook_env, make_repo, metadata, readonly_git, run_guard, run_handback_guard, run_task, snapshot  # noqa: E402
+from selftest_fixtures import BODY, claimed_work_tree, commit_task, disarm_ref_guard, flow_rows, hook_env, make_repo, metadata, readonly_git, run_guard, run_handback_guard, run_task, snapshot  # noqa: E402
 
 
 @weight(9)
@@ -539,12 +539,12 @@ def test_commit_guard_other_repo() -> None:
 def run_work_repo_guard(
     tmp: str, where: str, path: str, tool: str = "Write", extra: dict | None = None, env: dict[str, str] | None = None
 ) -> str | None:
-    """`tw work-repo-guard` を git の外（`tmp`）から打つ。拒んだら理由、通したら `None`（落ちたら例外）。"""
+    """hooks.json が呼ぶ `tw handback-guard --agent-scoped`（work-repo-guard の判定を含む）を git の外（`tmp`）から打つ。拒んだら理由、通したら `None`（落ちたら例外）。"""
     key = "notebook_path" if tool == "NotebookEdit" else "file_path"
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: path}, "cwd": where, **(extra or {})})
-    r = run_task(tmp, "work-repo-guard", stdin=payload, env=env)
+    r = run_task(tmp, "handback-guard", "--agent-scoped", stdin=payload, env=env)
     if r.returncode != 0:
-        raise RuntimeError(f"work-repo-guard が {r.returncode} で終わった: {r.stderr}")
+        raise RuntimeError(f"handback-guard が {r.returncode} で終わった: {r.stderr}")
     if r.stdout == "":
         return None
     out = json.loads(r.stdout)["hookSpecificOutput"]
@@ -558,15 +558,12 @@ def test_work_repo_guard() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(os.path.join(tmp, "own"))
         work_repo, _, _ = make_repo(os.path.join(tmp, "work"))
-        commit_task(main_path, taskfile.Task("T-100", "作業先で直す", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-100", "作業先で直す", "todo", "sonnet", "Y", (), task_body((("書く", "x"),), ["shared.txt"], work_repo)))
         commit_task(main_path, taskfile.Task("T-101", "作業先の無いタスク", "todo", "sonnet", "Y", (), BODY))
         run_task(wt1, "claim", "T-100")
-        run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-",
-                 stdin=f"### 1. 書く\n\n### 作業先\n- `{work_repo}`\n")
         run_task(wt2, "claim", "T-101")
         run_task(wt2, "edit", "T-101", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n")
-        work_tree = os.path.join(tmp, "work-t-100")
-        git(work_repo, "worktree", "add", "-q", "-b", "t-100", work_tree, "main")
+        work_tree = claimed_work_tree(work_repo, "t-100")
         elsewhere = os.path.join(tmp, "elsewhere")
         os.makedirs(elsewhere)
 
@@ -594,9 +591,20 @@ def test_work_repo_guard() -> None:
             ("作業先が無い（同じリポジトリの）タスクの作業ツリーから作業先への書き込み", wt2, os.path.join(work_repo, "f.txt")),
         ):
             check(f"通す: {label}", run_work_repo_guard(tmp, where, path) is None)
+        spy_bin = os.path.join(tmp, "bd-spy-bin")
+        os.makedirs(spy_bin)
+        spy_log = os.path.join(tmp, "bd-spy.log")
+        real_bd = shutil.which("bd")
+        spy = write(os.path.join(spy_bin, "bd"), f'#!/bin/sh\necho "$*" >> "{spy_log}"\nexec "{real_bd}" "$@"\n')
+        os.chmod(spy, 0o755)
+        spied = {"PATH": f"{spy_bin}:{os.environ['PATH']}"}
+        check("作業先の無い着手は Beads（bd）を引かずに通す",
+              run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt"), env=spied) is None and not os.path.exists(spy_log))
+        check("作業先のある着手は Beads を引いて拒む（spy が効いている）",
+              run_work_repo_guard(tmp, wt1, os.path.join(work_repo, "f.txt"), env=spied) is not None and os.path.exists(spy_log))
         run_task(wt2, "release", "T-101")
         check("通す: 着手の登録が無い作業ツリー", run_work_repo_guard(tmp, wt2, os.path.join(work_repo, "f.txt")) is None)
-        check("通す: 読めない入力は何も出さない", run_task(tmp, "work-repo-guard", stdin="not json").stdout == "")
+        check("通す: 読めない入力は何も出さない", run_task(tmp, "handback-guard", "--agent-scoped", stdin="not json").stdout == "")
         check("通す: Bash など書き込みの道具でない入力",
               run_work_repo_guard(tmp, wt1, os.path.join(work_repo, "f.txt"), "Read") is None)
 
@@ -722,9 +730,10 @@ def test_agent_scoped_guard() -> None:
               any(e == "PreToolUse" and m == "Edit|Write|NotebookEdit" and "handback-guard" in argv and "--agent-scoped" in argv
                   for e, m, argv in all_hooks),
               str(all_hooks))
-        check("hooks/hooks.json は Edit・Write・NotebookEdit の PreToolUse で --agent-scoped なしの work-repo-guard を1つ呼ぶ",
-              [(e, m, argv[1:]) for e, m, argv in all_hooks if "work-repo-guard" in argv]
-              == [("PreToolUse", "Edit|Write|NotebookEdit", ["--fail-closed", "work-repo-guard"])],
+        check("hooks/hooks.json は Edit・Write・NotebookEdit の PreToolUse で tw の hook を handback-guard の1つだけ呼ぶ（work-repo-guard は別に起動しない）",
+              [(e, m, argv[1:]) for e, m, argv in all_hooks if m == "Edit|Write|NotebookEdit"]
+              == [("PreToolUse", "Edit|Write|NotebookEdit", ["--fail-closed", "handback-guard", "--agent-scoped"])]
+              and not any("work-repo-guard" in argv for _, _, argv in all_hooks),
               str(all_hooks))
         check("hooks/hooks.json は --agent-scoped なしで ask-guard を呼ぶ hook を1つ持つ",
               len(ask_hooks) == 1 and "--agent-scoped" not in ask_hooks[0],

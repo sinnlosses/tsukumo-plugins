@@ -9,6 +9,9 @@
 `--agent-scoped` では、サブエージェントが `Edit`・`Write`・`NotebookEdit` を使う `PreToolUse` で、`cwd` の作業ツリーに
 着手の記録があれば `agent_id` ごとの書いた印を残し、返却はその印のあるサブエージェントのものだけを判定する。
 書き先が作業ツリーとタスクの作業先の外（`/tmp` など）なら印は残さない。
+
+`Edit`・`Write`・`NotebookEdit` の `PreToolUse` では、`--agent-scoped` の判定より先に `work_repo_guard.deny_output` を
+`agent_id` の有無を問わず当て、拒むなら `permissionDecision: "deny"` の JSON を出して印も残さない（別プロセスにしない）。
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import beads
 import gitinfo
 import ledger
 import tw_handback
+import work_repo_guard
 
 HANDBACK_TOOL = "SubagentHandback"
 WRITE_TOOLS = ("Edit", "Write", "NotebookEdit")
@@ -36,7 +40,14 @@ def run(
         payload = json.loads(stdin.read())
     except ValueError:
         return
-    if not isinstance(payload, dict) or not agent_scope.applies(payload, agent_scoped):
+    if not isinstance(payload, dict):
+        return
+    if payload.get("hook_event_name") == "PreToolUse" and payload.get("tool_name") in WRITE_TOOLS:
+        denied = work_repo_guard.deny_output(payload)
+        if denied is not None:
+            stdout.write(json.dumps(denied, ensure_ascii=False) + "\n")
+            return
+    if not agent_scope.applies(payload, agent_scoped):
         return
     if agent_scoped and not _is_writer(payload):
         return
