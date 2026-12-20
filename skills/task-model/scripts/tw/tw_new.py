@@ -28,10 +28,25 @@ class _Checked:
     summary: str
     deps: tuple[str, ...]
     fixes: tuple[str, ...]
+    reverts: tuple[str, ...]
     body: str
     plan_base: str | None
     work_repo: str | None
     filled: tuple[int, ...] = ()
+
+
+def _linked_ids(toplevel: str, flag: str, raw: str) -> tuple[str, ...]:
+    """`--fixes`・`--reverts` の値を ID の並びにする。形の違う ID・Beads に無い ID は `usage:` の行と終了コード2。"""
+    ids = tuple(dict.fromkeys(x.strip().upper() for x in raw.split(",") if x.strip()))
+    for i in ids:
+        if not layout.ANY_ID_PATTERN.match(i):
+            print(f"usage: {flag} の {i!r} が T-999・GH-5・PROJ-123 の形式でない", file=sys.stderr)
+            raise SystemExit(2)
+    missing = [i for i in ids if beads.show(toplevel, beads.to_bd_id(i)) is None]
+    if missing:
+        print(f"usage: {flag} の {','.join(missing)} が Beads に無い", file=sys.stderr)
+        raise SystemExit(2)
+    return ids
 
 
 def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
@@ -45,15 +60,8 @@ def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
         if not layout.ANY_ID_PATTERN.match(d):
             print(f"usage: --deps の {d!r} が T-999・GH-5・PROJ-123 の形式でない", file=sys.stderr)
             raise SystemExit(2)
-    fixes = tuple(dict.fromkeys(x.strip().upper() for x in args.fixes.split(",") if x.strip()))
-    for f in fixes:
-        if not layout.ANY_ID_PATTERN.match(f):
-            print(f"usage: --fixes の {f!r} が T-999・GH-5・PROJ-123 の形式でない", file=sys.stderr)
-            raise SystemExit(2)
-    missing_fixes = [f for f in fixes if beads.show(toplevel, beads.to_bd_id(f)) is None]
-    if missing_fixes:
-        print(f"usage: --fixes の {','.join(missing_fixes)} が Beads に無い", file=sys.stderr)
-        raise SystemExit(2)
+    fixes = _linked_ids(toplevel, "--fixes", args.fixes)
+    reverts = _linked_ids(toplevel, "--reverts", args.reverts)
     if args.draft and args.hold:
         print("usage: --draft は --hold と一緒に使えない", file=sys.stderr)
         raise SystemExit(2)
@@ -67,7 +75,7 @@ def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
     body, filled = taskfile.fill_uncovered(body)
     tw_plan.refuse_unregistered_work_repo(toplevel, body)
     plan_base = tw_plan.registered_plan_base(toplevel, body) if taskfile.has_plan(body) and not args.draft else None
-    return _Checked(summary, deps, fixes, body, plan_base, repos.work_repo_mark(toplevel, body), filled)
+    return _Checked(summary, deps, fixes, reverts, body, plan_base, repos.work_repo_mark(toplevel, body), filled)
 
 
 def _level_metadata(args: argparse.Namespace) -> dict[str, str]:
@@ -90,6 +98,8 @@ def _metadata(args: argparse.Namespace, checked: _Checked, candidate: tuple[str,
         metadata[beads.CANDIDATE_PLACE_KEY] = candidate[2]
     if checked.fixes:
         metadata[beads.FIXES_KEY] = ",".join(checked.fixes)
+    if checked.reverts:
+        metadata[beads.REVERTS_KEY] = ",".join(checked.reverts)
     return metadata
 
 
@@ -264,7 +274,7 @@ def _batch_args(n: int, entry: dict, base_dir: str) -> tuple[argparse.Namespace,
             refs.append(int(m.group(1)))
     args = argparse.Namespace(
         summary=entry["summary"], difficulty=entry["difficulty"], loopable=entry["loopable"],
-        deps=",".join(external), fixes=",".join(fixes), hold=bool(entry.get("hold")), draft=False,
+        deps=",".join(external), fixes=",".join(fixes), reverts="", hold=bool(entry.get("hold")), draft=False,
         candidate=None, kind=kind, importance=None, urgency=None,
         body_file=os.path.join(base_dir, entry["body_file"]),
     )

@@ -72,6 +72,8 @@ CANDIDATE_PLACE_KEY = "candidate_place"
 CANDIDATE_WINDOW_DAYS = 28
 # 直しが結ぶ元のタスク（`tw new --fixes` が置く。見せる ID のカンマ区切り）。
 FIXES_KEY = "fixes"
+# 戻しの課題が戻す元の介入（`tw new --reverts` が置く。見せる ID のカンマ区切り）。
+REVERTS_KEY = "reverts"
 # ドラフトから `todo`・`hold` へ進めた課題の出自（値はドラフトの `- 観点:` の観点。読めなければ `不明`）。
 FROM_DRAFT_KEY = "from_draft"
 FROM_DRAFT_UNKNOWN = "不明"
@@ -116,6 +118,7 @@ MARK_KEYS = (
     WORK_LANDED_KEY,
     CANDIDATE_SIGNAL_KEY,
     CANDIDATE_PLACE_KEY,
+    REVERTS_KEY,
 )
 RESULT_HEADING = taskfile.RESULT_HEADING
 # フェーズの引き継ぎの comment の頭（あとに鍵が付く）。

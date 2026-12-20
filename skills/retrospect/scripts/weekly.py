@@ -23,9 +23,9 @@
 - **差し戻しの指摘の種類**: 直近28日のレビュー役の `flow_stage` から
   `REJECTED_RUNS\t<差し戻しのあった着手の数>\t<レビューまで届いた着手の数>` と、
   `FINDING_KIND\t<完了条件|正しさ|規約|簡素化|不明>\t<件数>`（0 の行も出す）。無ければ `EMPTY`
-- **期日を過ぎた介入**: 期日が期間の中に来た介入ごとに
-  `INTERVENTION\t<ID>\t<測った名前|->\t<基準線>\t<いま>\t<判定>\t<理由|->`、続けて `no observed effect`・`hurt` の介入ごとに
-  `REVERT\t<ID>\t<観点|->\t<判定>\t<出し先の種類>`（判定の決まりは `intervention_effect.py`）
+- **期日を過ぎた介入**: 期日が期間の中に来た介入を効きの証拠で束ねた群ごとに判定し、介入ごとに
+  `INTERVENTION\t<ID>\t<群>\t<値1>\t<値2>\t<KEEP|REVERT>\t<理由>`、続けて `REVERT` の群ごとに
+  `REVERT\t<群>\t<ID,…>\t<理由>\t<出し先の種類,…>\t<観点|->`（群・値・判定の決まりは `intervention_effect.py`）
 - **再発しなかった候補**: 登録してから `beads.CANDIDATE_WINDOW_DAYS` 日を過ぎても候補のまま（同じ兆候の2件目が来ず上がらなかった）のドラフト
   `EXPIRED\t<ID>\t<観点>\t<SIGNAL の種類>\t<場所>\t<登録してからの日数>d`（閉じる対象。期間は上の期間によらない）
 - **ドラフトの行方**: `WINDOW`・`FATE\t<観点>\t<登録した>\t<採用>\t<却下>\t<未決>\t<絞り中|->`・

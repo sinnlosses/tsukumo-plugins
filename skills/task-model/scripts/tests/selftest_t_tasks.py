@@ -514,6 +514,15 @@ def test_draft_register_and_refuse_claim() -> None:
         check("色なしの観点 プロジェクトの集計 の --draft は CREATED", r.returncode == 0 and r.stdout.startswith("CREATED\t"),
               r.stdout + r.stderr)
 
+        r = new_draft("--draft", "--reverts", task_id.lower())
+        reverting = r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+        check("--reverts は戻す元の介入を metadata reverts に残す",
+              reverting != "" and metadata(wt1, reverting).get(beads.REVERTS_KEY) == task_id, r.stdout + r.stderr)
+        before = issue_count(wt1)
+        r = new_draft("--draft", "--reverts", "T-999")
+        check("--reverts の ID が Beads に無ければ終了コード2で作らない",
+              r.returncode == 2 and "Beads に無い" in r.stderr and issue_count(wt1) == before, r.stdout + r.stderr)
+
 
 def candidate_body(color: str, viewpoint: str = "道案内") -> str:
     return f"## 目的・背景\n\n- 出どころ: 振り返り: T-001\n- 観点: {color} {viewpoint}\n\n## 介入\n\n{INTERVENTION}\n"

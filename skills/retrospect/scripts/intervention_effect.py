@@ -1,6 +1,7 @@
 """期日を過ぎた介入（課題の `## 介入`）を、効きの証拠で束ねた群ごとに数で判定する。
 
 介入に数えるのは、`## 介入` を持ち、閉じて label `cancelled` の無い課題。マージは `closed_at`、登録は `created_at`。
+状態を問わずどれかの課題の metadata `reverts`（`tw new --reverts`）に名指された介入と、`reverts` を持つ課題そのものは数えない。
 期日はマージに `- 判定の期日:` の `<数>日`（無ければ `DEFAULT_DUE_DAYS`）を足した時刻で、判定するのは期日が `(今 − days, 今]` に入ったもの。
 
 証拠は介入ごとに1つ:
@@ -26,10 +27,10 @@
   `REVERT`（`通過<0.8`）、ほかは `KEEP`
 - 兆候: 基準線 `[最初の登録 − WINDOW_DAYS, 最初の登録)` といま `[最後の期日 − WINDOW_DAYS, 最後の期日)` を比べ、良い向きへの相対の変化が
   `EFFECT_MARGIN` 以上（`helped`）なら `KEEP`、悪い向きに以上（`hurt`）と間（`no observed effect`）は `REVERT`。
-  どちらかの分母が `MIN_DENOMINATOR` 未満なら `判定保留`（`分母<10`）
-- 測れない: `判定保留`（`測れない兆候`）
+  どちらかの分母が `MIN_DENOMINATOR` 未満なら、効きを示せないので `REVERT`（`分母<10`）
+- 測れない: 効きを示せないので `REVERT`（`測れない兆候`）
 
-出す行（群の最初の期日の順、群の中は期日の順）: `INTERVENTION\t<ID>\t<群>\t<値1>\t<値2>\t<KEEP|REVERT|判定保留>\t<理由>`
+出す行（群の最初の期日の順、群の中は期日の順）: `INTERVENTION\t<ID>\t<群>\t<値1>\t<値2>\t<KEEP|REVERT>\t<理由>`
 （値は規則が `発火=<数>`・`通過=<割合>`、兆候が基準線・いまの `<値>(n=<分母>)`、測れなければ `-`）、
 続けて `REVERT` の群ごとに `REVERT\t<群>\t<ID,…>\t<理由>\t<出し先の種類,…>\t<観点|->`（観点は群の介入でそろうときだけ）。
 該当が無ければ `EMPTY`。会話の中身は読まない。データの不備で traceback を出さない。
@@ -73,7 +74,6 @@ UNMEASURED = "測れない"
 
 KEEP = "KEEP"
 REVERT = "REVERT"
-PENDING = "判定保留"
 
 HELPED = "helped"
 HURT = "hurt"
@@ -303,7 +303,7 @@ def _judge_signal(
     current = measure(evidence.name, events, denials, last - window, last)
     shown = (baseline.shown() if baseline else "-", current.shown() if current else "-")
     if baseline is None or current is None or min(baseline.denominator, current.denominator) < MIN_DENOMINATOR:
-        return Judgement(evidence, members, *shown, PENDING, TOO_FEW)
+        return Judgement(evidence, members, *shown, REVERT, TOO_FEW)
     verdict = compare(evidence.name, baseline, current)
     return Judgement(evidence, members, *shown, KEEP if verdict == HELPED else REVERT, verdict)
 
@@ -314,8 +314,13 @@ def judge(
     signal_rules = {d.rule for d in denials}
     rule_names = {r for rules in hook_rules.RULES.values() for r in rules} | set(hook_rules.RULES)
     rule_names |= signal_rules | {d.hook for d in denials}
+    skipped = reverts_named(issues)
     due = sorted(
-        (i for i in interventions(issues, rule_names, signal_rules) if now - timedelta(days=days) < i.due <= now),
+        (
+            i
+            for i in interventions(issues, rule_names, signal_rules)
+            if now - timedelta(days=days) < i.due <= now and i.task_id not in skipped
+        ),
         key=lambda i: (i.due, i.task_id),
     )
     groups: dict[Evidence, list[Intervention]] = {}
@@ -329,8 +334,20 @@ def judge(
         elif evidence.kind == SIGNAL:
             judged.append(_judge_signal(evidence, members, events, denials))
         else:
-            judged.append(Judgement(evidence, members, "-", "-", PENDING, UNMEASURABLE))
+            judged.append(Judgement(evidence, members, "-", "-", REVERT, UNMEASURABLE))
     return judged
+
+
+def reverts_named(issues: list[beads.Issue]) -> set[str]:
+    """どれかの課題の metadata `reverts` に名指された ID と、`reverts` を持つ課題の ID（状態を問わない）。"""
+    found: set[str] = set()
+    for issue in issues:
+        metadata = issue.raw.get("metadata")
+        value = metadata.get(beads.REVERTS_KEY) if isinstance(metadata, dict) else None
+        if value:
+            found.add(beads.to_task_id(issue.bd_id))
+            found |= {x.strip().upper() for x in str(value).split(",") if x.strip()}
+    return found
 
 
 def read_denials(root: str) -> list[Denial]:
