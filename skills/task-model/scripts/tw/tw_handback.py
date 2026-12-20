@@ -12,6 +12,7 @@ from typing import Callable
 
 import beads
 import gitinfo
+import hook_rules
 import layout
 import ledger
 import metrics
@@ -238,9 +239,6 @@ STRUCTURE_HEADING = "## 構造の変更"
 FRICTION_LOG_LINE = re.compile(r"^\s*[-*] *(?:friction log|赤|黄) *[:：]", re.MULTILINE)
 
 
-FRICTION_RULE = "FRICTION_LOG_MISSING"
-
-
 STRUCTURE_ARROW = re.compile(r"->|-\.>")
 STRUCTURE_EDGE_LINE = re.compile(r"[+\-~] .+ (?:->|-\.>) .+")
 STRUCTURE_NODE_LINE = re.compile(r"[+\-~] \S.*")
@@ -277,15 +275,19 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
     """`## 構造の変更` の節が無い・中身の形が違うときの `(規則のキー, 拒む理由の前半)`。正しければ `None`。"""
     section = _structure_section_lines(body)
     if section is None:
-        return "STRUCTURE_SECTION_MISSING", f"最後のフェーズの返却の本文に {STRUCTURE_HEADING} の節が無い"
+        return hook_rules.STRUCTURE_SECTION_MISSING, f"最後のフェーズの返却の本文に {STRUCTURE_HEADING} の節が無い"
     if not section:
-        return "STRUCTURE_SECTION_EMPTY", f"{STRUCTURE_HEADING} の節が空"
+        return hook_rules.STRUCTURE_SECTION_EMPTY, f"{STRUCTURE_HEADING} の節が空"
     if len(section) == 1 and STRUCTURE_NONE_LINE.fullmatch(section[0]):
         return None
     bad = next((n for n, line in enumerate(section, 1) if not _structure_line_ok(line)), None)
     if bad is None:
         return None
-    rule = "STRUCTURE_SECTION_OTHER" if STRUCTURE_MARK.match(section[bad - 1]) else "STRUCTURE_SECTION_NO_MARK"
+    rule = (
+        hook_rules.STRUCTURE_SECTION_OTHER
+        if STRUCTURE_MARK.match(section[bad - 1])
+        else hook_rules.STRUCTURE_SECTION_NO_MARK
+    )
     return rule, f"{STRUCTURE_HEADING} の節の{bad}行目が形に合わない"
 
 
@@ -324,7 +326,7 @@ def handback_notice(where: str, body: str | None = None) -> tuple[tuple[str, ...
         rules: list[str] = []
         notices: list[str] = []
         if body is not None and worked and FRICTION_LOG_LINE.search(body) is None:
-            rules.append(FRICTION_RULE)
+            rules.append(hook_rules.FRICTION_LOG_MISSING)
             notices.append(
                 f"返却の本文に friction log の行が無い（着手の登録 {','.join(claims)}）。"
                 "この返却は拒まれずに通った。friction は missing として扱う。"
@@ -344,7 +346,7 @@ def handback_notice(where: str, body: str | None = None) -> tuple[tuple[str, ...
             return tuple(rules), " / ".join(notices)
         return None
     shown = ",".join(claims)
-    return ("PLAN_OR_VERIFY_MISSING",), (
+    return (hook_rules.PLAN_OR_VERIFY_MISSING,), (
         f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返された"
         f"（{' / '.join(gaps)}）。この返却は拒まれずに通ったが、レビューの tw accept が NOT_VERIFIED で止める。"
         f"次の一手は、## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"

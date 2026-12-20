@@ -505,6 +505,9 @@ def test_draft_register_and_refuse_claim() -> None:
         ):
             r = new_draft(*extra, body=body)
             check(f"{label} は終了コード2", r.returncode == 2 and r.stdout == "", r.stdout + r.stderr)
+        r = new_draft("--draft", body=re.sub(r"\n- 規則のキー:[^\n]*", "", candidate_body("赤")))
+        check("出し先の種類が hook で - 規則のキー: の行が無い --draft は終了コード2",
+              r.returncode == 2 and "規則のキー" in r.stderr, r.stdout + r.stderr)
         check("拒んだ登録は課題を作らない", issue_count(wt1) == before)
 
         r = new_draft("--draft", body=candidate_body("", "プロジェクトの集計"))

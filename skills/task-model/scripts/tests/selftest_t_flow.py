@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from selftest_support import RESULT_FULL, check, copy_beads, git, refuse_direct_run, say, weight, write  # noqa: E402
 import beads  # noqa: E402
+import hook_rules  # noqa: E402
 import lanes  # noqa: E402
 import layout  # noqa: E402
 import ledger  # noqa: E402
@@ -1210,6 +1211,26 @@ def test_metrics_escapes_lists_candidates() -> None:
     check("期間の外の元は候補にしない", run(set(), days=1) == [], repr(run(set(), days=1)))
 
 
+def test_metrics_rules_lists_every_rule() -> None:
+    say("tw metrics --rules: 関門の規則のキーの全行を拒否と log-only に分けて数え、発火0件の規則も出す")
+    now = datetime(2026, 12, 20, tzinfo=timezone.utc)
+    rows = [
+        {"at": "2026-12-19T00:00:00Z", "hook": hook_rules.COMMIT_GUARD, "rule": hook_rules.GIT_COMMIT, "actor": "main"},
+        {"at": "2026-12-19T00:00:00.123456789Z", "hook": hook_rules.HANDBACK_GUARD,
+         "rule": hook_rules.FRICTION_LOG_MISSING, "actor": "subagent", "mode": ledger.DENIAL_LOG_ONLY},
+        {"at": "2026-10-01T00:00:00Z", "hook": hook_rules.COMMIT_GUARD, "rule": hook_rules.GIT_COMMIT, "actor": "main"},
+        {"at": "2026-12-19T00:00:00Z", "hook": "deny-sed-in-place", "rule": "sed-in-place", "actor": "main"},
+    ]
+    lines = hook_rules.rule_lines(rows, now - timedelta(days=30), now)
+    check("RULES の全行を1行ずつ出す",
+          len(lines) == sum(len(rules) for rules in hook_rules.RULES.values()), repr(lines))
+    check("期間の中の拒否だけを数える", f"RULE\t{hook_rules.COMMIT_GUARD}\t{hook_rules.GIT_COMMIT}\t1\t0" in lines, repr(lines))
+    check("log-only は5列目に数える",
+          f"RULE\t{hook_rules.HANDBACK_GUARD}\t{hook_rules.FRICTION_LOG_MISSING}\t0\t1" in lines, repr(lines))
+    check("発火0件の規則も 0・0 で出す", f"RULE\t{hook_rules.COMMIT_GUARD}\t{hook_rules.GIT_PUSH}\t0\t0" in lines, repr(lines))
+    check("RULES に無い hook の行は出さない", not any("sed-in-place" in line for line in lines), repr(lines))
+
+
 TESTS = (
     test_unregistered_tests_named,
     test_all_tests_registered,
@@ -1238,6 +1259,7 @@ TESTS = (
     test_metrics_counts_finding_kinds,
     test_metrics_counts_reverts,
     test_metrics_escapes_lists_candidates,
+    test_metrics_rules_lists_every_rule,
     test_claim_holds_task_stopped_twice,
 )
 

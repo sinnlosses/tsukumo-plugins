@@ -18,6 +18,7 @@ import beads
 import flow_journal
 import gitcmd
 import gitinfo
+import hook_rules
 import layout
 import ledger
 
@@ -708,6 +709,12 @@ def cmd_metrics_stages(toplevel: str, days: int, flow: str | None = None, lane: 
     print("\n".join(stage_lines(events, days)) or "EMPTY")
     if skipped:
         print(f"SKIPPED\t{skipped}")
+
+
+def cmd_metrics_rules(toplevel: str, days: int) -> None:
+    now = datetime.now(timezone.utc)
+    rows = hook_rules.denial_rows(toplevel)
+    print("\n".join(hook_rules.rule_lines(rows, now - timedelta(days=days), now + timedelta(seconds=1))))
 
 
 def cmd_metrics_escapes(toplevel: str, days: int) -> None:

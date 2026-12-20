@@ -15,6 +15,7 @@ from typing import IO
 
 import gitcmd
 import gitinfo
+import hook_rules
 import ledger
 
 HOOK_NAME = "reference-transaction"
@@ -132,7 +133,7 @@ def run(state: str, stdin: IO[str], stderr: IO[str]) -> int:
         return 0
     if reason is None:
         return 0
-    ledger.record_denial(os.getcwd(), "tw-ref-guard", "MOVE_REF", UNKNOWN_ACTOR)
+    ledger.record_denial(os.getcwd(), hook_rules.REF_GUARD, hook_rules.MOVE_REF, UNKNOWN_ACTOR)
     stderr.write(reason + "\n")
     return 1
 

@@ -17,13 +17,13 @@ from typing import IO
 import agent_scope
 import beads
 import gitinfo
+import hook_rules
 import ledger
 import stamps
 import taskfile
 import tw_handback
 
 WRITE_TOOLS = ("Edit", "Write", "NotebookEdit")
-RULE = "WORK_REPO_MAIN_TREE"
 
 
 def run(stdin: IO[str], stdout: IO[str]) -> None:
@@ -43,7 +43,7 @@ def deny_output(payload: dict) -> dict | None:
     reason = decide(payload)
     if reason is None:
         return None
-    agent_scope.record_denial(payload, "tw-work-repo-guard", RULE)
+    agent_scope.record_denial(payload, hook_rules.WORK_REPO_GUARD, hook_rules.WORK_REPO_MAIN_TREE)
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -97,7 +97,7 @@ def _refusal(toplevel: str, task_id: str, target: pathlib.Path) -> str | None:
         return None
     branch = task_id.lower()
     return (
-        f"{RULE}: 書き先 {target} は {task_id} の作業先の本体の作業ツリー {main_tree} の中です。"
+        f"{hook_rules.WORK_REPO_MAIN_TREE}: 書き先 {target} は {task_id} の作業先の本体の作業ツリー {main_tree} の中です。"
         f"枝 {branch} の作業ツリーで書いてください。無ければ作ります: "
         f"git -C {main_tree} worktree add <{main_tree.name} の外のパス> -b {branch}"
     )

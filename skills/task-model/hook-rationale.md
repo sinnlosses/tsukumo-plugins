@@ -31,9 +31,9 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 #### `handback-guard` が全部の規則を `additionalContext` の知らせに下げた件
 
 `SubagentStop` の block と、`SubagentHandback` の deny を外した。前提の裏取り（2026-12-18 の監査）: `PLAN_OR_VERIFY_MISSING` の拒否は 11/1〜12/18 に91件（全件 `actor` が `subagent`）。transcript に残る `SubagentStop` の block 33件のうち27件は、ワークフローの agent が `StructuredOutput` のあとで受けて何もせず終わり、続けて `tw pause`・`tw verify`・`tw step` を打った6件は Agent の委譲4件と `StructuredOutput` を出さずに止まった2件だった（12-20 までは39件で30件・9件）。ワークフローの agent は `StructuredOutput` で返すので `SubagentStop` の block は届かず、効く拒否にならない。未検証の返却の受け手は、レビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`。
-`SubagentHandback` の `PreToolUse` は deny から `additionalContext` の知らせに下げ、全部の規則のキー（`PLAN_OR_VERIFY_MISSING`・`FRICTION_LOG_MISSING`・`STRUCTURE_SECTION_*`）を `hook-denials/` に `mode: "log-only"` の行で残す。`--fail-closed` は外した（知らせるだけの hook が落ちて返却を止めないため）。log-only の行は規則の棚卸しと介入の数えから外れるので、`PLAN_OR_VERIFY_MISSING` の拒否の数は0になる。
+`SubagentHandback` の `PreToolUse` は deny から `additionalContext` の知らせに下げ、全部の規則のキー（`PLAN_OR_VERIFY_MISSING`・`FRICTION_LOG_MISSING`・`STRUCTURE_SECTION_*`）を `hook-denials/` に `mode: "log-only"` の行で残す。`--fail-closed` は外した（知らせるだけの hook が落ちて返却を止めないため）。log-only の行は拒否の数から外れるので、`PLAN_OR_VERIFY_MISSING` の拒否の数は0になる（`tw metrics --rules` は log-only の列に出し、介入の判定は規則の発火に数える）。
 `SubagentStop` で書いていた `long-delegation`（歩数が100超の委譲）は `lap-hook` の `SubagentStop` へ移した（matcher なし。pstack 流の agent の名前 `pstack:poteto-agent` は名前の matcher では漏れる）。書いた印は `handback-guard` の `Edit|Write|NotebookEdit` の `PreToolUse` が残す。
-`## 構造の変更` の節の欠けは `graph` の見栄えにしか効かず、作業の安全に効かない。知らせと記録の仕組み（`ledger.record_denial` の `mode`。tsukumo の `hook-denial-tally` は数えず `hook-denial-replay` が拾い、`material.py` と `intervention_effect.py` の `read_denials` も除く）。
+`## 構造の変更` の節の欠けは `graph` の見栄えにしか効かず、作業の安全に効かない。知らせと記録の仕組み（`ledger.record_denial` の `mode`。tsukumo の `hook-denial-tally` は数えず `hook-denial-replay` が拾い、`material.py` の `read_denials` と `intervention_effect.py` の兆候の数え `measure` も除く）。
 確かめた範囲: 公式 docs（https://code.claude.com/docs/en/hooks ）は `PreToolUse` が `additionalContext` を受けると書く。入るのは `SubagentHandback` を呼んだエージェントの文脈と読める（docs が明記しているわけではない）。
 確かめていないこと: 生きた環境で主に届くか、`SubagentHandback` は呼ぶと走りが終わるので呼んだ側が読めるか、`permissionDecision` を省いた `PreToolUse` 単独で通るか。
 

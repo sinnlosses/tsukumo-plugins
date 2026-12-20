@@ -24,6 +24,7 @@ from typing import IO, NamedTuple
 
 import agent_scope
 import gitcmd
+import hook_rules
 import layout
 import gitinfo
 import ledger
@@ -104,7 +105,7 @@ def run(stdin: IO[str], stdout: IO[str], agent_scoped: bool = False, acceptor: b
     if verdict is None:
         return
     rule, reason = verdict
-    agent_scope.record_denial(payload, "tw-commit-guard", rule)
+    agent_scope.record_denial(payload, hook_rules.COMMIT_GUARD, rule)
     out = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -147,7 +148,7 @@ def _bd_verdict(command: str, start: str) -> tuple[str, str] | None:
     for where, how in _bd_writes(command, start):
         claims = _open_claims_at(where)
         if claims:
-            return "BD_WRITE", (
+            return hook_rules.BD_WRITE, (
                 f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"{how} を直に打たない。Beads への書き込みは `tw` が打つ（`bd show`・`bd list` など読む形は打てる）"
             )
@@ -200,7 +201,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
                 continue
             claims = _open_claims_at(where)
             if claims:
-                return "ACCEPTOR_TW", (
+                return hook_rules.ACCEPTOR_TW, (
                     f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では、"
                     "レビュー役は状態を変える tw を打たない。読むだけの tw（show・status・verify-check など）は打てる。判定だけを返す"
                 )
@@ -208,7 +209,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
         for where in dict.fromkeys([start, *(s.where for s in _simple_commands(command, start) if s.where)]):
             claims = _open_claims_at(where)
             if claims:
-                return "DISARM_REF_GUARD", (
+                return hook_rules.DISARM_REF_GUARD, (
                     f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                     f"ref-guard を外す書き方（{gitcmd.REF_GUARD_ALLOW_ENV} を付ける・core.hooksPath を指し直す）をしない。"
                     "コミットせず、変更は作業ツリーに残したまま報告で返す"
@@ -219,7 +220,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
         if claims and (
             (subagent and subcommand in ALWAYS_NEW_COMMIT_SUBCOMMANDS) or not ref_guard.active(where)
         ):
-            return "GIT_COMMIT", (
+            return hook_rules.GIT_COMMIT, (
                 f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"git {subcommand} を拒む。コミットせず、変更は作業ツリーに残したまま報告で返す"
             )
@@ -239,7 +240,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
     for path, how in _shell_writes(command, start):
         where, claims = _claims_for_write(path, work_claims)
         if claims and not _project_owns_shell_write(where):
-            return "SHELL_WRITE", (
+            return hook_rules.SHELL_WRITE, (
                 f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"{how} でファイルを書き換えない。Edit・Write で書く（作業ツリーの外のログへの出力は通る）"
             )
@@ -251,7 +252,7 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
                 if acceptor
                 else "`tw verify` で打つ（対象を絞った単体テストの実行は打てる）"
             )
-            return "DIRECT_VERIFY", (
+            return hook_rules.DIRECT_VERIFY, (
                 f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では "
                 f"検証コマンド（{configured}）を直に打たない。{next_step}"
             )
@@ -533,22 +534,22 @@ def _dangerous_git(sub: str, rest: tuple[str, ...]) -> tuple[str, str, str] | No
     if sub == "stash":
         if first in ("list", "show", "-h", "--help"):
             return None
-        return "GIT_STASH", "git stash", "stash の山は作業ツリーの間で共有される。変更の前後は `git show HEAD:<path>` で見る"
+        return hook_rules.GIT_STASH, "git stash", "stash の山は作業ツリーの間で共有される。変更の前後は `git show HEAD:<path>` で見る"
     if sub == "add":
         if "-n" in rest or "--dry-run" in rest:
             return None
         before = rest[: rest.index("--")] if "--" in rest else rest
         if any(w == "--all" or _is_flag_bundle(w, "A") for w in before) or any(w in (".", "./") for w in rest):
-            return "GIT_ADD_ALL", "git add -A / git add .", "触ったファイルを個別に `git add <file>` する（コミットは委譲先はしない）"
+            return hook_rules.GIT_ADD_ALL, "git add -A / git add .", "触ったファイルを個別に `git add <file>` する（コミットは委譲先はしない）"
         return None
     if sub == "push":
         if "-n" in rest or "--dry-run" in rest:
             return None
-        return "GIT_PUSH", "git push", "push はメインが頼まれたときに打つ。変更は作業ツリーに残して返す"
+        return hook_rules.GIT_PUSH, "git push", "push はメインが頼まれたときに打つ。変更は作業ツリーに残して返す"
     if sub == "worktree" and first in ("remove", "prune"):
-        return "GIT_WORKTREE_REMOVE", f"git worktree {first}", "作業ツリーの片付けは `tw land` がする"
+        return hook_rules.GIT_WORKTREE_REMOVE, f"git worktree {first}", "作業ツリーの片付けは `tw land` がする"
     if sub == "branch" and any(w == "--delete" or _is_flag_bundle(w, "dD") for w in rest):
-        return "GIT_BRANCH_DELETE", "git branch -d", "枝の片付けは `tw land` がする"
+        return hook_rules.GIT_BRANCH_DELETE, "git branch -d", "枝の片付けは `tw land` がする"
     return None
 
 

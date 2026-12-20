@@ -24,6 +24,7 @@ from typing import IO, Callable
 import agent_scope
 import beads
 import gitinfo
+import hook_rules
 import ledger
 import tw_handback
 import work_repo_guard
@@ -143,7 +144,7 @@ def decide(payload: dict, notice: Callable[[str, str | None], tuple[tuple[str, .
     if verdict is not None:
         rules, reason = verdict
         for key in rules:
-            agent_scope.record_denial(payload, "tw-handback-guard", key, ledger.DENIAL_LOG_ONLY)
+            agent_scope.record_denial(payload, hook_rules.HANDBACK_GUARD, key, ledger.DENIAL_LOG_ONLY)
     _record_long_handback(payload, body, cwd)
     if verdict is None:
         return None

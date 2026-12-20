@@ -72,6 +72,7 @@ INTERVENTION_TARGET = "出し先の種類"
 INTERVENTION_DUE = "判定の期日"
 INTERVENTION_STOP = "やめる条件"
 INTERVENTION_CUT = "削るもの"
+INTERVENTION_RULE_KEY = "規則のキー"
 INTERVENTION_REPLAY = "タスクの再試の差"
 INTERVENTION_REPLAY_LEGACY = "再演の差"
 INTERVENTION_FIELDS = (
@@ -84,6 +85,7 @@ INTERVENTION_FIELDS = (
 # 出し先の梯子。上から先に選ぶ。
 INTERVENTION_TARGETS = ("hook", "検査", "スクリプト", "スキル", "サブエージェント", "常設の文章")
 INTERVENTION_PROSE = "常設の文章"
+INTERVENTION_RULED = ("hook", "検査")
 # `/` で終わるものはその下、ほかは同じパス。名指すファイルの相対パス（作業先があればその根から）と比べる。
 HARNESS_SURFACES = ("CLAUDE.md", "AGENTS.md", ".claude/rules/", "docs/workflow.md", "skills/", ".tw/config.toml", "scripts/hook/")
 
@@ -289,7 +291,7 @@ def intervention_refusal(body: str, *, required: bool) -> str | None:
     content = dict(_frame_sections(body)[1]).get(INTERVENTION_HEADING, "")
     found = [(m.group(1), m.group(2)) for m in _INTERVENTION_LINE.finditer(content)]
     names = [n for n, _ in found]
-    twice = [f for f in (*INTERVENTION_FIELDS, INTERVENTION_CUT) if names.count(f) > 1]
+    twice = [f for f in (*INTERVENTION_FIELDS, INTERVENTION_CUT, INTERVENTION_RULE_KEY) if names.count(f) > 1]
     if twice:
         return f"{INTERVENTION_HEADING} の `- {twice[0]}:` は1行まで"
     fields = dict(found)
@@ -301,6 +303,11 @@ def intervention_refusal(body: str, *, required: bool) -> str | None:
         return f"{INTERVENTION_HEADING} の `- {INTERVENTION_TARGET}:` {target!r} が語彙の外（{'・'.join(INTERVENTION_TARGETS)} のどれか1つ）"
     if target == INTERVENTION_PROSE and not fields.get(INTERVENTION_CUT):
         return f"{INTERVENTION_HEADING} の `- {INTERVENTION_TARGET}:` が {INTERVENTION_PROSE} なら `- {INTERVENTION_CUT}:` の行を書く"
+    if target in INTERVENTION_RULED and not fields.get(INTERVENTION_RULE_KEY):
+        return (
+            f"{INTERVENTION_HEADING} の `- {INTERVENTION_TARGET}:` が {target} なら `- {INTERVENTION_RULE_KEY}:` の行"
+            "（効きを数える規則のキーか hook の名前、または検証の出力の `test: <ファイル>` のファイル）を書く"
+        )
     return None
 
 

@@ -16,7 +16,8 @@
 - **揺れたテスト**: 直近28日に落ちて、同じ鍵で次に通った（`verify_flaky` と同じ判定）`verify` の `tests` を名前で数えた
   `FLAKY\t<名前>\t<回数>`（上位5件）と、3回以上の `候補\t<名前>\t<回数>`。無ければ `EMPTY`
 - **規則の棚卸し**: 設定の `hook_tally` のコマンドをリポジトリの根で `sh -c` で打った標準出力を
-  そのまま。無い・落ちた・60秒で終わらないときは `-\t<理由>`
+  そのまま。無い・落ちた・60秒で終わらないときは `-\t<理由>`。続けて tw の関門の規則のキーごとの直近30日の
+  `RULE\t<hook>\t<rule>\t<拒否の件数>\t<log-only の件数>`（`tw metrics --rules --days 30` と同じ行。0件も出す）
 - **プロジェクトの集計**: 設定の `weekly_material` のコマンドを同じ形で打った標準出力をそのまま（先頭語 `CANDIDATE` の行が当たり。
   行は解かない）。無い・落ちた・60秒で終わらないときは `-\t<理由>`
 - **差し戻しの指摘の種類**: 直近28日のレビュー役の `flow_stage` から
@@ -51,6 +52,7 @@ if _TASK_MODEL_SCRIPTS not in sys.path:
 import cross_review  # noqa: E402
 import draft_fate  # noqa: E402
 import gitcmd  # noqa: E402
+import hook_rules  # noqa: E402
 import layout  # noqa: E402
 import gitinfo  # noqa: E402
 import intervention_effect  # noqa: E402
@@ -59,6 +61,7 @@ import metrics  # noqa: E402
 
 MIN_DAYS = 7
 MAX_DAYS = 28
+RULE_DAYS = 30
 CONFIG_COMMAND_TIMEOUT_SECONDS = 60
 CHANGE_LIMIT = 20
 FLAKY_TOP = 5
@@ -89,6 +92,8 @@ def main() -> None:
 
     section("規則の棚卸し")
     print_config_command(root, "hook_tally")
+    rows = hook_rules.denial_rows(root)
+    print("\n".join(hook_rules.rule_lines(rows, now - timedelta(days=RULE_DAYS), now + timedelta(seconds=1))))
 
     section("プロジェクトの集計")
     print_config_command(root, "weekly_material")

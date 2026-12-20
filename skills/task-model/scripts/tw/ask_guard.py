@@ -17,6 +17,7 @@ from typing import IO
 import agent_scope
 import beads
 import gitinfo
+import hook_rules
 import ledger
 import metrics
 
@@ -35,7 +36,7 @@ def run(stdin: IO[str], stdout: IO[str]) -> None:
     reason = decide(payload)
     if reason is None:
         return
-    agent_scope.record_denial(payload, "tw-ask-guard", "LOOPABLE_ASK")
+    agent_scope.record_denial(payload, hook_rules.ASK_GUARD, hook_rules.LOOPABLE_ASK)
     out = {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
