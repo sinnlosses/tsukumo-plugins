@@ -17,7 +17,6 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 | `commit-guard`・`ref-guard` のコミット拒否 | 一部だけ | `Bash(git commit *)` の deny は書けるが、`sh -c` とフルパスは素通しし、着手の登録の有無で出し分けられない（`ref-guard` は git の側で書き方を問わずに拒む） |
 | `commit-guard` の Bash での書き換え拒否 | 不可 | 委譲先は `tw verify` と git の読み取りに Bash が要り、Bash を外せない |
 | `commit-guard` の検証コマンドの直打ち拒否 | 不可 | 検証コマンドはプロジェクトの設定にあり静的に書けない。`tw verify` の内部実行との区別もできない |
-| `handback-guard` の返却の関門 | 不可 | 作業の有無と `plan-check`・`verify-check` の結果という状態を見る検査 |
 | `ask-guard` | 不可 | 着手したタスクの `loopable` で拒むかが変わる |
 
 #### git の hook で置き換えられないもの
@@ -29,9 +28,12 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 | シェルでのファイルの書き換え拒否 | git の hook はコミット・参照の更新・checkout などの git の操作のときにしか走らず、ファイルを書いた時点では何も起こらない。事後の差分検査（`handback-guard`・`plan-check`・`verify-check`）は中身を見るが書いた手段を見ないので、「`Edit`・`Write` で書く」は差分から判定できない |
 | 検証コマンドの直打ち拒否 | 検証コマンドは git を通らないので、git の hook は打ったことを知らない。打った結果は `verify-check` の記録の有無として事後に分かるが、記録を残さない直打ちそのものは止められない |
 
-#### `handback-guard` が構造の節の欠けを `additionalContext` で知らせる件
+#### `handback-guard` が全部の規則を `additionalContext` の知らせに下げた件
 
-`## 構造の変更` の節の欠けは `graph` の見栄えにしか効かず、作業の安全に効かないので、拒まず通して `PreToolUse` の `additionalContext` で知らせ、`hook-denials/` に `mode: "log-only"` の行で残す（`ledger.record_denial` の `mode`。tsukumo の `hook-denial-tally` は数えず `hook-denial-replay` が拾い、`material.py` と `intervention_effect.py` の `read_denials` も除く）。
+`SubagentStop` の block と、`SubagentHandback` の deny を外した。前提の裏取り（2026-12-18 の監査）: `PLAN_OR_VERIFY_MISSING` の拒否は 11/1〜12/18 に91件（全件 `actor` が `subagent`）。transcript に残る `SubagentStop` の block 33件のうち27件は、ワークフローの agent が `StructuredOutput` のあとで受けて何もせず終わり、続けて `tw pause`・`tw verify`・`tw step` を打った6件は Agent の委譲4件と `StructuredOutput` を出さずに止まった2件だった（12-20 までは39件で30件・9件）。ワークフローの agent は `StructuredOutput` で返すので `SubagentStop` の block は届かず、効く拒否にならない。未検証の返却の受け手は、レビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`。
+`SubagentHandback` の `PreToolUse` は deny から `additionalContext` の知らせに下げ、全部の規則のキー（`PLAN_OR_VERIFY_MISSING`・`FRICTION_LOG_MISSING`・`STRUCTURE_SECTION_*`）を `hook-denials/` に `mode: "log-only"` の行で残す。`--fail-closed` は外した（知らせるだけの hook が落ちて返却を止めないため）。log-only の行は規則の棚卸しと介入の数えから外れるので、`PLAN_OR_VERIFY_MISSING` の拒否の数は0になる。
+`SubagentStop` で書いていた `long-delegation`（歩数が100超の委譲）は `lap-hook` の `SubagentStop` へ移した（matcher なし。pstack 流の agent の名前 `pstack:poteto-agent` は名前の matcher では漏れる）。書いた印は `handback-guard` の `Edit|Write|NotebookEdit` の `PreToolUse` が残す。
+`## 構造の変更` の節の欠けは `graph` の見栄えにしか効かず、作業の安全に効かない。知らせと記録の仕組み（`ledger.record_denial` の `mode`。tsukumo の `hook-denial-tally` は数えず `hook-denial-replay` が拾い、`material.py` と `intervention_effect.py` の `read_denials` も除く）。
 確かめた範囲: 公式 docs（https://code.claude.com/docs/en/hooks ）は `PreToolUse` が `additionalContext` を受けると書く。入るのは `SubagentHandback` を呼んだエージェントの文脈と読める（docs が明記しているわけではない）。
 確かめていないこと: 生きた環境で主に届くか、`SubagentHandback` は呼ぶと走りが終わるので呼んだ側が読めるか、`permissionDecision` を省いた `PreToolUse` 単独で通るか。
 
@@ -45,9 +47,9 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 - レビュー役（`agent_type` の最後の `:` より後ろがレビュー役のエージェント名、または手で付ける `--acceptor`）には、書き込みの `tw` を打つ単純コマンドと検証コマンドの直打ちを拒む。読むだけの `tw`（`show`・`status`・`verify-check` など。一覧は `commit_guard.py` の `ACCEPTOR_TW_READS`）は通す。読む `tw show` が拒まれて往復になるのを避けるため（2026-12-18 の監査で、拒否88件のうち対応の付いた17件はすべて `tw show`）。判定は書き方の文字列で、`sh -c '…'` の中は見ない。レビュー役への拒否では `tw verify` は案内しない（出力を読んで判定だけを返させるため）。
 - `agent_type` を見ない理由: `agent_type` は `--agent` で起こした主のセッションにも入る。だから掛かるかどうかは `agent_id` の有無で決め、`agent_type` はレビュー役の規則を足すときだけ使う。
 - `handback-guard` が `## 構造の変更` の節の欠けを見るのは、最後のフェーズの返却の本文（`SubagentHandback`）だけ。
-- `handback-guard` は、作業のある返却（途中のフェーズも含む）の本文（`SubagentHandback`）に `friction log:` の箇条が1行も無くても拒まず、`FRICTION_LOG_MISSING` を log-only で記録して通す（レビュー役の材料では missing）。書き忘れ1件でタスク全体を止めないため。作業の無い返却と本文が読めない `SubagentStop` は通す。書き方は `implementer-brief.md` の `## 報告` の friction log の項。
+- `handback-guard` は、作業のある返却（途中のフェーズも含む）の本文（`SubagentHandback`）に `friction log:` の箇条が1行も無くても拒まず、`FRICTION_LOG_MISSING` を log-only で記録して知らせる（レビュー役の材料では missing）。書き忘れ1件でタスク全体を止めないため。作業の無い返却と `SubagentStop` には何も出さない。書き方は `implementer-brief.md` の `## 報告` の friction log の項。
 - `handback-guard` の印は `agent_id` ごとの `.tw/local/task-agent-writers/<agent_id>` に残り、着手の記録が無くなると消える。外への書き込みは印を残さない。レビュー役の返却には掛からない。
-- `handback-guard` が通す返却: 作業の無い返却（前提が誤り・`dropped`・計画だけの回）。作業先で `tw verify` が `MISSING`・`INVALID` を返すか、設定に検証コマンドが無ければ、検証を求めずに通す。フェーズの記録の数えは、作業先の作業ツリーの判定では着手した作業ツリーのフェーズの記録も含める。
+- `handback-guard` が知らせない返却: 作業の無い返却（前提が誤り・`dropped`・計画だけの回）。作業先で `tw verify` が `MISSING`・`INVALID` を返すか、設定に検証コマンドが無ければ、検証の欠けを知らせない。フェーズの記録の数えは、作業先の作業ツリーの判定では着手した作業ツリーのフェーズの記録も含める。
 
 #### `accept-hook` でレビューの準備と締めを打つ件
 

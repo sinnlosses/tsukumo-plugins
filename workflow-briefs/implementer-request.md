@@ -51,7 +51,7 @@
   着手した側（Beads のある作業ツリー {{claimed}}）を cwd にして打ち、作業先の作業ツリーでは
   打たない（`NOT_OWNER` か `MISSING …/.beads` で拒まれる）。作業先の作業ツリーで打つ `tw` は
   `tw verify` だけ。最後のフェーズの返却は、
-  作業先の作業ツリーの `tw verify-check` が `VERIFIED_SAME` でなければ hook に拒まれる。**`{{base}}` へ入れず、
+  作業先の作業ツリーの `tw verify-check` が `VERIFIED_SAME` でなければレビューの `tw accept` が `NOT_VERIFIED` で止める。**`{{base}}` へ入れず、
   作業ツリーと枝を消さずに残して**、作業ツリーのパスと `tw verify` の判定行（`VERIFIED`・
   `VERIFY_NOT_PASSED` など）を報告に書く。作業先に `.tw/config.toml` があれば台帳（`.beads`）が無くても
   `tw verify` は打てる。設定が無くても、ホームの登録簿の `[repos.<名前>]` に `verify` があればそれで `tw verify` が打てる。
