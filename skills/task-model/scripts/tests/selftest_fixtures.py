@@ -254,9 +254,9 @@ def run_guard(tmp: str, where: str, command: str) -> str | None:
 
 
 def run_handback_guard(
-    tmp: str, where: str, event: str = "SubagentStop", tool: str | None = None, body: str | None = None
+    tmp: str, where: str, event: str = "PreToolUse", tool: str | None = "SubagentHandback", body: str | None = None
 ) -> dict | None:
-    """`tw handback-guard` を git の外（`tmp`）から打つ。拒んだら出した JSON、通したら `None`。`body` は `tool_input.message`。"""
+    """`tw handback-guard` を git の外（`tmp`）から打つ。知らせたら出した JSON、何も出さなければ `None`。`body` は `tool_input.message`。"""
     fields: dict = {"hook_event_name": event, "cwd": where}
     if tool is not None:
         fields["tool_name"] = tool

@@ -654,7 +654,7 @@ def test_agent_scoped_guard() -> None:
         run_task(wt1, "claim", "T-100")
         write(os.path.join(wt1, "work.txt"), "x\n")
         commit = {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}, "cwd": wt1}
-        stop = {"hook_event_name": "SubagentStop", "cwd": wt1}
+        stop = {"hook_event_name": "PreToolUse", "tool_name": "SubagentHandback", "tool_input": {"message": "終わった"}, "cwd": wt1}
         for agent_id in ("a-writer-1", "a-writer-2", "a-writer-3", "a-writer-4"):
             _send_edit(tmp, wt1, agent_id)
         for subcommand, fields in (("commit-guard", commit), ("handback-guard", stop)):
@@ -673,7 +673,7 @@ def test_agent_scoped_guard() -> None:
                 payload = {**fields, **ids, **({} if agent_type is None else {"agent_type": agent_type})}
                 r = run_task(tmp, subcommand, *flags, stdin=json.dumps(payload))
                 check(f"{subcommand} {' '.join(flags)} agent_id={agent_id} agent_type={agent_type} は"
-                      f"{'拒む' if refused else '通す'}",
+                      f"{('知らせる' if subcommand == 'handback-guard' else '拒む') if refused else '通す'}",
                       r.returncode == 0 and (r.stdout != "") == refused, r.stdout + r.stderr)
         r = run_task(tmp, "commit-guard", "--agent-scoped",
                      stdin=json.dumps({**commit, "agent_id": "a-reader", "agent_type": "acceptor"}))
@@ -795,7 +795,7 @@ def test_agent_scoped_guard() -> None:
         os.chmod(fake_tw, 0o755)
         crashed = {"hook_event_name": "PreToolUse", "cwd": wt1, "agent_id": "a-writer-1"}
         for event, matcher, hook in all_hooks:
-            blocks = event == "PreToolUse" and any(g in hook for g in ("commit-guard", "handback-guard", "ask-guard", "work-repo-guard"))
+            blocks = event == "PreToolUse" and "--fail-closed" in hook
             r = _run_hook(hook, crashed, env, root=fake_root)
             check(f"hooks.json の {event}（matcher {matcher}）の {hook[1:]} は、サブエージェントで tw が落ちると"
                   f"終了コード {2 if blocks else 1}（{'止める' if blocks else '通す'}）",
@@ -850,18 +850,6 @@ def _send_edit(tmp: str, where: str, agent_id: str, file_path: str | None = None
         raise RuntimeError(f"handback-guard の Edit が {r.returncode} で {r.stdout!r} を出した: {r.stderr}")
 
 
-def _scoped_handback(tmp: str, where: str, agent_id: str, body: str | None = None) -> str:
-    """`handback-guard --agent-scoped` にサブエージェントの返却を渡す。`body` があれば `SubagentHandback`、無ければ `SubagentStop`。"""
-    if body is None:
-        payload: dict = {"hook_event_name": "SubagentStop", "cwd": where}
-    else:
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "SubagentHandback", "tool_input": {"message": body}, "cwd": where}
-    r = run_task(tmp, "handback-guard", "--agent-scoped", stdin=json.dumps({**payload, "agent_id": agent_id, "agent_type": "acceptor"}))
-    if r.returncode != 0:
-        raise RuntimeError(f"handback-guard が {r.returncode} で終わった: {r.stderr}")
-    return r.stdout
-
-
 def _send_bash(tmp: str, where: str, **ids: str) -> None:
     """サブエージェントの `Bash` の `PreToolUse` を `commit-guard --agent-scoped` に渡す（`agent` の出来事を残させる）。
 
@@ -873,13 +861,26 @@ def _send_bash(tmp: str, where: str, **ids: str) -> None:
         raise RuntimeError(f"commit-guard の Bash が {r.returncode} で {r.stdout!r} を出した: {r.stderr}")
 
 
-def _block_reason(out: dict | None) -> str:
-    return str(out.get("reason", "")) if out is not None and out.get("decision") == "block" else ""
+def _notice(out: dict | None) -> str:
+    """`handback-guard` が出した JSON の `additionalContext`（deny を出していたら空）。"""
+    specific = out.get("hookSpecificOutput", {}) if out is not None else {}
+    return str(specific.get("additionalContext", "")) if "permissionDecision" not in specific and "decision" not in (out or {}) else ""
+
+
+def _log_only_rows(where: str, rule: str) -> list[str]:
+    """`hook-denials/` の、規則のキー `rule` を `mode: log-only` で記録した行。"""
+    d = os.path.join(gitinfo.git_common_dir(where), "hook-denials")
+    if not os.path.isdir(d):
+        return []
+    return [
+        line for name in os.listdir(d) for line in open(os.path.join(d, name), encoding="utf-8")
+        if f'"{rule}"' in line and '"log-only"' in line
+    ]
 
 
 @weight(20)
 def test_handback_guard() -> None:
-    say("task.py handback-guard・pause: 作業があるのに計画か検証が欠けた返却を拒む")
+    say("task.py handback-guard・pause: 作業があるのに計画か検証が欠けた返却を拒まず知らせ、log-only で記録する")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`true`")
         commit_task(main_path, taskfile.Task("T-100", "先に計画", "todo", "sonnet", "Y", (), BODY))
@@ -893,14 +894,16 @@ def test_handback_guard() -> None:
               r.returncode == 0 and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
 
         write(os.path.join(wt1, "work.txt"), "x\n")
-        reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("計画があっても検証が無ければ SubagentStop を block し、理由に verify-check の行と次の一手",
+        reason = _notice(run_handback_guard(tmp, wt1))
+        check("計画があっても検証が無ければ SubagentHandback の PreToolUse は additionalContext で知らせ、文に verify-check の行と次の一手",
               "NOT_VERIFIED\tnone" in reason and "PLAN_NOT_FIRST" not in reason and "tw verify" in reason
               and "tw pause" in reason and "T-100" in reason, reason)
-        out = run_handback_guard(tmp, wt1, "PreToolUse", "SubagentHandback")
-        check("SubagentHandback の PreToolUse は deny で理由を返す",
-              out is not None and out["hookSpecificOutput"]["permissionDecision"] == "deny"
-              and "NOT_VERIFIED" in out["hookSpecificOutput"]["permissionDecisionReason"], str(out))
+        logged = len(_log_only_rows(wt1, "PLAN_OR_VERIFY_MISSING"))
+        out = run_handback_guard(tmp, wt1)
+        check("知らせは deny を出さず（拒まず）、知らせるたびに PLAN_OR_VERIFY_MISSING を mode log-only で1行記録する",
+              out is not None and "permissionDecision" not in out["hookSpecificOutput"] and "decision" not in out
+              and logged >= 1 and len(_log_only_rows(wt1, "PLAN_OR_VERIFY_MISSING")) == logged + 1, str(out))
+        check("SubagentStop には何も出さない", run_handback_guard(tmp, wt1, "SubagentStop", None) is None)
         check("ほかのツールの PreToolUse には何も出さない", run_handback_guard(tmp, wt1, "PreToolUse", "Bash") is None)
         check("ほかのイベントには何も出さない", run_handback_guard(tmp, wt1, "PostToolUse", "SubagentHandback") is None)
 
@@ -911,28 +914,28 @@ def test_handback_guard() -> None:
         with open(stamp_path, encoding="utf-8") as f:
             stamp_lines = f.read().splitlines()
         write(stamp_path, "\n".join([*stamp_lines[:-1], "scheme:other"]) + "\n")
-        reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("別の版の tw が記録していれば block し、理由に scheme", "NOT_VERIFIED\tscheme" in reason, reason)
+        reason = _notice(run_handback_guard(tmp, wt1))
+        check("別の版の tw が記録していれば知らせ、文に scheme", "NOT_VERIFIED\tscheme" in reason, reason)
         write(stamp_path, "\n".join(stamp_lines) + "\n")
         write(os.path.join(wt1, "work.txt"), "y\n")
-        check("検証のあとに中身を変えると block（NOT_VERIFIED content）",
-              "NOT_VERIFIED\tcontent" in _block_reason(run_handback_guard(tmp, wt1)))
+        check("検証のあとに中身を変えると知らせる（NOT_VERIFIED content）",
+              "NOT_VERIFIED\tcontent" in _notice(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause")
         check("tw pause で PAUSED を出し、いまの中身なら通す（止めて返す）",
               r.returncode == 0 and r.stdout.startswith("PAUSED\t") and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         write(os.path.join(wt1, "work.txt"), "z\n")
-        check("pause のあとに中身を変えると block", _block_reason(run_handback_guard(tmp, wt1)) != "")
+        check("pause のあとに中身を変えると知らせる", _notice(run_handback_guard(tmp, wt1)) != "")
 
         run_task(wt2, "claim", "T-101")
         git(wt2, "commit", "-q", "--allow-empty", "-m", "claim のあとのコミット")
-        reason = _block_reason(run_handback_guard(tmp, wt2))
+        reason = _notice(run_handback_guard(tmp, wt2))
         check("claim のあとのコミットも作業に数え、計画も検証も無ければ両方の行を理由に書く",
               "PLAN_NOT_FIRST\tT-101\tmissing" in reason and "NOT_VERIFIED\tnone" in reason, reason)
         r = run_task(wt2, "edit", "T-101", "--section", "やること", "--after-work", "--body-file", "-", stdin="### 1. 書く\n")
         run_task(wt2, "verify")
-        check("作業の後に書いた計画は検証が通っても block（PLAN_NOT_FIRST after-work）",
-              "PLAN_NOT_FIRST\tT-101\tafter-work" in _block_reason(run_handback_guard(tmp, wt2)), r.stdout)
+        check("作業の後に書いた計画は検証が通っても知らせる（PLAN_NOT_FIRST after-work）",
+              "PLAN_NOT_FIRST\tT-101\tafter-work" in _notice(run_handback_guard(tmp, wt2)), r.stdout)
         run_task(wt2, "pause")
         check("pause を打てば通す", run_handback_guard(tmp, wt2) is None)
         run_task(wt2, "release", "T-101")
@@ -953,17 +956,17 @@ def test_handback_guard_step() -> None:
         run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n\n### 2. 試す\n")
 
         write(os.path.join(wt1, "work.txt"), "x\n")
-        check("フェーズの印も検証も無ければ block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+        check("フェーズの印も検証も無ければ知らせる", "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "step", "T-100", "1")
         check("途中のフェーズは STEPPED（n/N）を出し、いまの中身なら返却を通す", r.returncode == 0
               and r.stdout.startswith("STEPPED\tT-100\t1/2\t") and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         write(os.path.join(wt1, "work.txt"), "y\n")
-        check("フェーズの印のあとに中身を変えると block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+        check("フェーズの印のあとに中身を変えると知らせる", "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "step", "T-100", "2")
-        check("最後のフェーズは LAST_STEP（終了コード4）で印を残さず、返却は検証が無ければ block", r.returncode == 4
+        check("最後のフェーズは LAST_STEP（終了コード4）で印を残さず、返却は検証が無ければ知らせる", r.returncode == 4
               and r.stdout.startswith("LAST_STEP\tT-100\t2/2\t")
-              and "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)), r.stdout + r.stderr)
+              and "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)), r.stdout + r.stderr)
         r = run_task(wt1, "verify")
         check("最後のフェーズは tw verify が通れば通す", r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
@@ -979,8 +982,8 @@ def test_handback_guard_step() -> None:
         run_task(wt2, "edit", "T-101", "--section", "やること", "--after-work", "--body-file", "-",
                  stdin="### 1. 書く\n\n### 2. 試す\n")
         r = run_task(wt2, "step", "T-101", "1")
-        check("フェーズの印があっても計画を作業の後に書いたなら block（PLAN_NOT_FIRST after-work）", r.returncode == 0
-              and "PLAN_NOT_FIRST\tT-101\tafter-work" in _block_reason(run_handback_guard(tmp, wt2)), r.stdout + r.stderr)
+        check("フェーズの印があっても計画を作業の後に書いたなら知らせる（PLAN_NOT_FIRST after-work）", r.returncode == 0
+              and "PLAN_NOT_FIRST\tT-101\tafter-work" in _notice(run_handback_guard(tmp, wt2)), r.stdout + r.stderr)
 
 
 def _commit_files(repo: str, **files: str) -> None:
@@ -992,7 +995,7 @@ def _commit_files(repo: str, **files: str) -> None:
 
 @weight(15)
 def test_handback_guard_skipped_steps() -> None:
-    say("task.py handback-guard: フェーズが2つ以上の計画で tw step の記録が無いまま verify を通した返却は拒む")
+    say("task.py handback-guard: フェーズが2つ以上の計画で tw step の記録が無いまま verify を通した返却は知らせる")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, wt2 = make_repo(tmp, verify="`true`")
         commit_task(main_path, taskfile.Task("T-100", "三フェーズ", "todo", "sonnet", "Y", (), BODY))
@@ -1002,8 +1005,8 @@ def test_handback_guard_skipped_steps() -> None:
                  stdin="### 1. 書く\n\n### 2. 試す\n\n### 3. 直す\n")
         write(os.path.join(wt1, "work.txt"), "x\n")
         r = run_task(wt1, "verify")
-        reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("step の記録が無いまま verify を通すと、tw step を打って返す旨で block",
+        reason = _notice(run_handback_guard(tmp, wt1))
+        check("step の記録が無いまま verify を通すと、tw step を打って返す旨を知らせる",
               r.returncode == 0 and "フェーズの記録が無い" in reason and "tw step T-100" in reason, r.stdout + r.stderr + reason)
         r = run_task(wt1, "step", "T-100", "1")
         run_task(wt1, "verify")
@@ -1039,7 +1042,7 @@ def test_handback_guard_parallel_steps() -> None:
         check("フェーズ2の担当がフェーズ2の触るファイルを書き換えても、フェーズ1の返却は通る", run_handback_guard(tmp, wt1) is None)
         write(os.path.join(wt1, "a.txt"), "2\n")
         check("フェーズ1の触るファイルを書き換えればフェーズ1の記録は崩れる",
-              "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+              "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)))
         run_task(wt1, "step", "T-100", "1")
         r = run_task(wt1, "step", "T-100", "2")
         steps = sorted(s.step for s in stamps.read_step_stamps(cwd=wt1) if s.task_id == "T-100")
@@ -1047,14 +1050,14 @@ def test_handback_guard_parallel_steps() -> None:
               and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr + repr(steps))
         write(os.path.join(wt1, "c.txt"), "1\n")
         check("どの並列のフェーズの触るファイルでもない書き換えは、どちらの記録も崩す",
-              "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+              "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause", "T-100", "2")
         write(os.path.join(wt1, "a.txt"), "3\n")
         check("tw pause <ID> 2 はフェーズ1の触るファイルの書き換えで崩れない", r.returncode == 0
               and r.stdout.startswith("PAUSED\t") and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
         write(os.path.join(wt1, "b.txt"), "3\n")
         check("tw pause <ID> 2 はフェーズ2の触るファイルの書き換えで崩れる",
-              "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+              "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)))
         r = run_task(wt1, "pause", "T-100", "3")
         check("最後のフェーズも tw pause <ID> <n> で記録できる",r.returncode == 0 and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
@@ -1111,7 +1114,7 @@ def test_handback_guard_friction_log() -> None:
               passed(out) and "friction log" in out["hookSpecificOutput"].get("additionalContext", "") and len(friction_rows()) == 2,
               str(out))
         check("色つきの行がある本文も通す", passed(handback("終わった\n- 黄: 検証が1回落ちた（tw verify）\n")))
-        check("本文が読めない SubagentStop は通す", run_handback_guard(tmp, wt1) is None)
+        check("SubagentStop には何も出さない", run_handback_guard(tmp, wt1, "SubagentStop", None) is None)
 
 
 @weight(18)
@@ -1132,8 +1135,8 @@ def test_handback_guard_other_repo() -> None:
         write(os.path.join(work_tree, "work.txt"), "x\n")
         git(work_tree, "add", "work.txt")
         git(work_tree, "commit", "-q", "-m", "作業先で直す")
-        reason = _block_reason(run_handback_guard(tmp, wt1))
-        check("作業先の作業ツリーにコミットがあり検証が無ければ、最後のフェーズの返却を block し、理由に作業ツリーのパス",
+        reason = _notice(run_handback_guard(tmp, wt1))
+        check("作業先の作業ツリーにコミットがあり検証が無ければ、最後のフェーズの返却を知らせ、文に作業ツリーのパス",
               "NOT_VERIFIED\tnone" in reason and work_tree in reason, reason)
 
         r = run_task(wt1, "step", "T-100", "1")
@@ -1141,15 +1144,15 @@ def test_handback_guard_other_repo() -> None:
               r.returncode == 0 and r.stdout.startswith("STEPPED\tT-100\t1/2\t") and run_handback_guard(tmp, wt1) is None,
               r.stdout + r.stderr)
         write(os.path.join(work_tree, "work.txt"), "y\n")
-        check("フェーズの印のあとに作業先の中身を変えると block",
-              "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, wt1)))
+        check("フェーズの印のあとに作業先の中身を変えると知らせる",
+              "NOT_VERIFIED" in _notice(run_handback_guard(tmp, wt1)))
 
         r = run_task(wt1, "pause")
         check("着手した作業ツリーで tw pause を打てば、作業先の中身が同じあいだ通す",
               r.returncode == 0 and run_handback_guard(tmp, wt1) is None, r.stdout + r.stderr)
         write(os.path.join(work_tree, "work.txt"), "z\n")
         git(work_tree, "commit", "-q", "-am", "直し直す")
-        check("pause のあとに作業先の中身を変えると block", _block_reason(run_handback_guard(tmp, wt1)) != "")
+        check("pause のあとに作業先の中身を変えると知らせる", _notice(run_handback_guard(tmp, wt1)) != "")
 
         r = run_task(work_tree, "verify")
         check("作業先の作業ツリーで tw verify が通れば（VERIFIED_SAME）最後のフェーズの返却を通す",
@@ -1197,15 +1200,15 @@ def test_handback_guard_other_repo() -> None:
         run_task(main_wt3, "claim", "T-102")
         run_task(main_wt3, "edit", "T-102", "--section", "やること", "--body-file", "-",
                  stdin=f"### 1. 書く\n\n### 作業先\n- `{ledgerless}`\n")
-        reason = _block_reason(run_handback_guard(tmp, main_wt3))
-        check(".tw/config.toml が在る作業先では、記録が無ければ最後のフェーズの返却を block し、理由に作業ツリーのパス",
+        reason = _notice(run_handback_guard(tmp, main_wt3))
+        check(".tw/config.toml が在る作業先では、記録が無ければ最後のフェーズの返却を知らせ、文に作業ツリーのパス",
               "NOT_VERIFIED\tnone" in reason and ledgerless_tree in reason, reason)
         r = run_task(ledgerless_tree, "verify")
         check(".beads の無い作業先でも tw verify が通れば最後のフェーズの返却を通す",
               r.returncode == 0 and r.stdout.startswith("VERIFIED\t") and run_handback_guard(tmp, main_wt3) is None,
               r.stdout + r.stderr)
         write(os.path.join(ledgerless_tree, "work.txt"), "y\n")
-        check("記録のあとに中身を変えると block", "NOT_VERIFIED" in _block_reason(run_handback_guard(tmp, main_wt3)))
+        check("記録のあとに中身を変えると知らせる", "NOT_VERIFIED" in _notice(run_handback_guard(tmp, main_wt3)))
 
 
 def test_readonly_git() -> None:

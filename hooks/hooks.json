@@ -22,7 +22,7 @@
       {
         "matcher": "SubagentHandback",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/tw-hook", "args": ["--fail-closed", "handback-guard", "--agent-scoped"] }
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/tw-hook", "args": ["handback-guard", "--agent-scoped"] }
         ]
       },
       {
@@ -33,11 +33,6 @@
       }
     ],
     "SubagentStop": [
-      {
-        "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/tw-hook", "args": ["handback-guard", "--agent-scoped"] }
-        ]
-      },
       {
         "matcher": "(^|:)acceptor$",
         "hooks": [

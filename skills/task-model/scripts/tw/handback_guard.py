@@ -1,10 +1,10 @@
 """`tw handback-guard`: Claude Code の hook の入力（stdin の JSON）を読み、委譲先の返却
-（`SubagentStop`・`SubagentHandback` の `PreToolUse`）を、入力の `cwd` について渡された判定が
-理由を返したときに拒む。ただし規則のキーが `STRUCTURE_SECTION` で始まる判定（`## 構造の変更` の節の欠け）は拒まず、
-`PreToolUse` の `additionalContext` で知らせ、`hook-denials/` へ `mode: "log-only"` の行を残す。
+（`SubagentHandback` の `PreToolUse`）について、入力の `cwd` で渡された判定が規則のキーと理由を返したら、
+拒まずに `PreToolUse` の `additionalContext` で知らせ、`hook-denials/` へ規則のキーごとに `mode: "log-only"` の行を残す。
+`SubagentStop` には何もしない（ワークフローの agent は `StructuredOutput` のあとの block を受けて終わるので効かない。
+未検証の返却は `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship` が止める）。
 
-拒むときと節の欠けを知らせるときだけ stdout に JSON を1行出す（`SubagentStop` は `decision: block`、`PreToolUse` は deny か `additionalContext`）。
-通すときは何も出さない。終了コードはいつも0（hook の取り決め。`tw` の「stdout は先頭語の TSV」の例外）。
+知らせるときだけ stdout に JSON を1行出す。知らせないときは何も出さない。終了コードはいつも0（hook の取り決め。`tw` の「stdout は先頭語の TSV」の例外）。
 
 `--agent-scoped` では、サブエージェントが `Edit`・`Write`・`NotebookEdit` を使う `PreToolUse` で、`cwd` の作業ツリーに
 着手の記録があれば `agent_id` ごとの書いた印を残し、返却はその印のあるサブエージェントのものだけを判定する。
@@ -25,13 +25,12 @@ import ledger
 import tw_handback
 
 HANDBACK_TOOL = "SubagentHandback"
-STOP_EVENTS = ("SubagentStop", "Stop")
 WRITE_TOOLS = ("Edit", "Write", "NotebookEdit")
 HANDBACK_TOKEN_LIMIT = 2000
 
 
 def run(
-    stdin: IO[str], stdout: IO[str], refusal: Callable[[str, str | None], tuple[tuple[str, ...], str] | None], agent_scoped: bool = False
+    stdin: IO[str], stdout: IO[str], notice: Callable[[str, str | None], tuple[tuple[str, ...], str] | None], agent_scoped: bool = False
 ) -> None:
     try:
         payload = json.loads(stdin.read())
@@ -41,7 +40,7 @@ def run(
         return
     if agent_scoped and not _is_writer(payload):
         return
-    out = decide(payload, refusal)
+    out = decide(payload, notice)
     if out is not None:
         stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
@@ -123,35 +122,18 @@ def _record_long_handback(payload: dict, body: str | None, cwd: str) -> None:
     _record_count(payload, cwd, "long-handback", tokens=tokens)
 
 
-def decide(payload: dict, refusal: Callable[[str, str | None], tuple[tuple[str, ...], str] | None]) -> dict | None:
-    """出す JSON。通すなら `None`。"""
-    event = payload.get("hook_event_name")
-    is_stop = event in STOP_EVENTS
-    is_handback = event == "PreToolUse" and payload.get("tool_name") == HANDBACK_TOOL
+def decide(payload: dict, notice: Callable[[str, str | None], tuple[tuple[str, ...], str] | None]) -> dict | None:
+    """出す JSON。知らせることが無ければ `None`。`SubagentHandback` の `PreToolUse` だけを見る。"""
     cwd = payload.get("cwd")
-    if not (is_stop or is_handback) or not isinstance(cwd, str):
+    if payload.get("hook_event_name") != "PreToolUse" or payload.get("tool_name") != HANDBACK_TOOL or not isinstance(cwd, str):
         return None
-    body = _handback_body(payload) if is_handback else None
-    verdict = refusal(cwd, body)
-    if verdict is None:
-        if is_handback:
-            _record_long_handback(payload, body, cwd)
-        return None
-    rules, reason = verdict
-    if tw_handback.is_log_only(rules):
-        if not is_handback:
-            return None
+    body = _handback_body(payload)
+    verdict = notice(cwd, body)
+    if verdict is not None:
+        rules, reason = verdict
         for key in rules:
             agent_scope.record_denial(payload, "tw-handback-guard", key, ledger.DENIAL_LOG_ONLY)
-        _record_long_handback(payload, body, cwd)
-        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": reason}}
-    agent_scope.record_denial(payload, "tw-handback-guard", ",".join(rules))
-    if is_stop:
-        return {"decision": "block", "reason": reason}
-    return {
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": reason,
-        }
-    }
+    _record_long_handback(payload, body, cwd)
+    if verdict is None:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": reason}}

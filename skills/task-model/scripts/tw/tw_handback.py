@@ -1,4 +1,4 @@
-"""`tw pause`・`step`・`lap` と `handback-guard` の関門（委譲先の返却）。"""
+"""`tw pause`・`step`・`lap` と `handback-guard` の判定（委譲先の返却を拒まずに知らせる）。"""
 
 from __future__ import annotations
 
@@ -238,14 +238,7 @@ STRUCTURE_HEADING = "## 構造の変更"
 FRICTION_LOG_LINE = re.compile(r"^\s*[-*] *(?:friction log|赤|黄) *[:：]", re.MULTILINE)
 
 
-STRUCTURE_RULE_PREFIX = "STRUCTURE_SECTION"
 FRICTION_RULE = "FRICTION_LOG_MISSING"
-LOG_ONLY_RULES = (STRUCTURE_RULE_PREFIX, FRICTION_RULE)
-
-
-def is_log_only(rules: tuple[str, ...]) -> bool:
-    """`handback_refusal` の規則のキーが、すべて拒まず記録する規則か。1つでも拒む規則なら偽。"""
-    return bool(rules) and all(key.startswith(LOG_ONLY_RULES) for key in rules)
 
 
 STRUCTURE_ARROW = re.compile(r"->|-\.>")
@@ -296,11 +289,12 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
     return rule, f"{STRUCTURE_HEADING} の節の{bad}行目が形に合わない"
 
 
-def handback_refusal(where: str, body: str | None = None) -> tuple[tuple[str, ...], str] | None:
-    """`where` の作業ツリーから委譲先が返すのを拒む `(規則のキーのタプル, 理由)`。通すなら `None`。
+def handback_notice(where: str, body: str | None = None) -> tuple[tuple[str, ...], str] | None:
+    """`where` の作業ツリーから委譲先が返すときに知らせる `(規則のキーのタプル, 文)`。知らせることが無ければ `None`。
 
-    拒むのは `PLAN_OR_VERIFY_MISSING`（計画か検証が欠けた）だけ。次の規則のキーは拒否ではなく、通したうえで知らせる文を理由に返す
-    （呼び手の `handback_guard.decide` が `additionalContext` にし、規則ごとに log-only で記録する。両方に当たれば規則のキーはタプルに並べ、理由は ` / ` でつなぐ）。
+    どの規則のキーも返却を拒まない。通したうえで知らせる文を返す
+    （呼び手の `handback_guard.decide` が `additionalContext` にし、規則ごとに log-only で記録する。複数に当たれば規則のキーはタプルに並べ、文は ` / ` でつなぐ）。
+    `PLAN_OR_VERIFY_MISSING`（作業のある返却で計画か検証が欠けた。ほかの規則のキーは見ずにこれだけを返す。止めるのはレビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`）と、
     `FRICTION_LOG_MISSING`（作業のある返却の本文、途中のフェーズも含めて `friction log:` で始まる箇条が1行も無い。friction は missing として扱う。
     作業の無い返却と本文が読めない経路は対象外）と、構造の節が合わない次の4つ。
     `STRUCTURE_SECTION_MISSING`（節が無い）・`_EMPTY`（空）・`_NO_MARK`（形に合わない最初の行の頭が `+ `・`- `・`~ ` でない）・
@@ -315,7 +309,7 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[tuple[str, ..
     その作業ツリーの `verify-check` が通っているか `tw step` の印が最後でないフェーズをいまの中身で指しているか、
     その作業ツリーの `tw pause` の記録がいまの中身と同じとき。フェーズの印のいまの中身は、そのフェーズと並列の組になるフェーズの
     触るファイルを外して取る。
-    検証が通る返却でも、計画のフェーズが2つ以上でその作業ツリーにも着手した作業ツリーにもフェーズの記録が1つも無ければ、フェーズを飛ばしたとして拒む。
+    検証が通る返却でも、計画のフェーズが2つ以上でその作業ツリーにも着手した作業ツリーにもフェーズの記録が1つも無ければ、フェーズを飛ばしたとして `PLAN_OR_VERIFY_MISSING` で知らせる。
     """
     if not os.path.isdir(where):
         return None
@@ -351,11 +345,12 @@ def handback_refusal(where: str, body: str | None = None) -> tuple[tuple[str, ..
         return None
     shown = ",".join(claims)
     return ("PLAN_OR_VERIFY_MISSING",), (
-        f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返そうとした"
-        f"（{' / '.join(gaps)}）。## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
-        f"tw verify を通してから返す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
-        f"最後でないフェーズを済ませて返すときは tw step <ID> <フェーズの番号> を打ってから返す。判断が要って止めて返すとき・計画を作業の後に書いたときは、"
-        f"tw pause を打ってから返す（並列のフェーズの担当は tw pause <ID> <フェーズの番号>。tw step・tw pause は着手した作業ツリーで打つ。打ったあとに中身を変えたら打ち直す）"
+        f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返された"
+        f"（{' / '.join(gaps)}）。この返却は拒まれずに通ったが、レビューの tw accept が NOT_VERIFIED で止める。"
+        f"次の一手は、## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
+        f"tw verify を通す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
+        f"最後でないフェーズを済ませたなら tw step <ID> <フェーズの番号>、判断が要って止めたとき・計画を作業の後に書いたときは tw pause を打つ"
+        f"（並列のフェーズの担当は tw pause <ID> <フェーズの番号>。tw step・tw pause は着手した作業ツリーで打つ。打ったあとに中身を変えたら打ち直す）"
     )
 
 

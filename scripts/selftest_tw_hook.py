@@ -107,9 +107,9 @@ def main() -> int:
               r.returncode == 2 and "落ちたので止めた" in r.stderr, repr((r.returncode, r.stderr)))
 
         for code in (1, 2):
-            r = run(hook, ["handback-guard", "--agent-scoped"], STOP, code)
+            r = run(hook, ["lap-hook"], STOP, code)
             check(f"--fail-closed が無ければ tw が {code} でも agent_id ありで 1（2 を写さない）",
-                  r.returncode == 1 and "handback-guard が終了コード" in r.stderr, repr((r.returncode, r.stderr)))
+                  r.returncode == 1 and "lap-hook が終了コード" in r.stderr, repr((r.returncode, r.stderr)))
 
         missing = make_root(tmp, shell, with_tw=False)
         r = run(missing, guard, SUBAGENT, 0)

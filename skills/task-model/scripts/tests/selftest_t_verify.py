@@ -485,13 +485,13 @@ def test_verify_check_passes_base_with_preship() -> None:
         _advance_main(main_path, NOTES, extra="other.txt")
         r = run_task(wt1, "verify-check")
         check("衝突しなければ VERIFIED_SAME", r.stdout.startswith("VERIFIED_SAME\t"), r.stdout)
-        check("返却は拒まれない", run_handback_guard(tmp, wt1) is None)
+        check("返却は知らせない", run_handback_guard(tmp, wt1) is None)
         objects = os.path.join(main_path, ".git", "objects")
         before = sorted(os.listdir(objects))
         with readonly_git(main_path):
             r = run_task(wt1, "verify-check")
             check("読み取り専用の .git でも VERIFIED_SAME", r.stdout.startswith("VERIFIED_SAME\t"), r.stdout + r.stderr)
-            check("読み取り専用の .git でも返却は拒まれない", run_handback_guard(tmp, wt1) is None)
+            check("読み取り専用の .git でも返却は知らせない", run_handback_guard(tmp, wt1) is None)
         check("verify-check は .git に object を足さない", sorted(os.listdir(objects)) == before)
         write(os.path.join(wt1, "work.txt"), "y\n")
         check("中身が変われば NOT_VERIFIED content",
