@@ -796,7 +796,47 @@ def test_full_cycle_on_master_repo() -> None:
         )
 
 
+def test_ship_verify_failed_record() -> None:
+    say("task.py ship: VERIFY_FAILED の記録に stages・tests・rc が入り、SENT の記録には入らない")
+
+    def ship_rows(wt: str) -> list[dict]:
+        return [r for r in flow_rows(wt) if r.get("event") == "ship"]
+
+    for label, body, expect_stages in (
+        ("STAGE あり", "printf 'STAGE\\ttest\\tfail\\n'\nprintf 'test: a.test.ts > 題\\n'\nexit 1\n", True),
+        ("STAGE なし", "echo fail\nexit 1\n", False),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            flag = os.path.join(tmp, "verify-ok")
+            verify_script = write(os.path.join(tmp, "verify.sh"), f'if [ -f "{flag}" ]; then exit 0; fi\n{body}')
+            main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", verify=f"`sh {verify_script}`")
+            commit_task(main_path, taskfile.Task("T-100", "記録", "todo", "sonnet", "Y", (), BODY))
+            run_task(wt1, "claim", "T-100")
+            write(os.path.join(main_path, "unrelated.txt"), "x")
+            git(main_path, "add", "-A")
+            git(main_path, "commit", "-q", "-m", "mainだけの変更")
+            _claim_work_and_done(wt1, "T-100")
+
+            r1 = run_task(wt1, "ship")
+            check(f"{label}: VERIFY_FAILED で終了コード8", r1.returncode == 8, r1.stdout + r1.stderr)
+            rows = ship_rows(wt1)
+            row = rows[-1] if rows else {}
+            check(f"{label}: rc が 1", row.get("rc") == 1, repr(rows))
+            if expect_stages:
+                check(f"{label}: stages", row.get("stages") == {"test": "fail"}, repr(row))
+                check(f"{label}: tests", row.get("tests") == {"test: a.test.ts > 題": "fail"}, repr(row))
+            else:
+                check(f"{label}: stages・tests は入らない", "stages" not in row and "tests" not in row, repr(row))
+
+            write(flag, "x")
+            r2 = run_task(wt1, "ship")
+            check(f"{label}: 打ち直しは SHIPPED", r2.returncode == 0 and r2.stdout.startswith("SHIPPED\t"), r2.stdout + r2.stderr)
+            sent = ship_rows(wt1)[-1]
+            check(f"{label}: SENT の記録に rc・stages・tests は入らない", not ({"rc", "stages", "tests"} & set(sent)), repr(sent))
+
+
 TESTS = (
+    test_ship_verify_failed_record,
     test_full_cycle_on_master_repo,
     test_ship_forces_verify_after_verify_failed_without_new_rebase,
     test_ship_rebases_when_main_advances,

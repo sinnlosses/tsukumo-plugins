@@ -1175,6 +1175,28 @@ def test_metrics_counts_reverts() -> None:
     check("column_between は reverts があれば revert_within_7d に本数を出す",
           metrics.column_between(list(shipped), start, end, [_revert("T-1", 2)])["revert_within_7d"] == "1")
 
+    def _ship_failed(task: str, **fields: object) -> metrics.Event:
+        return metrics.Event(base + timedelta(days=1), "ship", task, {"result": "VERIFY_FAILED", **fields})
+
+    none_col = metrics.column_between(list(shipped), start, end)
+    check("ship の VERIFY_FAILED が無ければ内訳の2行は -",
+          none_col["ship_verify_failed_stages"] == "-" and none_col["ship_verify_failed_without_tests"] == "-")
+    failed = [
+        _ship_failed("T-1", stages={"test": "fail", "lint": "pass"}, tests={"test: a > b": "fail"}, rc=1),
+        _ship_failed("T-2", stages={"test": "fail"}, rc=134),
+        _ship_failed("T-3", stages={"test:e2e": "fail"}, rc=1),
+        _ship_failed("T-4", rc=1),
+    ]
+    col = metrics.column_between(list(shipped) + failed, start, end)
+    check("ship_verify_failed_stages は fail の段名ごとの回数を多い順に並べ、段の無い記録は -",
+          col["ship_verify_failed_stages"] == "test=2,-=1,test:e2e=1",
+          col["ship_verify_failed_stages"])
+    check("ship_verify_failed_without_tests は fail の段があって tests が空の回の数",
+          col["ship_verify_failed_without_tests"] == "2", col["ship_verify_failed_without_tests"])
+    check("内訳の2行は WORSE の判定に入らない",
+          not metrics.worse("ship_verify_failed_stages", "test=5", "test=1")
+          and not metrics.worse("ship_verify_failed_without_tests", "5", "1"))
+
 
 def test_metrics_escapes_lists_candidates() -> None:
     say("tw metrics --escapes: 元のマージから7日以内の bug で同じファイルを変えたもの・revert を候補に出し、結び済みなどは出さない")

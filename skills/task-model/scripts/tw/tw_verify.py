@@ -68,8 +68,12 @@ def _read_log(log_path: str) -> str:
         return f.read()
 
 
-def _failed_fields(log_path: str) -> dict[str, dict[str, str]]:
-    log_text = _read_log(log_path)
+def failed_fields(log_path: str) -> dict[str, dict[str, str]]:
+    """検証の出力のログから `stages`・`tests` の欄を読む。ログが読めなければ空。"""
+    try:
+        log_text = _read_log(log_path)
+    except OSError:
+        return {}
     tests = read_failed_tests(log_text)
     return {**_stage_fields(log_text), **({"tests": tests} if tests else {})}
 
@@ -133,7 +137,7 @@ def cmd_verify(toplevel: str, task_id: str | None = None) -> None:
             seconds=round(time.monotonic() - started),
             cause="infra" if r.returncode in VERIFY_INFRA_EXIT_CODES else "real",
             key=before.tree,
-            **_failed_fields(log_path),
+            **failed_fields(log_path),
         )
         _print_verify_end(folded_line, f"VERIFY_NOT_PASSED\t{stamps.keep_failed_log(log_path)}", tail)
         raise SystemExit(10)

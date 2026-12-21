@@ -33,6 +33,7 @@ class ShipOutcome:
     verify_command: str | None = None
     verify_tail: str = ""
     verify_log: str = ""
+    verify_rc: int | None = None
     preship_ran: bool = False
     sent_from: str = ""
     sent_to: str = ""
@@ -128,6 +129,7 @@ def attempt(
                     verify_command=round_verify,
                     verify_tail=tail,
                     verify_log=vlog,
+                    verify_rc=vrc,
                 )
 
         if preship_command is not None and (owed_this_round or (not rebased_this_round and not preship_stamped)):
@@ -142,6 +144,7 @@ def attempt(
                     verify_command=preship_command,
                     verify_tail=tail,
                     verify_log=plog,
+                    verify_rc=prc,
                 )
 
         # 枝の名前ではなくコミットで送る（detached HEAD の `HEAD` は本体の側では本体自身を指す）。

@@ -80,7 +80,11 @@ def cmd_ship(toplevel: str) -> None:
         preship_stamped=preship_stamped,
     )
 
-    if outcome.kind in ("CONFLICT", "VERIFY_FAILED", "RACE"):
+    if outcome.kind == "VERIFY_FAILED":
+        failed = tw_verify.failed_fields(outcome.verify_log)
+        rc_field = {} if outcome.verify_rc is None else {"rc": outcome.verify_rc}
+        tw_base.record_claimed(toplevel, "ship", result=outcome.kind, **rc_field, **failed)
+    elif outcome.kind in ("CONFLICT", "RACE"):
         tw_base.record_claimed(toplevel, "ship", result=outcome.kind)
     if outcome.kind == "CONFLICT":
         print("CONFLICT\t" + (",".join(outcome.conflict_files) or "?"))

@@ -284,6 +284,33 @@ def _has_stage_value(verify: Event, value: str) -> bool:
     return isinstance(stages, dict) and value in stages.values()
 
 
+def _failed_stage_names(ship_event: Event) -> list[str]:
+    """`ship` の記録の `stages` のうち `fail` の段名。欄の無い旧い行・形の違う欄は空。"""
+    stages = ship_event.fields.get("stages")
+    if not isinstance(stages, dict):
+        return []
+    return [name for name, value in stages.items() if value == "fail"]
+
+
+def _ship_failed_stages_text(failed: list[Event]) -> str:
+    """`<段名>=<回数>` を多い順に `,` でつなぐ。`fail` の段の無い記録は `-` として数える。"""
+    if not failed:
+        return "-"
+    counts: dict[str, int] = {}
+    for e in failed:
+        for name in _failed_stage_names(e) or ["-"]:
+            counts[name] = counts.get(name, 0) + 1
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return ",".join(f"{name}={count}" for name, count in ordered)
+
+
+def _ship_failed_without_tests(failed: list[Event]) -> str:
+    """`fail` の段があるのに `tests` が空の回の数。`ship` の `VERIFY_FAILED` が無ければ `-`。"""
+    if not failed:
+        return "-"
+    return str(sum(1 for e in failed if _failed_stage_names(e) and not e.fields.get("tests")))
+
+
 def column_between(
     events: list[Event], start: datetime, end: datetime, reverts: list[Revert] | None = None
 ) -> dict[str, str]:
@@ -292,6 +319,7 @@ def column_between(
     shipped = [e for e in inside if e.kind == "ship" and e.fields.get("result") == "SHIPPED"]
     leads = [s for s in (lead_seconds(events, e) for e in shipped) if s is not None]
     verifies = [e for e in inside if e.kind == "verify"]
+    ship_failed = [e for e in inside if e.kind == "ship" and e.fields.get("result") == "VERIFY_FAILED"]
     verify_tasks = {e.task for e in verifies}
     reclaims = [
         e
@@ -316,7 +344,9 @@ def column_between(
         "verify_infra": str(causes.count("infra")),
         "verify_unobserved": str(sum(1 for e in verifies if _has_stage_value(e, "unobserved"))),
         "verify_blocked": str(sum(1 for e in verifies if _has_stage_value(e, "blocked"))),
-        "ship_verify_failed": str(sum(1 for e in inside if e.kind == "ship" and e.fields.get("result") == "VERIFY_FAILED")),
+        "ship_verify_failed": str(len(ship_failed)),
+        "ship_verify_failed_stages": _ship_failed_stages_text(ship_failed),
+        "ship_verify_failed_without_tests": _ship_failed_without_tests(ship_failed),
         "reclaim": str(len(reclaims)),
         "reflection_none_ratio": f"{round(100 * len(clean) / len(dones))}% ({len(clean)}/{len(dones)})" if dones else "-",
         "fix_within_7d": f"{round(100 * len(fixes) / len(shipped))}% ({len(fixes)}/{len(shipped)})" if shipped else "-",
