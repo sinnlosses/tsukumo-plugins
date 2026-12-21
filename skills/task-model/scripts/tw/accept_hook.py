@@ -6,7 +6,7 @@
   `REVIEW` の周（2周目以降を含む）だけ、台帳に `accept_round`（`round`・`tree`）を書く。
 - `SubagentStop` で、同じく `acceptor` のもの → 締め。`agent_transcript_path` の末尾の `StructuredOutput` の
   `verdict` が `accept` で、開いた周回があれば `tw accept <ID> --after-review` を打つ。最後の行が `VERIFIED` で始まれば
-  周回を閉じ（`round` が 0 の `accept_round`）、それ以外ならレビュー役を `decision: block` で差し戻させる。
+  周回を閉じる（`round` が 0 の `accept_round`）。それ以外は周回を開いたまま何も出さない（`tw flow-result` が閉じる）。
 
 周回は最後の `claim` 以降の最後の `accept_round` で読む（`claim` し直すと周回は無い）。
 打つのは入力の `cwd` の作業ツリーの着手の記録がちょうど1件のときだけ（設定 `flow` は見ない）。終了コードはいつも0。
@@ -144,14 +144,7 @@ def _close(toplevel: str, task_id: str, payload: dict) -> dict | None:
     line = _last_line(closed)
     if line.startswith("VERIFIED"):
         close_round(toplevel, task_id)
-        return None
-    if payload.get("stop_hook_active") is True:
-        return None
-    return {
-        "decision": "block",
-        "reason": f"`tw accept {task_id} --after-review` が {line or '（出力なし）'} で止まった。"
-        "verdict を reject にし、その行を findings に入れて返し直す。",
-    }
+    return None
 
 
 def read_verdict(path: str) -> str | None:

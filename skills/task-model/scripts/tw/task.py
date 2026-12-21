@@ -322,11 +322,11 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
         "Claude Code の hook から呼ばれ、レビュー役（`acceptor`）の起動の前にレビューの準備を、停止で締めを打つ。手で打たない。",
         r"""Claude Code の hook（plugin の `hooks/hooks.json` の matcher `(^|:)acceptor$` の `SubagentStart`・`SubagentStop`。殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` 越しに呼ぶ）から呼ばれる。`agent_type` の最後の `:` より後ろが `acceptor` で、入力の `cwd` の作業ツリーの着手の記録がちょうど1件のときだけ動く（設定 `flow` は見ない）。周回は最後の `claim` 以降の最後の出来事 `accept_round`（`round`・`tree`）で読み、`round` が1以上なら開いている。
 - `SubagentStart`: 開いた周回が無ければ `accept <ID>` と、その出力を渡した `brief acceptor <ID> --accept-file -` を打つ。判定が `REVIEW` なら `accept_round`（`round` 1・`SNAPSHOT` の木）を書く。開いた周回があれば `lap <ID> review start` と `brief acceptor <ID> --round <n+1> --since <前の木>` を打ち、`accept_round`（`round` n+1・`brief` の1行目の末尾の木）を書く。`additionalContext` の1行目は判定の行（2周目以降は `REVIEW\tround\t<n>`）、続けて `SNAPSHOT\t<木>`（あれば）・`accept` の出力・依頼文。`accept`・`lap`・`brief` が止まったら（終了コードが0でないか判定の行が無い）1行目を `STOP\t<最後の行>` にし、`accept_round` は書かない
-- `SubagentStop`: `agent_transcript_path` の末尾 12 行の `StructuredOutput` の `input.verdict` を読む（読めなければ 0.5 秒おきに最大4回読み直す）。`accept` で周回が開いていれば `accept <ID> --after-review` を打ち、最後の行が `VERIFIED` で始まれば `accept_round`（`round` 0）を書いて閉じる。そうでなければ `decision: block` でレビュー役に reject で返し直させる（`stop_hook_active` が真なら block せず、周回も閉じない）。`reject`・読めない・周回が無い（`SKIP`・`NOTHING`・`NO_RANGE` の周）ときは何もしない
+- `SubagentStop`: `agent_transcript_path` の末尾 12 行の `StructuredOutput` の `input.verdict` を読む（読めなければ 0.5 秒おきに最大4回読み直す）。`accept` で周回が開いていれば `accept <ID> --after-review` を打ち、最後の行が `VERIFIED` で始まれば `accept_round`（`round` 0）を書いて閉じる。そうでなければ周回を開いたまま何も出さない（`tw flow-result` が閉じる）。`reject`・読めない・周回が無い（`SKIP`・`NOTHING`・`NO_RANGE` の周）ときは何もしない
 
 周回を閉じるのは、この hook の締めと `flow-result`（`round` 0 を書く）と `claim`（最後の `claim` より前は読まない）。
 
-出力: `SubagentStart` は `hookSpecificOutput.additionalContext` の JSON 1行、`SubagentStop` は block のときだけ JSON 1行。ほかは何も出さない。終了コードはいつも0。読めない入力も何もせずに通す""",
+出力: `SubagentStart` は `hookSpecificOutput.additionalContext` の JSON 1行、`SubagentStop` は何も出さない。終了コードはいつも0。読めない入力も何もせずに通す""",
     ),
     "lane-hook": (
         "Claude Code の hook から呼ばれ、ワークフロースクリプトの実行の agent の隔離（`WorktreeCreate`）に、レーンの作業ツリーのパスを返す。手で打たない。",

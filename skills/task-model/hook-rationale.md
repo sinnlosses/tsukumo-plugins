@@ -57,6 +57,7 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 
 - 確かめた範囲（2026-11-08）: `SubagentStart` の hook が返す `hookSpecificOutput.additionalContext` は、`claude -p` の `Agent` で起こした `general-purpose` の最初の文脈に届いた。ワークフローの agent の transcript の先頭には `SubagentStart` の `hook_success` が1件ずつある。レビュー役の transcript では `StructuredOutput` の行が `SubagentStop` の行より前にあり、`SubagentStop` の入力には `agent_transcript_path`・`stop_hook_active` が入る。
 - 確かめていないこと: ワークフローの agent に `additionalContext` が届くか（`Agent` の起動では届いた）、`SubagentStop` の起動時点で transcript の書き込みが済んでいるか（読めなければ 0.5 秒おきに最大4回読み直し、それでも読めなければ締めを打たない）、同じイベントの hook が `hooks.json` の順に走るか（`accept-hook` を `lap-hook` の前に置く）。
+- 締めで `VERIFIED` でない回は差し戻さない（2026-12-21）: `SubagentStop` の `decision: block` は、ワークフローのレビュー役が `StructuredOutput` のあとで受けて終わり、2026-11-01〜12-20 の5件（11月3・12月2）とも効かなかった（block のあとの assistant の行は0件で、`record_denial` にも残らない）。`VERIFIED` でない回は周回を開いたまま何も出さない。受け手は `tw flow-result`（開いた周回を `round` 0 で閉じる）と、未検証のままのマージを止める ship の検証（`verify_before_ship`）。`handback-guard` の `SubagentStop` を外した件と同じ根拠。戻す条件は介入の「やめる条件」（`VERIFIED` でない締めのまま ship の検証でも止まらずマージへ進んだタスクが出たら）。
 - 届かないときの形: レビュー役は判定の行を見つけられず `acceptKind` を `STOP` で返し、ワークフロースクリプトは `stopped` で止まる。
 - 設定 `flow` は見ない: 並びはワークフロースクリプトだけで、`skills` の値は `script` として読む。
 - やめる条件: hook の失敗でレビューが止まる run が出続けるなら、準備・締めの agent に戻す。

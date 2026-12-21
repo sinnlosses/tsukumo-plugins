@@ -212,9 +212,9 @@ def test_accept_hook_close() -> None:
         wt1, _wt2 = _accept_hook_repo(tmp)
         accept_edges = lambda: [e.get("edge") for e in flow_rows(wt1) if e["event"] == "lap" and e.get("stage") == "accept"]
 
-        def stop(verdict: str | None, active: bool = False) -> dict | None:
-            path = _acceptor_transcript(tmp, f"agent-{verdict}-{active}", verdict)
-            payload = {**_subagent_stop("tsukumo-workflow:acceptor"), "agent_transcript_path": path, "stop_hook_active": active}
+        def stop(verdict: str | None) -> dict | None:
+            path = _acceptor_transcript(tmp, f"agent-{verdict}", verdict)
+            payload = {**_subagent_stop("tsukumo-workflow:acceptor"), "agent_transcript_path": path}
             return run_accept_hook(tmp, wt1, payload)
 
         write(os.path.join(wt1, "code.py"), "x = 1\n")
@@ -227,12 +227,8 @@ def test_accept_hook_close() -> None:
               stop(None) is None and _accept_rounds(wt1) == opened and accept_edges() == ["start"], repr(accept_edges()))
 
         write(os.path.join(wt1, "code2.py"), "y = 1\n")
-        out = stop("accept")
-        check("--after-review が NOT_VERIFIED なら decision: block で reject に返し直させ、周回を閉じない",
-              out is not None and out.get("decision") == "block" and "NOT_VERIFIED" in str(out.get("reason"))
-              and _accept_rounds(wt1) == opened, repr(out))
-        check("stop_hook_active が真なら block せず、周回も閉じない",
-              stop("accept", active=True) is None and _accept_rounds(wt1) == opened, repr(_accept_rounds(wt1)))
+        check("--after-review が NOT_VERIFIED なら何も出さず、周回を閉じない",
+              stop("accept") is None and _accept_rounds(wt1) == opened, repr(_accept_rounds(wt1)))
 
         run_task(wt1, "verify")
         check("accept で --after-review が通れば周回を round 0 で閉じ、accept も閉じる",
