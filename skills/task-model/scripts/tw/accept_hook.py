@@ -56,18 +56,15 @@ def run(stdin: IO[str], stdout: IO[str]) -> None:
         if len(claims) != 1:
             return
         toplevel = gitinfo.git_toplevel(cwd)
-        if event == "SubagentStart":
-            out: dict | None = {
-                "hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": _prepare(toplevel, claims[0])}
-            }
-        elif event == "SubagentStop":
-            out = _close(toplevel, claims[0], payload)
-        else:
+        if event == "SubagentStop":
+            _close(toplevel, claims[0], payload)
             return
+        if event != "SubagentStart":
+            return
+        out = {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": _prepare(toplevel, claims[0])}}
     except (gitinfo.GitCommandError, layout.ConfigError, OSError):
         return
-    if out is not None:
-        stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+    stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
 
 
 def open_round(toplevel: str, task_id: str) -> tuple[int, str] | None:
@@ -134,17 +131,15 @@ def _prepare(toplevel: str, task_id: str) -> str:
     return f"{verdict}\n{tree_line}{accepted}\n{brief}"
 
 
-def _close(toplevel: str, task_id: str, payload: dict) -> dict | None:
+def _close(toplevel: str, task_id: str, payload: dict) -> None:
     path = payload.get("agent_transcript_path")
     if not isinstance(path, str) or read_verdict(path) != "accept":
-        return None
+        return
     if open_round(toplevel, task_id) is None:
-        return None
+        return
     _code, closed = _tw(toplevel, "accept", task_id, "--after-review")
-    line = _last_line(closed)
-    if line.startswith("VERIFIED"):
+    if _last_line(closed).startswith("VERIFIED"):
         close_round(toplevel, task_id)
-    return None
 
 
 def read_verdict(path: str) -> str | None:
