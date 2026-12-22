@@ -6,7 +6,7 @@ metadata:
   workflow-entry-title: "タスクの実行"
 ---
 
-タスクを1件に決めて着手を登録し、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件は `/loop /next-task`。続行/停止は `/loop` が決める）。ルールは `task-model` の `WORKFLOW.md`（以下「正典」）、`tw` のコマンドは同じ `tw-reference.md`。
+タスクを1件に決めて着手を登録し、`flow` に応じたワークフロースクリプト（`task-flow` か `pstack-flow`）に渡して1サイクルぶん前に進める（全件は `/loop /next-task`。続行/停止は `completion-report.md` の「`/loop` の続行判断」で決める）。ルールは `task-model` の `WORKFLOW.md`（以下「正典」）、`tw` のコマンドは同じ `tw-reference.md`。
 **`tw` の代わりに `bd` や台帳を手で操作しない。**
 
 ## このプロジェクトの設定（`tw config`）
@@ -29,7 +29,8 @@ metadata:
 1a. **週ごとの振り返り**: `retrospect_due` の行（`tw status` の `---` の後ろ）があれば、
    `${CLAUDE_SKILL_DIR}/weekly-retrospect.md` を読んで従う
 
-1b. **停止規則**: `/loop` から呼ばれたときだけ、前のサイクルの `ship`・`hold` のあとに `tw loop-check` を打ち、`STOP` なら着手せず理由・残りの `READY` 数・`SHIPPED_TODAY` を報告して終える。
+1b. **停止規則**: `/loop` から呼ばれたら毎回 `tw loop-check` を打つ（会話の最初のサイクルも。会話は1件ごとに更新されることがあり、前のサイクルの結果は残らない）。`STOP` なら着手せず理由・残りの `READY` 数・`SHIPPED_TODAY` を報告し、
+   `${CLAUDE_SKILL_DIR}/completion-report.md` の「予約と `report` の順」の「続けない」で終える。
 
 2. **取り残しを見る**: 行の `着手可否` が `CLAIMED` で、印の列の作業ツリー名が自分
    （`basename "$(git rev-parse --show-toplevel)"`）なら、`${CLAUDE_SKILL_DIR}/leftover-claim.md` を読んで従う。

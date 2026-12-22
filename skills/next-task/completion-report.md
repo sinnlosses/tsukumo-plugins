@@ -46,4 +46,8 @@
 論点を `tw hold T-xxx --reason-file -` に渡して外し、`loopable: N` には直さない。
 `report` の outcome は `stopped` でよいが、`favor` に判断のお願いを書いて終えない（`/loop` が切れる）。
 
-続行するときは、止めずに次の1件へ進む。
+**予約と `report` の順**（`/loop` から呼ばれたときだけ。次の1件は、このターンで着手せず予約が起こすターンで始める）:
+
+- **続ける**: `ScheduleWakeup` を呼んでから `report` で閉じる。`prompt` には `/loop` の依頼文（`/loop` を含む利用者の入力）を一字も変えずに渡し、`delaySeconds` は下限の `60`。
+  `report` の outcome は、送れたら `finished`、判断待ちで外したら `stopped`。`report` のあとにツールを呼ばない。`report` の口が無ければ、予約を置いて終える
+- **続けない**: `ScheduleWakeup` に `stop: true` を渡してから `report` で閉じる（口が無ければ呼んで終える）。上の表のほか、`STOP` や手順書が「`/loop` から回っていても続行しない」と言う停止も同じ
