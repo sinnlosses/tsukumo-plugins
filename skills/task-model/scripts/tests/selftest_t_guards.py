@@ -994,6 +994,25 @@ def test_handback_guard_deny_once() -> None:
         check("SubagentHandback の口も未拒否なら deny する",
               out is not None and out["hookSpecificOutput"].get("permissionDecision") == "deny", str(out))
 
+        def long_handbacks() -> int:
+            d = os.path.join(gitinfo.git_common_dir(wt1), "flow")
+            if not os.path.isdir(d):
+                return 0
+            return sum(
+                '"long-handback"' in line
+                for name in os.listdir(d) for line in open(os.path.join(d, name), encoding="utf-8")
+            )
+
+        _send_edit(tmp, wt1, "a-long")
+        long_body = "長" * 2001
+        first = run_handback_guard(tmp, wt1, "PreToolUse", "SubagentHandback", body=long_body, agent_id="a-long")
+        denied_count = long_handbacks()
+        second = run_handback_guard(tmp, wt1, "PreToolUse", "SubagentHandback", body=long_body, agent_id="a-long")
+        check("長い本文は拒否した回を数えず、返し直して通った回に long-handback を1行だけ残す",
+              first is not None and first["hookSpecificOutput"].get("permissionDecision") == "deny"
+              and "拒まれずに通った" in _notice(second) and denied_count == 0 and long_handbacks() == 1,
+              f"{denied_count} {long_handbacks()} {first} {second}")
+
 
 @weight(11)
 def test_handback_guard_step() -> None:

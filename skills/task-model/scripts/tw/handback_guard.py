@@ -202,7 +202,8 @@ def decide(payload: dict, notice: Notice) -> dict | None:
         rules, reason = verdict
         for key in rules:
             agent_scope.record_denial(payload, hook_rules.HANDBACK_GUARD, key, None if deny else ledger.DENIAL_LOG_ONLY)
-    _record_long_handback(payload, body, cwd)
+    if not deny:
+        _record_long_handback(payload, body, cwd)
     if verdict is None:
         return None
     output = (
