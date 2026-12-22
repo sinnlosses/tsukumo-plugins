@@ -119,4 +119,4 @@ hook 5種（Claude Code の hook 4種と git の hook `ref-guard`）の仕様の
 end は手打ちも `tw`・hook も、最後の `claim` 以降でそのフェーズが開いているときだけ記録する（手打ちは開いていなくても `LAPPED` を出すが記録しない）ので、閉じたフェーズに重ねても end は1つ。
 **`commit-guard`・`handback-guard`・`ask-guard` は Claude Code の hook の取り決めに従う**: 出力は TSV でなく JSON で、終了コードはいつも0（`ref-guard` は git の hook の取り決めに従い、拒むときだけ終了コード1）。
 読めない入力も何も出さずに通す。タスク運用を始めていないリポジトリ・git の外でも打てる。
-**落ちたときの扱い**（殻 `bin/tw-hook`）: `tw` が 78・127 で終われば案内して 0（通す）。ほかの非 0 は、`--fail-closed` を付けた `PreToolUse` の関門 4 つでサブエージェント（入力に `agent_id`）なら終了コード 2 で止め、主のセッション・`SubagentStop`（2 は「止まるな」になる）・`lap-hook` では 1 で通す。殻が起動できなければ非ブロッキングのエラーで通る。
+**落ちたときの扱い**（殻 `bin/tw-hook`）: `tw` が 78・127 で終われば案内して 0（通す）。ほかの非 0 は、`--fail-closed` を付けた `PreToolUse` の関門 3 つでサブエージェント（入力に `agent_id`）なら終了コード 2 で止め、主のセッション・`SubagentStop`（2 は「止まるな」になる）・`lap-hook` では 1 で通す。殻が起動できなければ非ブロッキングのエラーで通る。

@@ -34,8 +34,24 @@ plugin のサブエージェントは frontmatter の `hooks`・`permissionMode`
 `SubagentHandback` の `PreToolUse` は deny から `additionalContext` の知らせに下げ、全部の規則のキー（`PLAN_OR_VERIFY_MISSING`・`FRICTION_LOG_MISSING`・`STRUCTURE_SECTION_*`）を `hook-denials/` に `mode: "log-only"` の行で残す。`--fail-closed` は外した（知らせるだけの hook が落ちて返却を止めないため）。log-only の行は拒否の数から外れるので、`PLAN_OR_VERIFY_MISSING` の拒否の数は0になる（`tw metrics --rules` は log-only の列に出し、介入の判定は規則の発火に数える）。
 `SubagentStop` で書いていた `long-delegation`（歩数が100超の委譲）は `lap-hook` の `SubagentStop` へ移した（matcher なし。pstack 流の agent の名前 `pstack:poteto-agent` は名前の matcher では漏れる）。書いた印は `handback-guard` の `Edit|Write|NotebookEdit` の `PreToolUse` が残す。
 `## 構造の変更` の節の欠けは `graph` の見栄えにしか効かず、作業の安全に効かない。知らせと記録の仕組み（`ledger.record_denial` の `mode`。tsukumo の `hook-denial-tally` は数えず `hook-denial-replay` が拾い、`material.py` の `read_denials` と `intervention_effect.py` の兆候の数え `measure` も除く）。
-確かめた範囲: 公式 docs（https://code.claude.com/docs/en/hooks ）は `PreToolUse` が `additionalContext` を受けると書く。入るのは `SubagentHandback` を呼んだエージェントの文脈と読める（docs が明記しているわけではない）。
-確かめていないこと: 生きた環境で主に届くか、`SubagentHandback` は呼ぶと走りが終わるので呼んだ側が読めるか、`permissionDecision` を省いた `PreToolUse` 単独で通るか。
+確かめた範囲（2026-12-22、2.1.354 の auto mode で `Agent` の委譲を1回試行）: `permissionDecision` を省いて `additionalContext` だけを返す `PreToolUse` で、返却は通る。知らせは委譲した側の文脈に届かない。返却が通ると agent は次の手を打たずに終了するので、知らせを読んで直すこともできない。今の知らせで効いているのは `hook-denials/` の記録だけ。`SubagentHandback` は auto mode でだけ提供され（公式 docs https://code.claude.com/docs/en/hooks ）、ほかの許可モードの委譲は `SubagentStop` だけを起動する。
+
+**採る形（実装は後段。今の挙動は上の知らせと記録だけ）**: `SubagentStop` の block には戻さず、`StructuredOutput`（ワークフローの agent）と `SubagentHandback`（`Agent` の委譲）の `PreToolUse` で、`PLAN_OR_VERIFY_MISSING` の返却を agent ごとに1回だけ拒否する。停止の返却（`stopped` が真、`outcome` が `stopped`、`tw pause` の記録がある）は判定しない。ほかの規則のキーは知らせのまま。
+
+- `SubagentStop` に戻さない理由: ワークフローの agent の構造化出力への block は 2.1.353 が追加し、2.1.354 が撤回して `StructuredOutput` の `PreToolUse` を案内した（Claude Code の changelog）。版で効きが分かれる。
+- `PreToolUse` の拒否が効く根拠（2026-12-22 の試行）: `StructuredOutput` は 2.1.337・2.1.353・2.1.354、`SubagentHandback` は 2.1.354 で、拒否の理由が agent に届き、agent は続行した。
+- 1回だけにする理由: 拒否が続くと、`StructuredOutput` は `agent()` が例外で失敗して run の戻り値が残らず（4回の拒否で確認）、`SubagentHandback` は報告なしで終了する（公式 docs）。同じ理由で、この2つの matcher には `--fail-closed` も `onFailure: "block"` も付けない。
+- 確かめていないこと: 拒否された agent が次の一手に従う割合（依頼文に関門の扱いを書いた形で2回中2回、書かない形で2回中1回）。
+- 見直しの条件: 送ってから14日で、拒否の行に対する log-only の行（1回拒否しても欠けたまま通った返却）が半分以上なら、知らせに戻す。
+
+#### hook の `onFailure: "block"` を採らない件
+
+採らない。`PreToolUse` の関門が落ちたときの扱いは、殻 `bin/tw-hook` の `--fail-closed` だけが持つ（仕様は `tw-reference.md`「落ちたときの扱い」）。
+
+- `onFailure: "block"` の効き方（公式 docs https://code.claude.com/docs/en/hooks 、2.1.295 以降）: 起動できない・終了コードが0と2以外・時間切れ・壊れた JSON を、終了コード2と同じ扱いにする。`Stop`・`SubagentStop` には効かない。2.1.353 の試行でも、殻が無いときと終了コード1のときに Bash を拒否した。
+- 理由: hook ごとの静的な値で、`agent_id` の有無を見分けられない。殻が主のセッションを通すために返す終了コード1まで拒否に変わる。`tw` か plugin が壊れると主のセッションの Bash・`Edit`・`AskUserQuestion` が全部止まり、直す手段が無くなる（無人の `/loop` は復旧できない）。
+- 残る穴: 殻が起動できないか時間切れになると、サブエージェントの呼び出しも通る。受け手は、コミットが git の hook の `ref-guard`（殻を経由しない）、未検証の返却が `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`、殻の欠落と実行ビットの欠けがこのリポジトリの検証コマンド（`scripts/check_repo.py`・`scripts/selftest_tw_hook.py`）。シェルでの書き換え・検証コマンドの直打ち・`ask-guard` の質問は、受け手が無いまま通る。起動できなかった回数はどこにも記録が無い。
+- 見直しの条件: hook の設定をサブエージェントだけに限定できるようになるか、殻が起動できずに関門を素通しした例が見つかったとき。
 
 #### `commit-guard`・`handback-guard` の判定の細部
 

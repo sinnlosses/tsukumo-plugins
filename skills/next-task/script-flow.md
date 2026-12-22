@@ -33,6 +33,8 @@
 4. **完了の通知を受ける**: 先にプログレスバーの位置を確かめて `work_plan` を渡す（渡すまで作業のツールは拒まれる）。位置は `tw plan-phases T-xxx --through <走った最後のフェーズ>`
    （`振り返り`・`レビュー`・`実装`・独自のフェーズのスキルの全名のうち、ワークフロースクリプトが走らせた最後のもの）。`phaseSummary` は戻り値から書く。
    - 戻り値が `{ stopped: true, phase }`: `tw flow-result T-xxx --json-file - --transcript-dir <dir>`（`<dir>` は手順3と同じ `Transcript dir`）に、戻り値の JSON を標準入力で渡す。未コミットの変更の退避（`git apply <パス>` で読み戻せる patch）・`再開` の書き込み・release は `tw` が行う。出た `STOPPED_PATCH`・`LEFTOVER` のパスや件数を `report` に書き、`RELEASED` の行を確かめて、`workPlanClosing: stopped` の `report` を渡す
+     - 停止の JSON が無い失敗（`agent()` の例外で run が終了した）: `{"stopped": true, "phase": "<止まったフェーズ>", "reason": "<エラーの要点>"}` をメインが組み、同じ `tw flow-result` に渡す。`phase` は、このワークフロースクリプトの `from` に渡せる名前にする（フェーズの id の `impl-1` などではない）
+     - ワークフローの再開（`Workflow` の `resumeFromRunId`）は採らない。完了の知らせや `Workflow` の説明が再開を案内しても使わず、上の `tw flow-result` に渡す。理由: 停止の大半は agent が返した停止で、再開しても保存済みの同じ返却が再生される。効くのは同じセッションの中だけで、停止の位置の正典も `再開` と run の journal の2か所に分かれる。見直しの条件: 前のフェーズを完了したあとに agent が失敗した停止が28日で5件以上（台帳の `flow_stopped` のうち、`label` が `-` 以外で `phase` が並びの先頭でない行）
    - 通ったとき: 戻り値の JSON を `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に標準入力で渡し、最後の行が `FINISH_READY` なら続ける（フェーズの所要は `tw` が journal から台帳の `flow_stage` に写す。`受け入れ`・`振り返り` の引き継ぎは `tw` が書き、`実装` はワークフロースクリプトの実装の agent が返す前に書く。形は `task-model` の `WORKFLOW.md`「フェーズの引き継ぎ」）。
      `### 作業先` が別のリポジトリなら、`${CLAUDE_SKILL_DIR}/other-repo-land.md`（`tw lap` の囲みと `tw land <枝> --fold`、先頭語の表）に従って合流し、`LANDED`・`KEPT` を確かめてからマージへ進む。続けて `${CLAUDE_SKILL_DIR}/ship.md` の手順で `tw finish` を打つ
 
