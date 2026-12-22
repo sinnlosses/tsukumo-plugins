@@ -12,7 +12,7 @@
 
 {{criteria}}
 
-- 確かめ方（計画のフェーズの `- 確かめ方:` の欄。完了条件の行ごと。打って結果を判定に使う）: {{how}}
+- 確かめ方（計画のフェーズの `- 確かめ方:` の欄。完了条件の行ごと。打って結果を判定に使う。ただし `tw verify` と設定 `verify` の値の行は打たず `tw verify-check` で代え、`VERIFIED_SAME` ならその行は通ったとみなす）: {{how}}
 - プロジェクトの規約のファイル: {{rules}}
 - `tw accept` の判定と印（`MARK`: テストの削除・skip・期待値だけの差分）: {{verdict}}
 - `friction` の値（`tw brief` が決めた1語）: `{{friction}}`
