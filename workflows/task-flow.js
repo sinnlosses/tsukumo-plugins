@@ -111,7 +111,7 @@ const effortOpt = Object.hasOwn(EFFORT_BY_MODEL, args.model) ? { effort: EFFORT_
 const isolationOpt = args.isolated === true ? { isolation: "worktree" } : {}
 
 const STOP_GATE =
-  "返そうとして phase_result の関門に残りのフェーズの申告を求めて止められても、自分のフェーズの phase_result 以外は呼ばず、同じ返却を返し直す。"
+  "返却の関門に拒否されたら、文の次の一手を打って返し直す。できなければ stopped で返す。"
 
 const COMMON =
   `タスク ${taskId} は着手が登録されている。作業ツリーは今の cwd。ファイルの書き換えは Edit・Write で行う。` +

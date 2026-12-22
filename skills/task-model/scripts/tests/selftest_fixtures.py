@@ -254,15 +254,22 @@ def run_guard(tmp: str, where: str, command: str) -> str | None:
 
 
 def run_handback_guard(
-    tmp: str, where: str, event: str = "PreToolUse", tool: str | None = "SubagentHandback", body: str | None = None
+    tmp: str, where: str, event: str = "PreToolUse", tool: str | None = "SubagentHandback", body: str | None = None,
+    agent_id: str | None = None, tool_input: dict | None = None,
 ) -> dict | None:
-    """`tw handback-guard` を git の外（`tmp`）から打つ。知らせたら出した JSON、何も出さなければ `None`。`body` は `tool_input.message`。"""
+    """`tw handback-guard` を git の外（`tmp`）から打つ。出力があればその JSON、無ければ `None`。
+    `body` は `tool_input.message`、`tool_input` を渡すとそのまま使う。"""
     fields: dict = {"hook_event_name": event, "cwd": where}
     if tool is not None:
         fields["tool_name"] = tool
     if body is not None:
         fields["tool_input"] = {"message": body}
-    r = run_task(tmp, "handback-guard", stdin=json.dumps(fields))
+    if tool_input is not None:
+        fields["tool_input"] = tool_input
+    if agent_id is not None:
+        fields["agent_id"] = agent_id
+    flags = () if agent_id is None else ("--agent-scoped",)
+    r = run_task(tmp, "handback-guard", *flags, stdin=json.dumps(fields))
     if r.returncode != 0:
         raise RuntimeError(f"handback-guard が {r.returncode} で終わった: {r.stderr}")
     return json.loads(r.stdout) if r.stdout else None

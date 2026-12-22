@@ -108,7 +108,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
   実装役はフェーズごとに `impl-<n>` の `step` で呼ぶ。
   呼ばれない道がある。`steps` に振り返りが無い並び（`["implement", "accept"]` など）では、レビューの `phase_result` を呼ぶ振り返りの agent が起きない。
   レビューのフェーズが `stopped` で返る道（差し戻しの上限、`tw accept` の STOP、直しのあとの verify の失敗など）でも、振り返りまで届かないのでレビューの `phase_result` は呼ばれない。どの道も帯は、メインが完了の通知のあとに渡す `work_plan`（`skills/next-task/script-flow.md` の手順4）で追いつく。
-  レビュー役は呼ばない。範囲内の agent は返そうとして `phase_result` の関門に1回止められうるので、依頼文に「自分のフェーズの `phase_result` 以外は呼ばず、同じ返却を返し直す」と足す
+  レビュー役は呼ばない。依頼文には「返却の関門に拒否されたら、文の次の一手を打って返し直す。できなければ stopped で返す」と足す（`tw handback-guard` の拒否）
 - 2周目以降: hook は台帳の出来事 `accept_round`（`REVIEW` の周ごとの `round`・`tree`）で周回を読み、開いていれば `tw lap review start` と `tw brief acceptor --round <n+1> --since <前の木>` を打つ（`tw accept` は打たない）。
   ワークフロースクリプトは前回の指摘の原文（`findings`）と材料の値（`friction`・`human`）をレビュー役の依頼文に足す。周回は締めの `VERIFIED`・`tw flow-result`・`tw claim` で閉じる
 - `tw lap <ID> <フェーズ> start` は、そのフェーズが開いているあいだは書かない（`delegate` を除く）。`tw accept` を重ねて打っても `accept`・`review` の start は重ならない

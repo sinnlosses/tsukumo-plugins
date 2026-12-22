@@ -56,7 +56,7 @@
 | 作業ツリーの根の `.tw/local/task-open-claims/T-xxx` | `claim` から `done`・`release`・`ship` までの記録（中身は空）。`tw commit-guard`・`tw handback-guard`・`tw ask-guard`・`tw ref-guard` が読む。コミットしない。作業ツリーごと |
 | 台帳の根の `lanes/T-xxx.json` | `claim --lane` が書く並行のレーンの登録簿（レーンの作業ツリー・起点・枝）。コミットしない。全作業ツリーで1つ |
 | 共有の git dir の `hooks/reference-transaction`（`git rev-parse --git-path hooks` の下。`core.hooksPath` があれば置かない） | `tw ref-guard` を呼ぶ薄い殻（2行目が印 `# tw ref-guard`）。`claim` が置き、`done`・`ship` では消さない。記録の無い作業ツリーでは何もしない。印の無い利用者の hook があれば置かない。消してよい（次の `claim` が置き直す）。全作業ツリーで1つ |
-| 作業ツリーの根の `.tw/local/` | `tw verify`・`tw pause`・`tw step` を打った時点の中身の鍵、`ship` の検証の借り、検証のログ、書き換える道具を使ったサブエージェントの印（`task-agent-writers/<agent_id>`）、`agent` の出来事を台帳へ残した印（`task-agent-tasks/<agent_id>`。出来事は `commit-guard` が、着手の記録がちょうど1件の作業ツリーでのサブエージェントの最初の Bash に1回だけ `flow/` へ足す〔タスク・`agent`＝agent_id・`session`＝session_id〕）。この2種とも着手の記録が全部無くなると消える。コミットしない。作業ツリーごと。初めて書くときに `tw` が作り、中身 `*` の `.tw/local/.gitignore` を置く |
+| 作業ツリーの根の `.tw/local/` | `tw verify`・`tw pause`・`tw step` を打った時点の中身の鍵、`ship` の検証の借り、検証のログ、書き換える道具を使ったサブエージェントの印（`task-agent-writers/<agent_id>`）、`agent` の出来事を台帳へ残した印（`task-agent-tasks/<agent_id>`。出来事は `commit-guard` が、着手の記録がちょうど1件の作業ツリーでのサブエージェントの最初の Bash に1回だけ `flow/` へ足す〔タスク・`agent`＝agent_id・`session`＝session_id〕）、返却を拒否したサブエージェントの印（`task-agent-denied/<agent_id>`）。この3種とも着手の記録が全部無くなると消える。コミットしない。作業ツリーごと。初めて書くときに `tw` が作り、中身 `*` の `.tw/local/.gitignore` を置く |
 | 作業先の作業ツリーの根の `.tw/local/work-home` | 1行目にホームの本体の根、2行目に登録簿の名前（名前に解けなければ空行）。`### 作業先` が別のリポジトリのタスクの `claim` が書き（作業ツリーが在っても書き直す）、`tw verify`・`tw verify-check`・`tw land --fold` が登録簿の `verify` を引くのに読む（下の「作業先の登録簿」）。消さない。コミットしない |
 
 **プロジェクトごとに変わる値は `.tw/config.toml` に置く**（コミットする。`AGENTS.md`・`CLAUDE.md` には

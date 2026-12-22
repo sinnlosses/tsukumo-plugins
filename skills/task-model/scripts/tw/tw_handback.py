@@ -1,4 +1,4 @@
-"""`tw pause`・`step`・`lap` と `handback-guard` の判定（委譲先の返却を拒まずに知らせる）。"""
+"""`tw pause`・`step`・`lap` と `handback-guard` の判定（委譲先の返却の欠けと、拒否か知らせの文）。"""
 
 from __future__ import annotations
 
@@ -291,12 +291,13 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
     return rule, f"{STRUCTURE_HEADING} の節の{bad}行目が形に合わない"
 
 
-def handback_notice(where: str, body: str | None = None) -> tuple[tuple[str, ...], str] | None:
+def handback_notice(where: str, body: str | None = None, denying: bool = False) -> tuple[tuple[str, ...], str] | None:
     """`where` の作業ツリーから委譲先が返すときに知らせる `(規則のキーのタプル, 文)`。知らせることが無ければ `None`。
 
-    どの規則のキーも返却を拒まない。通したうえで知らせる文を返す
-    （呼び手の `handback_guard.decide` が `additionalContext` にし、規則ごとに log-only で記録する。複数に当たれば規則のキーはタプルに並べ、文は ` / ` でつなぐ）。
-    `PLAN_OR_VERIFY_MISSING`（作業のある返却で計画か検証が欠けた。ほかの規則のキーは見ずにこれだけを返す。止めるのはレビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`）と、
+    拒否するかは呼び手の `handback_guard.decide` が決める（`PLAN_OR_VERIFY_MISSING` だけ）。`denying` はその返却を拒否するかで、
+    `PLAN_OR_VERIFY_MISSING` の文を拒否と通過で分ける。ほかの規則のキーの文はいつも通過の文。
+    複数に当たれば規則のキーはタプルに並べ、文は ` / ` でつなぐ。
+    `PLAN_OR_VERIFY_MISSING`（作業のある返却で計画か検証が欠けた。ほかの規則のキーは見ずにこれだけを返す。欠けたまま通れば、止めるのはレビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`）と、
     `FRICTION_LOG_MISSING`（作業のある返却の本文、途中のフェーズも含めて `friction log:` で始まる箇条が1行も無い。friction は missing として扱う。
     作業の無い返却と本文が読めない経路は対象外）と、構造の節が合わない次の4つ。
     `STRUCTURE_SECTION_MISSING`（節が無い）・`_EMPTY`（空）・`_NO_MARK`（形に合わない最初の行の頭が `+ `・`- `・`~ ` でない）・
@@ -346,9 +347,14 @@ def handback_notice(where: str, body: str | None = None) -> tuple[tuple[str, ...
             return tuple(rules), " / ".join(notices)
         return None
     shown = ",".join(claims)
+    outcome = (
+        "この返却は拒否した。次の一手を打って返し直す（拒否は1回だけで、欠けたまま返し直せば通るが、レビューの tw accept が NOT_VERIFIED で止める）。"
+        if denying
+        else "この返却は拒まれずに通ったが、レビューの tw accept が NOT_VERIFIED で止める。"
+    )
     return (hook_rules.PLAN_OR_VERIFY_MISSING,), (
         f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返された"
-        f"（{' / '.join(gaps)}）。この返却は拒まれずに通ったが、レビューの tw accept が NOT_VERIFIED で止める。"
+        f"（{' / '.join(gaps)}）。{outcome}"
         f"次の一手は、## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
         f"tw verify を通す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
         f"最後でないフェーズを済ませたなら tw step <ID> <フェーズの番号>、判断が要って止めたとき・計画を作業の後に書いたときは tw pause を打つ"

@@ -954,6 +954,47 @@ def test_handback_guard() -> None:
         check("読めない入力は何も出さずに通す", r.returncode == 0 and r.stdout == "", r.stdout + r.stderr)
 
 
+@weight(6)
+def test_handback_guard_deny_once() -> None:
+    say("task.py handback-guard: 検証の欠けた返却は agent ごとに1回だけ拒否し、停止の返却と書いていない agent は判定しない")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, verify="`true`")
+        commit_task(main_path, taskfile.Task("T-100", "拒否", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        write(os.path.join(wt1, "work.txt"), "x\n")
+
+        def handback(agent_id: str, tool_input: dict) -> dict | None:
+            return run_handback_guard(tmp, wt1, "PreToolUse", "StructuredOutput", agent_id=agent_id, tool_input=tool_input)
+
+        def denials() -> list[dict]:
+            d = os.path.join(gitinfo.git_common_dir(wt1), "hook-denials")
+            if not os.path.isdir(d):
+                return []
+            return [
+                json.loads(line) for name in os.listdir(d) for line in open(os.path.join(d, name), encoding="utf-8")
+                if '"PLAN_OR_VERIFY_MISSING"' in line
+            ]
+
+        for agent_id in ("a-writer", "a-stopper"):
+            _send_edit(tmp, wt1, agent_id)
+        check("書いた印の無い agent は判定しない", handback("a-reader", {"stopped": False}) is None and denials() == [])
+        check("stopped: true・outcome: stopped の返却は判定しない",
+              handback("a-stopper", {"stopped": True}) is None and handback("a-stopper", {"outcome": "stopped"}) is None
+              and denials() == [])
+        out = handback("a-writer", {"stopped": False})
+        specific = out["hookSpecificOutput"] if out is not None else {}
+        check("未拒否の agent は deny し、mode の無い行を残す",
+              specific.get("permissionDecision") == "deny" and "拒否した" in specific.get("permissionDecisionReason", "")
+              and [r.get("mode") for r in denials()] == [None], str(out))
+        out = handback("a-writer", {"stopped": False})
+        check("2回目は通して log-only の行を足す",
+              "拒まれずに通った" in _notice(out) and [r.get("mode") for r in denials()].count("log-only") == 1
+              and len(denials()) == 2, str(out))
+        out = run_handback_guard(tmp, wt1, "PreToolUse", "SubagentHandback", body="終わった", agent_id="a-stopper")
+        check("SubagentHandback の口も未拒否なら deny する",
+              out is not None and out["hookSpecificOutput"].get("permissionDecision") == "deny", str(out))
+
+
 @weight(11)
 def test_handback_guard_step() -> None:
     say("task.py step・handback-guard: 途中のフェーズの返却は tw step で通し、最後のフェーズは検証を求める")
@@ -1889,6 +1930,7 @@ TESTS = (
     test_handback_guard,
     test_handback_guard_other_repo,
     test_handback_guard_parallel_steps,
+    test_handback_guard_deny_once,
     test_handback_guard_step,
     test_handback_guard_skipped_steps,
     test_handback_guard_friction_log,

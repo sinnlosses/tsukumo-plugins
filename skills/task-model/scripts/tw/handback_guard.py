@@ -1,10 +1,12 @@
 """`tw handback-guard`: Claude Code の hook の入力（stdin の JSON）を読み、委譲先の返却
-（`SubagentHandback` の `PreToolUse`）について、入力の `cwd` で渡された判定が規則のキーと理由を返したら、
-拒まずに `PreToolUse` の `additionalContext` で知らせ、`hook-denials/` へ規則のキーごとに `mode: "log-only"` の行を残す。
+（`SubagentHandback`・`StructuredOutput` の `PreToolUse`。口ごとの差は `HANDBACK_MOUTHS`）について、
+入力の `cwd` で渡された判定が規則のキーと理由を返したら、`PLAN_OR_VERIFY_MISSING` は `agent_id` ごとに1回だけ
+`permissionDecision: "deny"` で拒否して `hook-denials/` へ行を残す。2回目以降とほかの規則のキーは通して
+`additionalContext` で知らせ、行は `mode: "log-only"`。
 `SubagentStop` には何もしない（ワークフローの agent は `StructuredOutput` のあとの block を受けて終わるので効かない。
 未検証の返却は `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship` が止める）。
 
-知らせるときだけ stdout に JSON を1行出す。知らせないときは何も出さない。終了コードはいつも0（hook の取り決め。`tw` の「stdout は先頭語の TSV」の例外）。
+拒否か知らせがあるときだけ stdout に JSON を1行出す。無ければ何も出さない。終了コードはいつも0（hook の取り決め。`tw` の「stdout は先頭語の TSV」の例外）。
 
 `--agent-scoped` では、サブエージェントが `Edit`・`Write`・`NotebookEdit` を使う `PreToolUse` で、`cwd` の作業ツリーに
 着手の記録があれば `agent_id` ごとの書いた印を残し、返却はその印のあるサブエージェントのものだけを判定する。
@@ -19,7 +21,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-from typing import IO, Callable
+from typing import IO, Callable, NamedTuple
 
 import agent_scope
 import beads
@@ -29,14 +31,14 @@ import ledger
 import tw_handback
 import work_repo_guard
 
-HANDBACK_TOOL = "SubagentHandback"
 WRITE_TOOLS = ("Edit", "Write", "NotebookEdit")
 HANDBACK_TOKEN_LIMIT = 2000
 
+# `(cwd, 返却の本文, 拒否するか)` から `(規則のキー, 文)`。知らせることが無ければ `None`。
+Notice = Callable[[str, "str | None", bool], "tuple[tuple[str, ...], str] | None"]
 
-def run(
-    stdin: IO[str], stdout: IO[str], notice: Callable[[str, str | None], tuple[tuple[str, ...], str] | None], agent_scoped: bool = False
-) -> None:
+
+def run(stdin: IO[str], stdout: IO[str], notice: Notice, agent_scoped: bool = False) -> None:
     try:
         payload = json.loads(stdin.read())
     except ValueError:
@@ -100,11 +102,35 @@ def _writes_outside_work(payload: dict, cwd: str) -> bool:
     return not any(target.is_relative_to(root) for root in roots)
 
 
-def _handback_body(payload: dict) -> str | None:
-    """`SubagentHandback` の `tool_input.message`。読めなければ `None`。"""
+def _tool_input(payload: dict) -> dict:
     tool_input = payload.get("tool_input")
-    message = tool_input.get("message") if isinstance(tool_input, dict) else None
+    return tool_input if isinstance(tool_input, dict) else {}
+
+
+def _message_body(payload: dict) -> str | None:
+    """`SubagentHandback` の `tool_input.message`。読めなければ `None`。"""
+    message = _tool_input(payload).get("message")
     return message if isinstance(message, str) else None
+
+
+def _stopped_output(payload: dict) -> bool:
+    """`StructuredOutput` の値が停止の返却か。"""
+    tool_input = _tool_input(payload)
+    return tool_input.get("stopped") is True or tool_input.get("outcome") == "stopped"
+
+
+class Mouth(NamedTuple):
+    """返却の口。`body` は返却の本文、`is_stopped` が真の返却は判定しない。"""
+
+    body: Callable[[dict], "str | None"]
+    is_stopped: Callable[[dict], bool]
+
+
+# `SubagentHandback`（`Agent` の委譲）の停止は本文でなく `tw pause` の記録で見分ける（`tw_handback.handback_notice`）。
+HANDBACK_MOUTHS = {
+    "SubagentHandback": Mouth(_message_body, lambda payload: False),
+    "StructuredOutput": Mouth(lambda payload: None, _stopped_output),
+}
 
 
 def _record_count(payload: dict, cwd: str, kind: str, **fields: int) -> None:
@@ -134,18 +160,52 @@ def _record_long_handback(payload: dict, body: str | None, cwd: str) -> None:
     _record_count(payload, cwd, "long-handback", tokens=tokens)
 
 
-def decide(payload: dict, notice: Callable[[str, str | None], tuple[tuple[str, ...], str] | None]) -> dict | None:
-    """出す JSON。知らせることが無ければ `None`。`SubagentHandback` の `PreToolUse` だけを見る。"""
-    cwd = payload.get("cwd")
-    if payload.get("hook_event_name") != "PreToolUse" or payload.get("tool_name") != HANDBACK_TOOL or not isinstance(cwd, str):
+def _deniable_agent(payload: dict, cwd: str) -> str | None:
+    """まだ拒否していないサブエージェントの `agent_id`。`agent_id` が無い・拒否済み・印が読めないときは `None`。"""
+    agent_id = agent_scope.agent_id(payload)
+    if agent_id is None or not os.path.isdir(cwd):
         return None
-    body = _handback_body(payload)
-    verdict = notice(cwd, body)
+    try:
+        return None if ledger.is_handback_denied(agent_id, cwd=cwd) else agent_id
+    except (gitinfo.GitCommandError, OSError):
+        return None
+
+
+def _mark_denied(agent_id: str, cwd: str) -> bool:
+    """拒否した印を残せたら `True`。残せなければ拒否しない（拒否が繰り返されるのを避ける）。"""
+    try:
+        ledger.mark_handback_denied(agent_id, cwd=cwd)
+    except (gitinfo.GitCommandError, OSError):
+        return False
+    return True
+
+
+def decide(payload: dict, notice: Notice) -> dict | None:
+    """出す JSON。知らせることが無ければ `None`。`HANDBACK_MOUTHS` の道具の `PreToolUse` だけを見る。
+
+    `PLAN_OR_VERIFY_MISSING` は `agent_id` ごとに1回だけ拒否し、それ以外は通して知らせる。
+    """
+    cwd = payload.get("cwd")
+    mouth = HANDBACK_MOUTHS.get(payload.get("tool_name"))
+    if payload.get("hook_event_name") != "PreToolUse" or mouth is None or not isinstance(cwd, str):
+        return None
+    if mouth.is_stopped(payload):
+        return None
+    body = mouth.body(payload)
+    agent_id = _deniable_agent(payload, cwd)
+    verdict = notice(cwd, body, agent_id is not None)
+    deny = agent_id is not None and verdict is not None and hook_rules.PLAN_OR_VERIFY_MISSING in verdict[0]
+    if deny and not _mark_denied(agent_id, cwd):
+        deny = False
+        verdict = notice(cwd, body, False)
     if verdict is not None:
         rules, reason = verdict
         for key in rules:
-            agent_scope.record_denial(payload, hook_rules.HANDBACK_GUARD, key, ledger.DENIAL_LOG_ONLY)
+            agent_scope.record_denial(payload, hook_rules.HANDBACK_GUARD, key, None if deny else ledger.DENIAL_LOG_ONLY)
     _record_long_handback(payload, body, cwd)
     if verdict is None:
         return None
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": reason}}
+    output = (
+        {"permissionDecision": "deny", "permissionDecisionReason": reason} if deny else {"additionalContext": reason}
+    )
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", **output}}
