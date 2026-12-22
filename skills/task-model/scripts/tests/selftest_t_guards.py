@@ -995,13 +995,7 @@ def test_handback_guard_deny_once() -> None:
               out is not None and out["hookSpecificOutput"].get("permissionDecision") == "deny", str(out))
 
         def long_handbacks() -> int:
-            d = os.path.join(gitinfo.git_common_dir(wt1), "flow")
-            if not os.path.isdir(d):
-                return 0
-            return sum(
-                '"long-handback"' in line
-                for name in os.listdir(d) for line in open(os.path.join(d, name), encoding="utf-8")
-            )
+            return sum(row["event"] == "long-handback" for row in flow_rows(wt1))
 
         _send_edit(tmp, wt1, "a-long")
         long_body = "長" * 2001
