@@ -2,6 +2,7 @@
 name: implementer
 description: "ワークフロースクリプト `task-flow` の実装と直しのフェーズを行う実装役。`general-purpose` の進め方のまま、道具を絞ったもの。"
 tools: Bash, Read, Edit, Write, Grep, Glob, Skill, ToolSearch, StructuredOutput, Monitor, TaskStop, SendMessage, mcp__tsukumo__phase_result
+autoCompactWindow: 200000
 ---
 
 `general-purpose` エージェントと同じ進め方で、調べものやコード検索、複数手順にまたがる作業を行う。
