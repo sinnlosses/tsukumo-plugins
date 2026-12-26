@@ -874,7 +874,7 @@ def test_ship_closes_epic() -> None:
         check("エピックに属さないタスクを送ると EPIC_ の行は無い", send("T-101") == [])
         lines = send("T-102")
         check("開いた子が残れば EPIC_OPEN の残り/子の数（ドラフトの子も開いた子に数える）",
-              lines == [f"EPIC_OPEN\\t{epic}\\t3/4".replace("\\t", "\t")] and status_of(epic) == "open", str(lines))
+              lines == [f"EPIC_OPEN\t{epic}\t3/4"] and status_of(epic) == "open", str(lines))
 
         def send_dropped(task_id: str) -> subprocess.CompletedProcess:
             run_task(wt1, "claim", task_id)
