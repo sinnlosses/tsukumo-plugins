@@ -80,7 +80,7 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
     ),
     "epic": (
         "エピックを Beads の型 `epic` の課題で作る（コミットしない）。",
-        r"""`epic new --summary <題>`: エピック（WORKFLOW.md の「エピック」）を Beads の型 `epic` の課題で作る（コミットしない）。本文・`difficulty`・`loopable` を持たず、着手しない（`claim` は `NOT_READY\t<ID>\tTRIAGE`）。採番は `new` と同じ（`github` の `issue_prefix` `gh` なら仮の ID で作って Issue 番号へ付け替える）。題が空か改行を含めば何も作らずに終了コード2。タスクをエピックに付けるのは `new --epic`・`edit --epic`。子が全部閉じても自動では閉じない
+        r"""`epic new --summary <題>`: エピック（WORKFLOW.md の「エピック」）を Beads の型 `epic` の課題で作る（コミットしない）。本文・`difficulty`・`loopable` を持たず、着手しない（`claim` は `NOT_READY\t<ID>\tTRIAGE`）。採番は `new` と同じ（`github` の `issue_prefix` `gh` なら仮の ID で作って Issue 番号へ付け替える）。題が空か改行を含めば何も作らずに終了コード2。タスクをエピックに付けるのは `new --epic`・`edit --epic`。`ship` が最後の子を閉じたらエピックも閉じる
 
 出力: `CREATED\t<ID>\tbeads:<Beads の ID>`・`TRACKER` の行・`LOCKED`（20回打ち直しても番号が取れない）""",
     ),
