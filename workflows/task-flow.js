@@ -183,7 +183,7 @@ const runImplement = async () => {
         ? "frictionLines には、フェーズごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
           `（1フェーズ1行。何も起きなかったフェーズは \`- 実装 フェーズ<n>: friction log: なし\`、起きたフェーズはそのフェーズの色つきの行）。` +
           "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。空で返すと材料の friction は missing になる。"
-        : "") +
+        : "フェーズを skipped にしたときは、飛ばしたわけの1行を下の引き継ぎに書く。") +
       UNVERIFIED_SENTENCE +
       "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
       relaySentence("実装"),
