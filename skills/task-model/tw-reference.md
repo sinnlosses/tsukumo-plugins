@@ -7,7 +7,7 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 
 **目次**
 
-- サブコマンドの表（この節の下の表）: 用途の群ごとに名前を並べる。1行だけ読むときは行頭の名前で grep -n を引く。
+- サブコマンドの表（この節の下の表）: 用途の群ごとに名前を並べる。1行だけ読むときは ``grep -n '^| `<名前>' tw-reference.md`` を引く（例: ``grep -n '^| `claim' tw-reference.md`` は claim の行を出す）。
   - 読むだけで見る: `status`・`show`・`find`・`plan-check`・`plan-phases`・`verify-check`・`metrics`・`config`・`config-doctor`・`lanes`
   - 登録と編集: `new`・`adopt`・`edit`・`hold`
   - 設定を書く: `config set`
