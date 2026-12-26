@@ -703,7 +703,7 @@ def test_work_repo_name() -> None:
 
         table = {l.split("\t")[0]: l.split("\t") for l in run_task(wt1, "status", env=env).stdout.split("\n---\n")[0].splitlines()}
         check("status の行は 9列目が作業先の名前、8列目は summary のまま・無ければ `-`",
-              table[made_id][7:] == ["作業先 plugins", "plugins"] and table[bare_id][7:] == ["作業先なし", "-"], str(table))
+              table[made_id][7:9] == ["作業先 plugins", "plugins"] and table[bare_id][7:9] == ["作業先なし", "-"], str(table))
         r = run_task(wt1, "find", "--repo", "plugins", env=env)
         check("find --repo は語も --kind も無くてもその作業先の READY だけを出す",
               r.returncode == 0 and r.stdout.startswith("MANY\t2\n") and "作業先 sib" not in r.stdout, r.stdout + r.stderr)

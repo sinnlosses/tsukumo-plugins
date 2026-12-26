@@ -22,6 +22,7 @@ Issue 番号（`gh-5` ↔ `GH-5`）、`t` なら `task` の採番（`t-123` ↔ 
 | metadata `difficulty`・`loopable` | `difficulty`・`loopable` |
 | label `direct:`（旧い近道の印。読み捨てる） | （写さない） |
 | `blocks` の依存 | `dependencies` |
+| `parent-child` の依存 | `epic` |
 | `title` | `summary` |
 | `## 申し送り: <鍵>` で始まる comment | フェーズの引き継ぎ（`tw relay`。`Task` には写さない） |
 
@@ -80,6 +81,8 @@ FROM_DRAFT_UNKNOWN = "不明"
 KIND_LABEL = "kind:"
 # `tw edit --kind` に渡すと種類を外す値。
 KIND_NONE = "-"
+EPIC_TYPE = "epic"
+PARENT_CHILD = "parent-child"
 # `task done` が立て、`task ship` が主ブランチへ送ったあとに閉じる印（done と dropped の2つ）。
 SHIP_LABELS = {"done": "ship:done", "dropped": "ship:dropped"}
 # Jira の方式で、ローカルで閉じたが Jira で閉じてもらうのを待っている印。
@@ -146,6 +149,7 @@ class Issue:
     started_at: str | None
     external_ref: str | None
     raw: dict
+    parents: tuple[str, ...] = ()  # 親子の辺の親の Beads ID（`bd` は2つ目の親を拒まない）
 
 
 # --- ID -------------------------------------------------------------------------
@@ -347,22 +351,29 @@ def parse_time(value) -> datetime | None:
 
 
 def _issue(d: dict) -> Issue:
-    deps = tuple(
-        str(x.get("depends_on_id") or x.get("id"))
-        for x in d.get("dependencies") or []
-        if isinstance(x, dict) and (x.get("type") or x.get("dependency_type") or "blocks") == "blocks"
-    )
+    def targets(kind: str) -> tuple[str, ...]:
+        return tuple(
+            str(x.get("depends_on_id") or x.get("id"))
+            for x in d.get("dependencies") or []
+            if isinstance(x, dict) and (x.get("type") or x.get("dependency_type") or "blocks") == kind
+        )
+
     return Issue(
         bd_id=str(d["id"]),
         title=str(d.get("title") or ""),
         status=str(d.get("status") or ""),
         labels=tuple(str(l) for l in d.get("labels") or []),
-        dependencies=deps,
+        dependencies=targets("blocks"),
         assignee=d.get("assignee") or None,
         started_at=d.get("started_at") or None,
         external_ref=d.get("external_ref") or None,
         raw=d,
+        parents=targets(PARENT_CHILD),
     )
+
+
+def is_epic(issue: Issue) -> bool:
+    return issue.raw.get("issue_type") == EPIC_TYPE
 
 
 def last_result(comment_list: list[dict]) -> str | None:
@@ -435,10 +446,13 @@ def to_task(issue: Issue) -> tuple[taskfile.Task | None, str | None]:
     summary = issue.title.strip()
     if summary == "" or "\n" in summary:
         return None, "title が空か改行を含む"
+    if len(issue.parents) > 1:
+        return None, "親子の依存（エピック）が2つ以上。0か1つにする（tw edit <ID> --epic <エピックの ID>|-）"
     deps = tuple(to_task_id(d) for d in issue.dependencies)
     task = taskfile.Task(
         to_task_id(issue.bd_id), summary, status, difficulty[0], loopable[0], deps, "",
         importance=levels[IMPORTANCE_KEY], urgency=levels[URGENCY_KEY],
+        epic=to_task_id(issue.parents[0]) if issue.parents else None,
     )
     return task, None
 

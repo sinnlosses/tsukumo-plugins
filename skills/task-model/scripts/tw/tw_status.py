@@ -93,7 +93,7 @@ def cmd_status(toplevel: str, show_all: bool, check: bool) -> None:
     open_triage = [i for i in snap.triage if i.status != "closed"]
     triage_rows = [
         [beads.to_task_id(i.bd_id), "todo", "-", "-", ",".join(beads.to_task_id(d) for d in i.dependencies) or "-",
-         "TRIAGE", i.assignee or "-", " ".join(i.title.split()) or "-", "-"]
+         "TRIAGE", i.assignee or "-", " ".join(i.title.split()) or "-", "-", "-"]
         for i in open_triage
     ]
     candidates = {tid for tid in snap.tasks if beads.is_candidate(snap.issues[tid])}
@@ -105,10 +105,23 @@ def cmd_status(toplevel: str, show_all: bool, check: bool) -> None:
     print(f"triage\t{len(triage_ids)}\t" + (",".join(triage_ids) or "-"))
     candidate_ids = sorted(candidates, key=beads.sort_key)
     print(f"CANDIDATE\t{len(candidate_ids)}\t" + (",".join(candidate_ids) or "-"))
+    _print_epics(snap)
     if tracker.read_tracker(toplevel).kind == "jira":
         waiting = [tid for tid, i in sorted(snap.issues.items()) if beads.JIRA_CLOSE_LABEL in i.labels]
         print(f"jira_close\t{len(waiting)}\t" + (",".join(waiting) or "-"))
     _print_retrospect_due(toplevel)
+
+
+def _print_epics(snap: tw_base.BeadsSnapshot) -> None:
+    """閉じていないエピックを `EPIC\\t<ID>\\t<done・dropped でない子の数>/<子の数>\\t<題>` で1行ずつ出す。"""
+    children: dict[str, list[taskfile.Task]] = {}
+    for task in snap.tasks.values():
+        if task.epic is not None:
+            children.setdefault(task.epic, []).append(task)
+    for eid in sorted((e for e, i in snap.epics.items() if i.status != "closed"), key=beads.sort_key):
+        mine = children.get(eid, [])
+        open_count = sum(1 for t in mine if t.status not in ("done", "dropped"))
+        print(f"EPIC\t{eid}\t{open_count}/{len(mine)}\t{' '.join(snap.epics[eid].title.split()) or '-'}")
 
 
 CONFIG_COMMAND_KEYS = layout.COMMAND_SETTABLE_KEYS
@@ -184,19 +197,26 @@ def cmd_show(toplevel: str, task_id: str) -> None:
 FIND_CANDIDATES = 4
 
 
-def cmd_find(toplevel: str, words: list[str], kind: str | None, repo: str | None = None) -> None:
-    """`READY` を語・種類・作業先で絞り、`FOUND`・`MANY`・`NONE` で返す（読むだけ。WORKFLOW.md「kind（種類）」）。"""
+def cmd_find(
+    toplevel: str, words: list[str], kind: str | None, repo: str | None = None, epic: str | None = None
+) -> None:
+    """`READY` を語・種類・作業先・エピックで絞り、`FOUND`・`MANY`・`NONE` で返す（読むだけ。WORKFLOW.md「kind（種類）」）。"""
     folded = [w for w in (_fold(w) for w in words) if w]
-    if not folded and kind is None and repo is None:
-        print("usage: 語・--kind・--repo のどれかを渡す", file=sys.stderr)
+    if not folded and kind is None and repo is None and epic is None:
+        print("usage: 語・--kind・--repo・--epic のどれかを渡す", file=sys.stderr)
         raise SystemExit(2)
+    if epic is not None:
+        epic = beads.to_task_id(tw_base.bd_task_id(epic))
     snap = tw_base.beads_snapshot(toplevel)
+    if epic is not None and epic not in snap.epics:
+        print(f"usage: {epic} はエピックでない", file=sys.stderr)
+        raise SystemExit(2)
     ready = [
         tid
         for tid in sorted(snap.tasks, key=lambda tid: (priority_rank(snap.tasks[tid]), beads.sort_key(tid)))
         if snap.tasks[tid].status == "todo" and tw_base.readiness(snap.tasks[tid], snap.tasks, snap.claims) == "READY"
     ]
-    hits = [tid for tid in ready if _find_hit(snap.tasks[tid], snap.issues[tid], folded, kind, repo)]
+    hits = [tid for tid in ready if _find_hit(snap.tasks[tid], snap.issues[tid], folded, kind, repo, epic)]
     if not hits:
         print(f"NONE\t{len(ready)}")
         return
@@ -215,13 +235,17 @@ def _fold(s: str) -> str:
     return unicodedata.normalize("NFKC", s).casefold().strip()
 
 
-def _find_hit(task: taskfile.Task, issue: beads.Issue, words: list[str], kind: str | None, repo: str | None) -> bool:
+def _find_hit(
+    task: taskfile.Task, issue: beads.Issue, words: list[str], kind: str | None, repo: str | None, epic: str | None
+) -> bool:
     """語は summary と `### 名指すファイル` のどれかに含まれれば当たり（語どうしは OR）。
 
     種類を渡したら、種類の違うタスクは外す。種類の無いタスクは語だけで決め、語が無ければ当たらない。
-    作業先を渡したら、metadata `work_repo` が違うタスクは外し、語も種類も無ければ作業先だけで当たる。
+    作業先・エピックを渡したら、metadata `work_repo`・属するエピックが違うタスクは外し、語も種類も無ければそれだけで当たる。
     """
     if repo is not None and beads.attribute_values(issue, beads.WORK_REPO_KEY) != [repo]:
+        return False
+    if epic is not None and task.epic != epic:
         return False
     own = beads.kind_of(issue)
     if kind is not None and own is not None and own != kind:
@@ -248,7 +272,7 @@ def _print_status_table(
 ) -> None:
     """`status` の行と `---` 以降の集計（`invalid` の行まで）。
 
-    行の末尾の列は `repo_of` が返す作業先（無ければ `-`）。
+    行の末尾の2列は `repo_of` が返す作業先と属するエピック（無ければ `-`）。
 
     `extra_rows` は階級順・番号順の行のあとに足す行（振り分け前の課題）。集計には数えない。
     `hidden`（候補）は行にも集計にも出さないが、依存の解決には `tasks` のまま数える。
@@ -271,6 +295,7 @@ def _print_status_table(
                     marker_of(tid),
                     t.summary,
                     repo_of(tid),
+                    t.epic or "-",
                 ]
             )
         )

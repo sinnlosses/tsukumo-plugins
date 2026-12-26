@@ -24,14 +24,14 @@ import tw_plan
 
 
 def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
-    """本文・summary・difficulty・loopable・todo↔hold・依存・種類を書き換える。"""
+    """本文・summary・difficulty・loopable・todo↔hold・依存・種類・エピックを書き換える。"""
     bd_id = tw_base.bd_task_id(args.task_id)
     shown = beads.to_task_id(bd_id)
     sections: list[str] = args.section or []
     body_files: list[str] = args.body_file or []
     _check_body_args(sections, body_files)
-    if not any([body_files,args.summary, args.difficulty, args.loopable, args.importance, args.urgency, args.status, args.add_deps, args.remove_deps, args.kind]):
-        print("usage: 直すもの（--body-file・--summary・--difficulty・--loopable・--importance・--urgency・--status・--add-deps・--remove-deps・--kind）が無い", file=sys.stderr)
+    if not any([body_files,args.summary, args.difficulty, args.loopable, args.importance, args.urgency, args.status, args.add_deps, args.remove_deps, args.kind, args.epic]):
+        print("usage: 直すもの（--body-file・--summary・--difficulty・--loopable・--importance・--urgency・--status・--add-deps・--remove-deps・--kind・--epic）が無い", file=sys.stderr)
         raise SystemExit(2)
     add = _parse_dep_list(args.add_deps, layout.ANY_ID_PATTERN, "--add-deps", "T-999・GH-5・PROJ-123")
     remove = _parse_dep_list(args.remove_deps, layout.ANY_ID_PATTERN, "--remove-deps", "T-999・GH-5・PROJ-123")
@@ -52,9 +52,14 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         raise SystemExit(2)
+    epic_edges = _epic_edges(toplevel, issue, shown, args.epic) if args.epic is not None else []
     dep_edges: list[list[str]] = []
     if add or remove:
         snap = tw_base.beads_snapshot(toplevel)
+        epics = [d for d in add if d in snap.epics]
+        if epics:
+            print(f"usage: --add-deps の {','.join(epics)} はエピック（エピックへは --epic で付ける）。書き換えない", file=sys.stderr)
+            raise SystemExit(2)
         graph = {k: tuple(beads.to_task_id(d) for d in i.dependencies) for k, i in snap.issues.items()}
         current = tuple(beads.to_task_id(d) for d in issue.dependencies)
         wanted = _apply_dep_edit(shown, current, add, remove, set(snap.issues), graph)
@@ -149,7 +154,7 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
         r = beads.run(toplevel, cmd, tw_base.actor(toplevel), stdin)
         if r.returncode != 0:
             raise beads.BeadsError(f"bd update が失敗: {(r.stderr or r.stdout).strip()}")
-    for edge in dep_edges:
+    for edge in dep_edges + epic_edges:
         r = beads.run(toplevel, edge, tw_base.actor(toplevel))
         if r.returncode != 0:
             raise beads.BeadsError(f"bd {' '.join(edge[:2])} が失敗: {(r.stderr or r.stdout).strip()}")
@@ -279,6 +284,26 @@ def _draft_promotion_args(toplevel: str, shown: str, body: str, status: str, dif
     if taskfile.has_plan(body):
         args += ["--set-metadata", f"{beads.PLAN_BASE_KEY}={tw_plan.registered_plan_base(toplevel, body)}"]
     return args
+
+
+def _epic_edges(toplevel: str, issue: beads.Issue, shown: str, epic: str) -> list[list[str]]:
+    """`--epic <ID>|-` を、親子の辺を指定の1つ（`-` なら無し）に収める `bd dep` の引数にする。拒むなら何も書かずに終了コード2。"""
+    refusal = None
+    wanted = None
+    if beads.is_epic(issue):
+        refusal = f"{shown} はエピック。--epic はタスクに付ける"
+    elif epic != "-":
+        refusal = tw_base.epic_refusal(toplevel, epic, shown)
+        wanted = beads.to_bd_id(epic)
+        if refusal is None and wanted in issue.dependencies:
+            refusal = f"--epic の {beads.to_task_id(wanted)} は {shown} の依存の先（--remove-deps で外してから付ける）"
+    if refusal is not None:
+        print(f"usage: {refusal}。書き換えない", file=sys.stderr)
+        raise SystemExit(2)
+    edges = [["dep", "remove", issue.bd_id, p] for p in issue.parents if p != wanted]
+    if wanted is not None and wanted not in issue.parents:
+        edges.append(["dep", "add", issue.bd_id, wanted, "--type", beads.PARENT_CHILD])
+    return edges
 
 
 def _parse_dep_list(raw: str | None, pattern: re.Pattern[str], flag: str, form: str) -> tuple[str, ...]:

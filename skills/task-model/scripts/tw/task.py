@@ -3,7 +3,7 @@
 # 宣言が無いと Python 3.9 が、長い日本語の行の読み込み位置によって「Non-UTF-8 code」で落ちる。
 """Beads に置いたタスクの運用を操作する入口コマンド。
 
-使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|lanes|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|added-line-hook|accept-hook|lane-hook|ref-guard> ...
+使い方: tw <status|new|epic|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|lanes|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|added-line-hook|accept-hook|lane-hook|ref-guard> ...
 
 plugin の `bin/tw` から呼ぶ。`commit-guard`・`handback-guard` の
 `--agent-scoped` は plugin の `hooks/hooks.json` が付け、入力に `agent_id` があるとき（サブエージェント）だけ関門を掛ける（`commit-guard` は主のセッションの書き込みの `bd` だけ例外）。
@@ -70,13 +70,19 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
         "一覧（読むだけ。done/dropped は件数だけ。`--all` で行も）。",
         r"""一覧（読むだけ。done/dropped は件数だけ。`--all` で行も）。`--check` は検証コマンド向けの判定で、Beads の課題がこの運用の形（状態・`difficulty`・`loopable`・題）に読めないものがあれば `INVALID`、無ければ `OK`（本文の枠は見ない。枠は `new`・`adopt`・`edit` が書くときに検査する）。`--claims` は一覧の代わりに、この作業ツリーが着手を登録したタスクを 1行の JSON `{"claims": [{"task", "stage", "claim"}, …]}` で出す（`tw` の「stdout は先頭語の TSV」の例外。着手なしは `{"claims": []}`、2件以上なら全部）。`task` は表示のタスクID、`stage` は最後の `claim` 以降の最後の `lap` のフェーズ（無ければ `null`）、`claim` は Beads の `started_at`（`claim` し直すと変わる、着手の同一性の鍵）。`--claims` を付けると一覧の旗（`--all`・`--check`）は読まない。`--lanes` は一覧の代わりに、登録簿のレーンを `LANE\tT-xxx\t<状態>\t<作業ツリー>\t<起点>` で1行ずつ出す（状態は着手の記録があれば `ACTIVE`、無ければ `LEFTOVER`、作業ツリーのディレクトリが無ければ `GONE`。レーンが無ければ何も出さない。一覧の旗は読まない）
 
-出力: 行 `id/status/difficulty/loopable/dependencies/着手可否/印/summary/作業先`（作業先は metadata `work_repo`、無ければ `-`。summary は8列目のまま。ドラフトは status が `draft`・着手可否が `DRAFT`。候補〔label `candidate` のドラフト〕は `--all` でも行に出さない）、`---` の後に `counts`（ドラフトの件数は `draft=` で、候補は数えない）・`ready`（ドラフトは数えない）・`todo_loopable`・`stale`・`invalid`・`triage\t<件数>\t<ID>`（振り分け前の課題。TRACKER.md の「サイクルの各フェーズで Beads に起きること」）・`CANDIDATE\t<件数>\t<ID>`（候補。無ければ `-`）・（`jira` なら）`jira_close`・（横断の振り返りの時期なら）`retrospect_due`。`retrospect_due\t<最後の記録の日付>\t<経過日数>d` は `docs/history/retrospect.md` の見出しの日付（主ブランチの版と作業ツリーの版の遅いほう）から7日以上経ったときに出る。記録が無いあいだは台帳の `flow/` の最も古い出来事から7日以上で `retrospect_due\t-\t<経過日数>d`（`flow/` が無ければ出ない）""",
+出力: 行 `id/status/difficulty/loopable/dependencies/着手可否/印/summary/作業先/エピック`（作業先は metadata `work_repo`、エピックは子から親への `parent-child` の依存の親で、どちらも無ければ `-`。summary は8列目のまま。エピック〔Beads の型 `epic`〕は行・`counts`・`ready`・`triage` に出さない。ドラフトは status が `draft`・着手可否が `DRAFT`。候補〔label `candidate` のドラフト〕は `--all` でも行に出さない）、`---` の後に `counts`（ドラフトの件数は `draft=` で、候補は数えない）・`ready`（ドラフトは数えない）・`todo_loopable`・`stale`・`invalid`・`triage\t<件数>\t<ID>`（振り分け前の課題。TRACKER.md の「サイクルの各フェーズで Beads に起きること」）・`CANDIDATE\t<件数>\t<ID>`（候補。無ければ `-`）・閉じていないエピック1件ごとの `EPIC\t<ID>\t<done・dropped でない子の数>/<子の数>\t<題>`・（`jira` なら）`jira_close`・（横断の振り返りの時期なら）`retrospect_due`。`retrospect_due\t<最後の記録の日付>\t<経過日数>d` は `docs/history/retrospect.md` の見出しの日付（主ブランチの版と作業ツリーの版の遅いほう）から7日以上経ったときに出る。記録が無いあいだは台帳の `flow/` の最も古い出来事から7日以上で `retrospect_due\t-\t<経過日数>d`（`flow/` が無ければ出ない）""",
     ),
     "new": (
         "採番して Beads に課題を作る（コミットしない）。",
-        r"""採番して Beads に課題を作る（コミットしない。採番は TRACKER.md の「タスクの要素と Beads の保存先」）。`--draft` はドラフト（WORKFLOW.md の「ドラフトの課題」）を作る: 本文は「タスクの本文」のドラフトの緩い検査で見て、`deferred` と metadata `draft`=`Y` で作り、`task_plan_base` は記録しない。`--hold` と同時は何も作らずに終了コード2。`--hold` は本文の `## 解除の条件` に中身（無い・空・「なし」・4行以上は不可）が要り、無ければ何も作らずに終了コード2（`--batch` の `hold` も同じ）。ドラフトの本文に `- 観点:` の行があって観点が語彙（`skills/retrospect/detail.md` の7観点と、横断の振り返りの4観点）の外か、色が赤・黄以外なら何も作らずに終了コード2。`--candidate <SIGNAL の種類> <場所>` は黄1件のドラフトを候補（label `candidate`、metadata `candidate_signal`・`candidate_place`）で登録する。場所はファイル単位で比べ、囲みの `` ` ``・頭の `./`・末尾の `×N`・`:<行>` を落として記録する。`--draft` が無い・`- 観点:` の行の色が黄でない（赤は候補にせず登録する）・値が空かタブ・改行を含めば何も作らずに終了コード2。同じ（`- 観点:` の観点・SIGNAL の種類・場所）の候補が28日以内にあれば、新しい課題は作らず、最も古い候補の label `candidate` を外して承認の列へ上げ、渡した本文を見出し `## 再発` の comment に入れて `PROMOTED\tT-xxx\t<観点>\t<SIGNAL の種類>\t<場所>` を出す（`--deps`・`--fixes`・`--reverts`・`--kind` はそのとき使わない）。以下は `--draft` でないとき。`--difficulty opus` で `## 解くべき論点` が空か「なし」なら何も作らずに終了コード2（`adopt` も同じ）。`--difficulty`・`--loopable` は metadata `difficulty`・`loopable` に書く（label は付けない）。`--importance`・`--urgency`（`high|normal|low`）は省けば書かず（読むときは `normal`）、metadata `importance`・`urgency` に書く（`--batch` には無い）。`--kind` は種類（WORKFLOW.md の「kind（種類）」の語彙）を label `kind:<種類>` で付ける（省くと付けない。`--draft` でも付けられる）。`## やること` の中身が要る（空にできるのは `--hold` だけ。フェーズの形に沿わない・`### 名指すファイル` が無い・形が違う・パスが木に無い・`### 作業先` が1行でない・登録簿〔WORKFLOW.md「作業先の登録簿」〕の名前でも絶対パスでもない・登録簿に無い名前・絶対パスが git のリポジトリの根でなければ、何も作らずに終了コード2。`### 作業先` の名前が登録簿にあってパスが引けなければ、何も作らずに `MISSING\t作業先 <名前>`・終了コード6。`adopt`・`edit` も同じ）。中身があれば、計画のリポジトリ（`### 作業先` があればそこ）の `HEAD` と主ブランチの分かれ目の SHA を metadata `task_plan_base` に記録する。`--fixes <ID,…>` は、この課題が直すマージ済みの元のタスクを metadata `fixes` にカンマ区切りで置き（`--draft` とも組める。形の違うIDと Beads に無いIDは何も作らずに終了コード2）、`CREATED` のとき台帳に `new` の出来事（`fixes` つき）を足す。`tw metrics` の `fix_within_7d` がこれを数える。`--reverts <ID,…>` は、この課題が戻す元の介入を metadata `reverts` にカンマ区切りで置く（`--fixes` と同じ検査で、`--batch` には無い）。振り返りの介入の判定は、どれかの課題の `reverts` に名指された介入と、`reverts` を持つ課題そのものを数えない。`--batch <JSON>` は複数件をまとめて登録する（単件の引数とは同時に使えず、打てば終了コード2）: JSON は要素（`summary`・`difficulty`・`loopable`・`body_file`〔JSON のあるディレクトリからの相対か絶対。`-` は不可〕と、あれば `deps`・`fixes`〔文字列の配列〕・`hold`・`kind`）の配列。`deps` には既存のIDと、同じ配列の前の要素を指す `@<n>`（1始まり）を混ぜてよい。先に全要素を単件と同じ検査にかけ、1つでも落ちれば何も作らず終了コード2（どの要素かを標準エラーに出す）。通れば順に作って要素ごとに `CREATED` を出し、トラッカーへの反映（`TRACKER`）は最後に1回だけ行う（`github` では Issue を立てる・付け替える・Status 欄を書くのを全件まとめて行う）。作る途中で失敗したら、作った分は残して反映し、続きは作らず `NOT_CREATED\t@<n>\t<題>` の行を出して終了コード4
+        r"""採番して Beads に課題を作る（コミットしない。採番は TRACKER.md の「タスクの要素と Beads の保存先」）。`--draft` はドラフト（WORKFLOW.md の「ドラフトの課題」）を作る: 本文は「タスクの本文」のドラフトの緩い検査で見て、`deferred` と metadata `draft`=`Y` で作り、`task_plan_base` は記録しない。`--hold` と同時は何も作らずに終了コード2。`--hold` は本文の `## 解除の条件` に中身（無い・空・「なし」・4行以上は不可）が要り、無ければ何も作らずに終了コード2（`--batch` の `hold` も同じ）。ドラフトの本文に `- 観点:` の行があって観点が語彙（`skills/retrospect/detail.md` の7観点と、横断の振り返りの4観点）の外か、色が赤・黄以外なら何も作らずに終了コード2。`--candidate <SIGNAL の種類> <場所>` は黄1件のドラフトを候補（label `candidate`、metadata `candidate_signal`・`candidate_place`）で登録する。場所はファイル単位で比べ、囲みの `` ` ``・頭の `./`・末尾の `×N`・`:<行>` を落として記録する。`--draft` が無い・`- 観点:` の行の色が黄でない（赤は候補にせず登録する）・値が空かタブ・改行を含めば何も作らずに終了コード2。同じ（`- 観点:` の観点・SIGNAL の種類・場所）の候補が28日以内にあれば、新しい課題は作らず、最も古い候補の label `candidate` を外して承認の列へ上げ、渡した本文を見出し `## 再発` の comment に入れて `PROMOTED\tT-xxx\t<観点>\t<SIGNAL の種類>\t<場所>` を出す（`--deps`・`--fixes`・`--reverts`・`--kind` はそのとき使わない）。以下は `--draft` でないとき。`--difficulty opus` で `## 解くべき論点` が空か「なし」なら何も作らずに終了コード2（`adopt` も同じ）。`--difficulty`・`--loopable` は metadata `difficulty`・`loopable` に書く（label は付けない）。`--importance`・`--urgency`（`high|normal|low`）は省けば書かず（読むときは `normal`）、metadata `importance`・`urgency` に書く（`--batch` には無い）。`--kind` は種類（WORKFLOW.md の「kind（種類）」の語彙）を label `kind:<種類>` で付ける（省くと付けない。`--draft` でも付けられる）。`--epic <ID>` は既存のエピック（`epic new` で作った課題）の子として、子からエピックへの `parent-child` の依存を `bd create --deps parent-child:<ID>` で付ける（ID は変わらない）。形の違う ID・Beads に無い ID・型が `epic` でない ID・閉じたエピックは何も作らずに終了コード2。`--deps` にエピックがあっても何も作らずに終了コード2（エピックへは `--epic` で付ける）。`## やること` の中身が要る（空にできるのは `--hold` だけ。フェーズの形に沿わない・`### 名指すファイル` が無い・形が違う・パスが木に無い・`### 作業先` が1行でない・登録簿〔WORKFLOW.md「作業先の登録簿」〕の名前でも絶対パスでもない・登録簿に無い名前・絶対パスが git のリポジトリの根でなければ、何も作らずに終了コード2。`### 作業先` の名前が登録簿にあってパスが引けなければ、何も作らずに `MISSING\t作業先 <名前>`・終了コード6。`adopt`・`edit` も同じ）。中身があれば、計画のリポジトリ（`### 作業先` があればそこ）の `HEAD` と主ブランチの分かれ目の SHA を metadata `task_plan_base` に記録する。`--fixes <ID,…>` は、この課題が直すマージ済みの元のタスクを metadata `fixes` にカンマ区切りで置き（`--draft` とも組める。形の違うIDと Beads に無いIDは何も作らずに終了コード2）、`CREATED` のとき台帳に `new` の出来事（`fixes` つき）を足す。`tw metrics` の `fix_within_7d` がこれを数える。`--reverts <ID,…>` は、この課題が戻す元の介入を metadata `reverts` にカンマ区切りで置く（`--fixes` と同じ検査で、`--batch` には無い）。振り返りの介入の判定は、どれかの課題の `reverts` に名指された介入と、`reverts` を持つ課題そのものを数えない。`--batch <JSON>` は複数件をまとめて登録する（単件の引数とは同時に使えず、打てば終了コード2）: JSON は要素（`summary`・`difficulty`・`loopable`・`body_file`〔JSON のあるディレクトリからの相対か絶対。`-` は不可〕と、あれば `deps`・`fixes`〔文字列の配列〕・`hold`・`kind`・`epic`〔既存のエピックの ID だけで `@<n>` は受けない〕）の配列。`deps` には既存のIDと、同じ配列の前の要素を指す `@<n>`（1始まり）を混ぜてよい。先に全要素を単件と同じ検査にかけ、1つでも落ちれば何も作らず終了コード2（どの要素かを標準エラーに出す）。通れば順に作って要素ごとに `CREATED` を出し、トラッカーへの反映（`TRACKER`）は最後に1回だけ行う（`github` では Issue を立てる・付け替える・Status 欄を書くのを全件まとめて行う）。作る途中で失敗したら、作った分は残して反映し、続きは作らず `NOT_CREATED\t@<n>\t<題>` の行を出して終了コード4
 
 出力: `CREATED`・`LOCKED`（20回打ち直しても番号が取れない）・`NOT_CREATED`（`--batch` で作れなかった要素）・`MISSING\t作業先 <名前>`（終了コード6）""",
+    ),
+    "epic": (
+        "エピックを Beads の型 `epic` の課題で作る（コミットしない）。",
+        r"""`epic new --summary <題>`: エピック（WORKFLOW.md の「エピック」）を Beads の型 `epic` の課題で作る（コミットしない）。本文・`difficulty`・`loopable` を持たず、着手しない（`claim` は `NOT_READY\t<ID>\tTRIAGE`）。採番は `new` と同じ（`github` の `issue_prefix` `gh` なら仮の ID で作って Issue 番号へ付け替える）。題が空か改行を含めば何も作らずに終了コード2。タスクをエピックに付けるのは `new --epic`・`edit --epic`。子が全部閉じても自動では閉じない
+
+出力: `CREATED\t<ID>\tbeads:<Beads の ID>`・`TRACKER` の行・`LOCKED`（20回打ち直しても番号が取れない）""",
     ),
     "claim": (
         "clean・未送りなしを確かめ、主ブランチへ追い付き、印を立てる。",
@@ -123,7 +129,7 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
     ),
     "edit": (
         "本文と属性と依存を直す。",
-        r"""本文と属性と依存を直す（`--difficulty`・`--loopable`・`--importance`・`--urgency`（`high|normal|low`）は metadata を書き換える。この作業ツリーが着手中の `loopable: Y` のタスクへの `--loopable N` は、ほかの旗ごと何も書かずに終了コード2で拒み、`tw hold` を案内する。コミットも `ship` も要らない。`## 完了条件`・`## やること` はそれぞれの欄へ分けて入れ、版は `bd history` に残る。`## 結果` は拒む）。`--status` は着手前（`open`・`deferred`）だけ。`--status hold` は、同じ呼び出しの本文を当てたあとの `## 解除の条件` に中身（無い・空・「なし」・4行以上は不可）が要り、無ければ何も書かずに終了コード2（ドラフトからの `hold` は下の `NOT_READY\tT-xxx\tDRAFT\t<理由>`）。ドラフトに `--status todo|hold` を打つと、書いたあとの本文（同じ呼び出しの `--body-file` を当てたもの）を `new` と同じ検査（`hold` なら `--hold` の検査）にかけ、通らなければ何も書かずに `NOT_READY\tT-xxx\tDRAFT\t<理由>`（終了コード4）。通れば状態と印 `draft` の取り外しを同じ `bd update` で書き、`## やること` に中身があれば `new` と同じく `task_plan_base` を記録する。ドラフトの本文の編集は WORKFLOW.md の「タスクの本文」のドラフトの緩い検査で見る。変えた節だけを見る検査もある（既存のタスクは壊さない）: difficulty を opus に上げるか `## 解くべき論点` を変えて、opus の論点が空か「なし」なら、`--difficulty` だけの編集でも書かずに終了コード2。`## 目的・背景` を変えて `- 観点:` の観点が語彙の外・色が赤・黄以外なら書かずに終了コード2。`--kind <種類>|-`（`--body-file` が無くてもよい）は label `kind:` をすべて外してから `kind:<種類>` を付ける（`-` は外すだけ）。`--add-deps`・`--remove-deps`（`--body-file` が無くてもよく、その場合は本文に触れない）は Beads の依存を `bd dep add`・`bd dep remove` で1エッジずつ直す（`bd` の循環検査の前に `tw` が先に拒む）。削除してから追加し、すでにある依存の追加は通る。自分自身・Beads に無い ID・循環になるエッジ・形の違う ID・依存にない ID の削除・追加と削除に同じ ID は、何も書かずに終了コード2。以下は本文について。本文を丸ごと書き換える。`--section` を付けると、その節の中身だけを渡した中身に置き換え、ほかの節は1バイトも変えない（節名は `やること`・`## やること` のどちらでも受ける。枠に無い見出し・渡した中身に行頭の `## ` の行があれば、書き込まずに終了コード2。置き換えた全文に以降の検査が効く）。`--section` と `--body-file` の組は繰り返せて、先頭から順に同じ呼び出しの中で置き換える（組の数が違う・同じ節を2回指す・`--body-file -` を2回使うのは書き込まずに終了コード2）。検査と Beads への書き込みは結合した本文に対して1回だけ通るので、何節も書くときは繰り返して1回で打つ（`--status`・`--summary` なども同じ呼び出しに付けられる）。渡した本文の `## 目的・背景`・`## 完了条件` がいまの本文と違えば、書き込まずに `FRAME_CHANGED\tT-xxx\t<違う節>` で止まる（終了コード4。行末の空白と空行の数の差は違いに数えない。いまの本文に節が無いもの・中身が空か「なし」のものは比べない）。変えてよいときだけ `--change-frame` を付けて打ち直す。ほかの節だけの書き換えは通る。`claim` の後に、着手の登録の持ち主が `## やること` に初めて中身を入れたとき、その時点で作業が始まっていたか（`claim` した時点の `HEAD` より後のコミットか、渡した本文のファイル以外の変更があるか。submodule のずれは数えない）を1回だけ metadata `task_plan` に残す（値は `first`／`after-work`）。`after-work` になるときは書き込まずに `WORK_BEFORE_PLAN\tT-xxx\t<次の一手>` で止まる（終了コード4）。`--after-work` を付けると書き込んで `after-work` を残し、`EDITED` の次に `PLAN_AFTER_WORK\tT-xxx\t作業の後に書いた` の行を足す（作業が始まっていなければ `--after-work` は何も変えず `first`）。front matter 付きの本文は拒む（終了コード2。除いて渡す）
+        r"""本文と属性と依存を直す（`--difficulty`・`--loopable`・`--importance`・`--urgency`（`high|normal|low`）は metadata を書き換える。この作業ツリーが着手中の `loopable: Y` のタスクへの `--loopable N` は、ほかの旗ごと何も書かずに終了コード2で拒み、`tw hold` を案内する。コミットも `ship` も要らない。`## 完了条件`・`## やること` はそれぞれの欄へ分けて入れ、版は `bd history` に残る。`## 結果` は拒む）。`--status` は着手前（`open`・`deferred`）だけ。`--status hold` は、同じ呼び出しの本文を当てたあとの `## 解除の条件` に中身（無い・空・「なし」・4行以上は不可）が要り、無ければ何も書かずに終了コード2（ドラフトからの `hold` は下の `NOT_READY\tT-xxx\tDRAFT\t<理由>`）。ドラフトに `--status todo|hold` を打つと、書いたあとの本文（同じ呼び出しの `--body-file` を当てたもの）を `new` と同じ検査（`hold` なら `--hold` の検査）にかけ、通らなければ何も書かずに `NOT_READY\tT-xxx\tDRAFT\t<理由>`（終了コード4）。通れば状態と印 `draft` の取り外しを同じ `bd update` で書き、`## やること` に中身があれば `new` と同じく `task_plan_base` を記録する。ドラフトの本文の編集は WORKFLOW.md の「タスクの本文」のドラフトの緩い検査で見る。変えた節だけを見る検査もある（既存のタスクは壊さない）: difficulty を opus に上げるか `## 解くべき論点` を変えて、opus の論点が空か「なし」なら、`--difficulty` だけの編集でも書かずに終了コード2。`## 目的・背景` を変えて `- 観点:` の観点が語彙の外・色が赤・黄以外なら書かずに終了コード2。`--kind <種類>|-`（`--body-file` が無くてもよい）は label `kind:` をすべて外してから `kind:<種類>` を付ける（`-` は外すだけ）。`--epic <ID>|-`（`--body-file` が無くてもよい）は子からエピックへの `parent-child` の依存を指定の1つに収める: いまの親のうち指定と違うものを `bd dep remove` で外し、指定がまだ親でなければ `bd dep add --type parent-child` で付ける（`-` は外すだけ、同じエピックなら何も打たない。`bd` で親が2つになった INVALID の子もこれで直る。ID は変わらない）。編集するのがエピックそのもの、指定が形の違う ID・Beads に無い ID・型が `epic` でない ID・閉じたエピック・自分自身・依存（`blocks`）の先にあるエピックなら、何も書かずに終了コード2。`--add-deps` にエピックがあっても何も書かずに終了コード2。`--add-deps`・`--remove-deps`（`--body-file` が無くてもよく、その場合は本文に触れない）は Beads の依存を `bd dep add`・`bd dep remove` で1エッジずつ直す（`bd` の循環検査の前に `tw` が先に拒む）。削除してから追加し、すでにある依存の追加は通る。自分自身・Beads に無い ID・循環になるエッジ・形の違う ID・依存にない ID の削除・追加と削除に同じ ID は、何も書かずに終了コード2。以下は本文について。本文を丸ごと書き換える。`--section` を付けると、その節の中身だけを渡した中身に置き換え、ほかの節は1バイトも変えない（節名は `やること`・`## やること` のどちらでも受ける。枠に無い見出し・渡した中身に行頭の `## ` の行があれば、書き込まずに終了コード2。置き換えた全文に以降の検査が効く）。`--section` と `--body-file` の組は繰り返せて、先頭から順に同じ呼び出しの中で置き換える（組の数が違う・同じ節を2回指す・`--body-file -` を2回使うのは書き込まずに終了コード2）。検査と Beads への書き込みは結合した本文に対して1回だけ通るので、何節も書くときは繰り返して1回で打つ（`--status`・`--summary` なども同じ呼び出しに付けられる）。渡した本文の `## 目的・背景`・`## 完了条件` がいまの本文と違えば、書き込まずに `FRAME_CHANGED\tT-xxx\t<違う節>` で止まる（終了コード4。行末の空白と空行の数の差は違いに数えない。いまの本文に節が無いもの・中身が空か「なし」のものは比べない）。変えてよいときだけ `--change-frame` を付けて打ち直す。ほかの節だけの書き換えは通る。`claim` の後に、着手の登録の持ち主が `## やること` に初めて中身を入れたとき、その時点で作業が始まっていたか（`claim` した時点の `HEAD` より後のコミットか、渡した本文のファイル以外の変更があるか。submodule のずれは数えない）を1回だけ metadata `task_plan` に残す（値は `first`／`after-work`）。`after-work` になるときは書き込まずに `WORK_BEFORE_PLAN\tT-xxx\t<次の一手>` で止まる（終了コード4）。`--after-work` を付けると書き込んで `after-work` を残し、`EDITED` の次に `PLAN_AFTER_WORK\tT-xxx\t作業の後に書いた` の行を足す（作業が始まっていなければ `--after-work` は何も変えず `first`）。front matter 付きの本文は拒む（終了コード2。除いて渡す）
 
 出力: `EDITED`（`PLAN_AFTER_WORK` が続くことがある）・`NOT_READY`・`WORK_BEFORE_PLAN`・`FRAME_CHANGED`""",
     ),
@@ -200,11 +206,11 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
         "タスク1件を front matter と本文の形で出す（読むだけ）。",
         r"""タスク1件を front matter と本文の形で出す（読むだけ。WORKFLOW.md の「タスクの本文」）。枠の7節を空でもこの順に出す（`## 解除の条件`・`## 介入` があればその後ろにこの順で、本文のとおり）
 
-出力: front matter 末尾の `created:`・`updated:`（Beads の日時をローカルの `YYYY-MM-DD HH:MM` で。値が無ければ `-`）つきの本文。無ければ `NOT_READY`""",
+出力: front matter 末尾の `created:`・`updated:`（Beads の日時をローカルの `YYYY-MM-DD HH:MM` で。値が無ければ `-`）つきの本文。エピックの子なら `dependencies:` の次に `epic: <ID>` の行。親子の依存が2つ以上なら `INVALID`。無ければ `NOT_READY`""",
     ),
     "find": (
-        "`READY` のタスクを語・種類・作業先で絞る（読むだけ）。",
-        r"""`READY`（`status` の着手可否が `READY` の行）のタスクを、語と `--kind` と `--repo <名前>`（metadata `work_repo` が一致するものだけ。語も `--kind` も無くてよい）で `status` の並びのまま絞る（読むだけ。WORKFLOW.md の「kind（種類）」）。語は NFKC と大文字小文字を揃えて、summary か `### 名指すファイル` のパスに含まれれば当たり、語どうしは言い換えとしてどれか1つでよい。`--kind` を付けると label `kind:` が違う種類のタスクを外し、種類の無いタスクは語だけで決める（語が無ければ当たらない）。語・`--kind`・`--repo` のどれも無ければ終了コード2
+        "`READY` のタスクを語・種類・作業先・エピックで絞る（読むだけ）。",
+        r"""`READY`（`status` の着手可否が `READY` の行）のタスクを、語と `--kind` と `--repo <名前>`（metadata `work_repo` が一致するものだけ。語も `--kind` も無くてよい）と `--epic <ID>`（そのエピックの子だけ。語も `--kind` も無くてよい。Beads の型 `epic` でない ID は終了コード2）で `status` の並びのまま絞る（読むだけ。WORKFLOW.md の「kind（種類）」）。語は NFKC と大文字小文字を揃えて、summary か `### 名指すファイル` のパスに含まれれば当たり、語どうしは言い換えとしてどれか1つでよい。`--kind` を付けると label `kind:` が違う種類のタスクを外し、種類の無いタスクは語だけで決める（語が無ければ当たらない）。語・`--kind`・`--repo`・`--epic` のどれも無ければ終了コード2
 
 出力（どれも終了コード0）: 1件なら `FOUND\t<ID>\t<loopable>\t<summary>`。2件以上なら `MANY\t<件数>` に続けて先頭4件の `CANDIDATE\t<ID>\t<loopable>\t<summary>`、5件以上ならそのあとに `MORE\t<残りの件数>`。0件なら `NONE\t<絞る前の READY の件数>`""",
     ),
@@ -389,8 +395,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_new.add_argument("--draft", action="store_true")
     p_new.add_argument("--candidate", nargs=2, default=None, metavar=("SIGNAL", "PLACE"))
     p_new.add_argument("--kind", default=None, choices=taskfile.KIND_VALUES)
+    p_new.add_argument("--epic", default=None)
     p_new.add_argument("--body-file")
     p_new.add_argument("--batch", metavar="JSON")
+
+    p_epic = sub.add_parser("epic")
+    p_epic.add_argument("action", choices=("new",))
+    p_epic.add_argument("--summary", required=True)
 
     p_claim = sub.add_parser("claim")
     p_claim.add_argument("task_id")
@@ -440,6 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_find.add_argument("words", nargs="*")
     p_find.add_argument("--kind", default=None, choices=taskfile.KIND_VALUES)
     p_find.add_argument("--repo", default=None)
+    p_find.add_argument("--epic", default=None)
 
     p_plan_check = sub.add_parser("plan-check")
     p_plan_check.add_argument("task_id")
@@ -522,6 +534,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_edit.add_argument("--after-work", dest="after_work", action="store_true")
     p_edit.add_argument("--change-frame", dest="change_frame", action="store_true")
     p_edit.add_argument("--kind", default=None, choices=(*taskfile.KIND_VALUES, beads.KIND_NONE))
+    p_edit.add_argument("--epic", default=None)
 
     p_adopt = sub.add_parser("adopt")
     p_adopt.add_argument("bd_id")
@@ -567,7 +580,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "new":
         single = [
             args.summary, args.difficulty, args.loopable, args.deps or None, args.fixes or None, args.reverts or None, args.candidate,
-            args.kind, args.body_file, args.hold or None, args.draft or None,
+            args.kind, args.epic, args.body_file, args.hold or None, args.draft or None,
         ]
         if args.batch is not None and any(v is not None for v in single):
             parser.error("new: --batch は --summary・--body-file などの単件の引数と一緒に打てない")
@@ -681,6 +694,8 @@ def _run(toplevel: str, args: argparse.Namespace) -> None:
                 tw_new.cmd_new_batch(toplevel, args.batch)
             else:
                 tw_new.cmd_new(toplevel, args)
+        elif args.command == "epic":
+            tw_new.cmd_epic_new(toplevel, args.summary)
         elif args.command == "claim":
             tw_claim.cmd_claim(toplevel, args.task_id, lane=args.lane)
         elif args.command == "release":
@@ -696,7 +711,7 @@ def _run(toplevel: str, args: argparse.Namespace) -> None:
         elif args.command == "show":
             tw_status.cmd_show(toplevel, args.task_id)
         elif args.command == "find":
-            tw_status.cmd_find(toplevel, args.words, args.kind, args.repo)
+            tw_status.cmd_find(toplevel, args.words, args.kind, args.repo, args.epic)
         elif args.command == "edit":
             tw_edit.cmd_edit(toplevel, args)
         elif args.command == "plan-check":

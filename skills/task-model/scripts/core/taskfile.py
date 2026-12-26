@@ -2,7 +2,7 @@
 
 `tw show` が出す front matter（`render`）は **YAML ではない** 専用の8行
 （`id` / `summary` / `status` / `difficulty` / `loopable` / `dependencies` / `created` / `updated`。
-`normal` でない `importance`・`urgency` があればその分の行を足す）。
+`normal` でない `importance`・`urgency` と、エピックの子なら `epic` があればその分の行を足す）。
 
 検査は例外を投げない。呼び出し側が「INVALID＝データの不備」と
 「traceback＝環境の故障」を取り違えないよう、理由の文字列（通れば `None`）を返す。
@@ -103,10 +103,11 @@ class Task:
     updated: str = "-"
     importance: str = LEVEL_DEFAULT
     urgency: str = LEVEL_DEFAULT
+    epic: str | None = None
 
 
 def render(task: Task) -> str:
-    """front matter を8行ちょうど（`normal` でない `importance`・`urgency` があればその分の行を足して）で書き、本文を続ける。
+    """front matter を8行ちょうど（`normal` でない `importance`・`urgency` と `epic` があればその分の行を足して）で書き、本文を続ける。
 
     本文は「閉じる `---` の次に空行1行、末尾は改行1つ」に揃える。Markdown の整形ツール
     （oxfmt・prettier）は見出しの前に空行を求めるので、`## 目的・背景` から始まる本文をそのまま
@@ -123,7 +124,8 @@ def render(task: Task) -> str:
         + (f"importance: {task.importance}\n" if task.importance != LEVEL_DEFAULT else "")
         + (f"urgency: {task.urgency}\n" if task.urgency != LEVEL_DEFAULT else "")
         + f"dependencies: [{', '.join(task.dependencies)}]\n"
-        f"created: {task.created}\n"
+        + (f"epic: {task.epic}\n" if task.epic else "")
+        + f"created: {task.created}\n"
         f"updated: {task.updated}\n"
         "---\n"
         + (f"\n{body}\n" if body else "")
