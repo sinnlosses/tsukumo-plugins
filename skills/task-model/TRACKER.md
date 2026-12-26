@@ -31,7 +31,7 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 | `importance`・`urgency` | metadata `importance`・`urgency`（`high\|normal\|low`。無ければ `normal` で、振り分け前の判定に入れない。語彙の外は INVALID。GitHub には載らない） |
 | 種類（WORKFLOW.md「kind（種類）」） | label `kind:<種類>`（種類が無ければ label を置かない。`kind:` の label が語彙の外か2つ以上なら INVALID） |
 | `dependencies` | `blocks` の依存（`bd create --deps`。後から変えるのは `tw edit --add-deps`・`--remove-deps` が打つ `bd dep add`・`bd dep remove`） |
-| エピック（WORKFLOW.md「エピック」） | 型 `epic` の課題（`tw epic new`）と、子からの `parent-child` の依存（`tw new --epic` は `bd create --deps parent-child:<ID>`、`tw edit --epic` は `bd dep add --type parent-child`・`bd dep remove`）。親が2つ以上は INVALID。GitHub の sub-issue には写さない |
+| エピック（WORKFLOW.md「エピック」） | 型 `epic` の課題（`tw epic new`）と、子からの `parent-child` の依存（`tw new --epic` は `bd create --deps parent-child:<ID>`、`tw edit --epic` は `bd dep add --type parent-child`・`bd dep remove`）。親が2つ以上は INVALID。`github` では GitHub の sub-issue にも送る（下の「GitHub への送り」の「エピックの親子」） |
 | `summary` | `title` |
 | `## 完了条件` | `acceptance_criteria` |
 | `## やること` | `notes` |
@@ -59,8 +59,8 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 - **`status` の末尾**: `invalid` の次に `triage\t<件数>\t<ID>` が必ず、`jira` なら `jira_close` 行が付く
 
 **トラッカー**（錠と本文は Beads が持ち、トラッカーは写し。**失敗はタスクの操作を止めない**——
-`new`・`ship`・`sync` は `TRACKER\tFAILED\t…` の行を足して終了コードは
-そのまま。打ち直しは `tw sync`。`claim`・`release`・`edit`・`adopt`・`done` は GitHub に書かない。
+`new`・`edit --epic`・`ship`・`sync` は `TRACKER\tFAILED\t…` の行を足して終了コードは
+そのまま。打ち直しは `tw sync`。`claim`・`release`・`--epic` の無い `edit`・`adopt`・`done` は GitHub に書かない。
 `bd github` は GitHub に届かなくても終了コード0を返すので、`tw` は
 `--json` の `stats.errors` と `Warning: Failed` の行で失敗を見る。1件の `new` の反映は、始めから
 25 秒で打ち切って `TRACKER\tFAILED` にする（`bd` の内側の再試行は外から切れないので時間で切る。Beads への
@@ -69,7 +69,7 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 
 | 方式 | すること | しないこと |
 | --- | --- | --- |
-| `github` | Beads から送るだけ（GitHub 側の変更は取り込まない。下の「GitHub への送り」）。書くのは `new`（`gh` なら Issue を立てて採番、`t` なら作った1件を `bd github push <ID>` で送る）と、`ship`・`sync` だけ。`ship`・`sync` は、`gh` なら変えた課題（送った時刻が無いか `updated_at` がそれより新しい）だけを `bd github sync --push-only --issues <ID,…>` で送り（`bd` の `github.last_sync` が無いと全件が更新対象になり遅いため）、`t` なら全件を `bd github sync --push-only` で送る。そのあと Project の Status 欄を `gh api graphql` で書く（`deferred` → `Pending`〔ドラフトも。`open` に戻っていても印 `draft` があれば `Pending`〕、`open` → `Todo`、`in_progress` → `In progress`、閉じた → `Done`、`cancelled` → `Cancel`。Project に無い Issue は足す）。`bd` は Status 欄を触らない。token は `GITHUB_TOKEN` が無ければ `gh auth token` | `bd` の pull 系（`--pull-only`・引数なしの `bd github sync`）。`gh project` のコマンド（`item-list` は入れ子の上限で1回約101点かかり、どれも持ち主の照会を足す）。Status 欄を読んで合わせる（人が Project で変えた Status は、次にその課題の Beads の状態が変わるまで戻らない） |
+| `github` | Beads から送るだけ（GitHub 側の変更は取り込まない。下の「GitHub への送り」）。書くのは `new`（`gh` なら Issue を立てて採番、`t` なら作った1件を `bd github push <ID>` で送る）と、`edit --epic`（親子の sub-issue だけ）と、`ship`・`sync` だけ。`ship`・`sync` は、`gh` なら変えた課題（送った時刻が無いか `updated_at` がそれより新しい）だけを `bd github sync --push-only --issues <ID,…>` で送り（`bd` の `github.last_sync` が無いと全件が更新対象になり遅いため）、`t` なら全件を `bd github sync --push-only` で送る。そのあと Project の Status 欄を `gh api graphql` で書く（`deferred` → `Pending`〔ドラフトも。`open` に戻っていても印 `draft` があれば `Pending`〕、`open` → `Todo`、`in_progress` → `In progress`、閉じた → `Done`、`cancelled` → `Cancel`。Project に無い Issue は足す）。`bd` は Status 欄を触らない。token は `GITHUB_TOKEN` が無ければ `gh auth token` | `bd` の pull 系（`--pull-only`・引数なしの `bd github sync`）。`gh project` のコマンド（`item-list` は入れ子の上限で1回約101点かかり、どれも持ち主の照会を足す）。Status 欄を読んで合わせる（人が Project で変えた Status は、次にその課題の Beads の状態が変わるまで戻らない） |
 | `jira` | `tw sync`（と各操作のあと）で `bd jira sync --pull` だけ。取り込んだ課題の ID は `issue_prefix` の hash（`t-aby`。数字だけにもなりうる）なので、`external_ref`（`https://<site>/browse/PROJ-123`）のキーと ID が違う振り分け前の課題を `bd rename` で `proj-123` にする（行き先が既にあれば付け替えず `TRACKER\tINVALID\t<ID>\t<行き先> が既にある（付け替えない）`。`bd rename` は接頭辞が `issue_prefix` と違っても通り、次の取り込みは `external_ref` で同じ課題に当てる）。ローカルで閉じた Jira の課題（`external_ref` あり）には label `jira:close` を付け、`status` の `jira_close` 行に出す。人が Jira で閉じたら `tw jira-closed T-xxx` で外す | Jira へ書く（`--push`・引数なしの `sync`）。状態は人が Jira で変える |
 | `なし` | 何もしない（`tw sync` は `NOTHING`） | ― |
 
@@ -98,14 +98,19 @@ Project・Status 欄・選択肢の ID は `bd kv` の `task-workflow.project` �
 - **写る欄**（Beads → GitHub の向きだけ）: `title` → 題、`description` → 本文、label → label（`ship:*`・
   `cancelled` も）、`open`／`closed` → 開閉、`in_progress`・`deferred` → label `status::in_progress`・
   `status::deferred`。`acceptance_criteria`・`notes`・comment（`## 結果`・`## 申し送り:`）は Beads だけに置き、GitHub には出さない
-- **タスクの操作**（`claim`・`release`・`edit`・`adopt`・`done`・`hold`）: GitHub に書かない。
+- **エピックの親子**（Beads → GitHub の向きだけ。GitHub 側の付け替えは取り込まない）: Beads の親を GitHub の
+  sub-issue に合わせる（`addSubIssue`・`removeSubIssue`）。契機は `new`（`--batch` も）・`edit --epic`・`sync`・`ship`。
+  子ごとに最後に送った親の Issue の URL を `bd kv` の `task-workflow.sub-issue.<子の Issue 番号>` に記録し、
+  Beads の親と記録が同じ子には `gh` を打たない。外すのは `tw` が付けた親子（GitHub の今の親が記録と同じ）だけで、
+  人が付け替えた親子は残して記録だけ消す。失敗した子は記録を変えず `TRACKER\tFAILED` を出し、次の `sync` が送り直す
+- **タスクの操作**（`claim`・`release`・`edit`・`adopt`・`done`・`hold`）: GitHub に書かない（`edit --epic` の親子だけが例外）。
   Beads が正で、GitHub は `ship` か `tw sync` までずれる
   （`claim` の直後に label `status::in_progress` や担当者は付かず、Status 欄は間に `sync` を挟まなければ `In progress` を経ず `Done` へ1回で変わる）。
-  送るのは `new`・`ship`・`sync` だけ。GitHub で人が立てた・閉じた・直した Issue は Beads に入らない
+  送るのは `new`・`edit --epic`・`ship`・`sync` だけ。GitHub で人が立てた・閉じた・直した Issue は Beads に入らない
 - **`tw sync` の順**: 題・本文が同じ Issue の番号を記録する → 前回の送りより後に変えた課題だけを
   `bd github sync --push-only --issues <ID,…>` で送る（無ければ打たない）→ 仮の ID を付け替える →
   送りの印と違う着手中の課題をまとめて送り直し（1回の `bd github push <ID>…`）、届いたら
-  その課題の送りの印を書く → Status 欄を書く
+  その課題の送りの印を書く → Status 欄を書く → エピックの親子を合わせる
 - **重ねて打った `tw sync` は錠で1本にする**: 台帳の `sync.lock` を持つ1本だけが走り、後から来た `tw sync` は待たず `BUSY\tsync\t<持ち主の情報>` を出して終了コード5で返る（持ち主のプロセスが無い古い錠は壊さず、行に添えて人に委譲する）。ほかのコマンド末尾の送りは錠に包まない
 
 **Jira の方式との違い**:

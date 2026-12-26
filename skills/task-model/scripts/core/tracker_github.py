@@ -33,6 +33,8 @@ TIMED_OUT = 124
 PROJECT_KEY = "task-workflow.project"  # {"project": "<owner>/<番号>", "id", "field", "options": {名前: ID}}
 # 課題ごとのキー `<これ><Issue 番号>`。値は {"item": 項目 ID, "status": 最後に書いた名前}。
 ITEMS_KEY_PREFIX = "task-workflow.project-item."
+# 子ごとのキー `<これ><子の Issue 番号>`。値は sub-issue として最後に送った親の Issue の URL（JSON でない）。
+SUB_ISSUE_KEY_PREFIX = "task-workflow.sub-issue."
 # 全課題を1つの JSON に入れていた旧い記録。1値の上限を超えるので、最初の読み込みで課題ごとのキーへ移して消す。
 LEGACY_ITEMS_KEY = "task-workflow.project-items"
 
@@ -121,6 +123,39 @@ def find_item(toplevel: str, project: dict, url: str, remaining: Remaining, cont
     if not item.get("id"):
         raise _Failed(f"Project に足せなかった: {url}")
     return str(item["id"])
+
+
+def sync_sub_issue(
+    toplevel: str, child_url: str, want_url: str | None, recorded_url: str | None, remaining: Remaining
+) -> bool:
+    """子の Issue の親を `want_url`（`None` は親なし）に合わせる。書いたら真。
+
+    外すのは GitHub の今の親が `recorded_url`（前に送った親）のときだけ。
+    """
+    child = _issue_parent(toplevel, child_url, remaining)
+    current = child.get("parent") or {}
+    if want_url is not None:
+        if current.get("url") == want_url:
+            return False
+        parent_id = _issue_parent(toplevel, want_url, remaining)["id"]
+        graphql(toplevel, ADD_SUB_ISSUE, {"issue": parent_id, "sub": child["id"]}, remaining)
+        return True
+    if not current or current.get("url") != recorded_url:
+        return False
+    graphql(toplevel, REMOVE_SUB_ISSUE, {"issue": current["id"], "sub": child["id"]}, remaining)
+    return True
+
+
+def _issue_parent(toplevel: str, url: str, remaining: Remaining) -> dict:
+    """Issue の `{"id", "parent": {"id", "url"} | None}`。"""
+    m = ISSUE_URL.match(url)
+    if m is None:
+        raise _Failed(f"Issue の URL でない: {url}")
+    data = graphql(toplevel, ISSUE_PARENT, {"owner": m.group(1), "repo": m.group(2), "number": int(m.group(3))}, remaining)
+    issue = (data.get("repository") or {}).get("issue") or {}
+    if not issue.get("id"):
+        raise _Failed(f"Issue が見つからない: {url}")
+    return issue
 
 
 def fill_items(toplevel: str, project: dict, items: dict, dirty: set[str], repo: str, remaining: Remaining) -> None:
@@ -252,6 +287,21 @@ ISSUE_ITEMS = """query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     issue(number: $number) { id projectItems(first: 10) { nodes { id project { id } } } }
   }
+}"""
+
+ISSUE_PARENT = """query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    issue(number: $number) { id parent { id url } }
+  }
+}"""
+
+# `graphql` は真偽値を渡せないので、`replaceParent` は文に直に書く。
+ADD_SUB_ISSUE = """mutation($issue: ID!, $sub: ID!) {
+  addSubIssue(input: {issueId: $issue, subIssueId: $sub, replaceParent: true}) { issue { id } }
+}"""
+
+REMOVE_SUB_ISSUE = """mutation($issue: ID!, $sub: ID!) {
+  removeSubIssue(input: {issueId: $issue, subIssueId: $sub}) { issue { id } }
 }"""
 
 PROJECT_ITEMS = """query($project: ID!, $after: String) {

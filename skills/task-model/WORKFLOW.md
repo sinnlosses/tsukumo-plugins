@@ -672,7 +672,7 @@ Jira のキーの読み方と並びは [tw-internals.md](tw-internals.md)「Bead
 
 **設定のキー**は `tracker`・`github_project`・`backup`（値は「ファイル配置と設定ファイル」の表）。
 
-**トラッカーの失敗はタスクの操作を止めない。** `new`・`ship`・`sync` は
+**トラッカーの失敗はタスクの操作を止めない。** `new`・`edit --epic`・`ship`・`sync` は
 `TRACKER\tFAILED\t…` の行を足して終了コードはそのままで、打ち直しは `tw sync`。
 
 用意・タスクの要素と Beads の保存先・サイクルの各フェーズで Beads に起きること・トラッカー（GitHub・Jira）・

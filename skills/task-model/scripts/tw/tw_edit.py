@@ -181,6 +181,9 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
     if state == tw_plan.PLAN_AFTER_WORK:
         print(f"PLAN_AFTER_WORK\t{shown}\t作業の後に書いた")
     tw_base.print_lines(trk.after([bd_id]))
+    # 親子の辺が変わらない打ち直しも送る（届かなかった分の送り直し）。
+    if args.epic is not None:
+        tw_base.print_lines(trk.push_epic_link(bd_id))
 
 
 def own_plan(toplevel: str, task_id: str) -> tuple[str, beads.Issue, str, str | None, str | None, tuple[list[str], str] | None]:

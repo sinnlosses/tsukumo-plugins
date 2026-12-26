@@ -6,7 +6,8 @@
 
 - `github`: Beads から送るだけで、GitHub 側の変更は取り込まない。Beads の `issue_prefix` が `gh` なら ID を
   Issue 番号で振り（`gh-<番号>`）、`sync`・`ship` は前回の送りより後に変えた課題だけを送る。`t` なら全件を送る。
-  書くのは `new` と、`ship`・`sync` の送りだけ。そのあと Project の Status 欄を `gh api graphql` で書く（`bd` は Status 欄を触らない）。
+  書くのは `new`・`edit --epic` と、`ship`・`sync` の送りだけ。送りのあと Project の Status 欄とエピックの親子（sub-issue）を
+  `gh api graphql` で書く（`bd` はどちらも触らない）。`edit --epic` が書くのは親子だけ。
   `bd` へ渡す token は `GITHUB_TOKEN` が無ければ `gh auth token` から取る
 - `jira`: `bd jira sync --pull` だけ。Jira には書かない（`--push` と引数なしの `sync` は打たない）。取り込んだ
   振り分け前の課題は `external_ref` の Jira のキーの ID（`proj-123`）へ付け替える
@@ -153,11 +154,20 @@ class Session:
     # --- 1件の操作 -------------------------------------------------------------
 
     def after(self, bd_ids: list[str]) -> list[str]:
-        """操作のあと。jira は取り込むだけで、github・なしは何も書かない（送りは `push_created` と `sync_all`）。"""
+        """操作のあと。jira は取り込むだけで、github・なしは何も書かない（送りは `push_created`・`push_epic_link`・`sync_all`）。"""
         self._begin(time.monotonic() + _op_timeout())
         if self.tracker.kind == "jira":
             return _jira_pull(self.toplevel)
         return []
+
+    def push_epic_link(self, bd_id: str) -> list[str]:
+        """`edit --epic` のあと、その課題の親子だけを sub-issue に合わせる。することが無ければ行なし。"""
+        if self.tracker.kind != "github":
+            return []
+        self._begin(time.monotonic() + _op_timeout())
+        issue = self._issue(bd_id)
+        written, lines = self._link_sub_issues([issue] if issue else [])
+        return lines + ([f"TRACKER\tOK\tgithub\tsub_issue={written}"] if written else [])
 
     def push_created(self, bd_ids: list[str]) -> list[str]:
         """`new`（`t` 接頭辞）のあと、作った課題だけを送って Status 欄を書く。"""
@@ -169,11 +179,13 @@ class Session:
             if ids:
                 self._push(ids)
                 self._mark_synced(ids)
-            changed = self._bridge([i for i in (self._issue(x) for x in ids) if i is not None])
+            sent = [i for i in (self._issue(x) for x in ids) if i is not None]
+            changed = self._bridge(sent)
             self._save()
+            _, link_lines = self._link_sub_issues(sent)
         except _Failed as e:
             return [f"TRACKER\tFAILED\tgithub\t{e}"]
-        return [f"TRACKER\tOK\tgithub\tpushed={len(ids)}\tstatus_changed={changed}"]
+        return link_lines + [f"TRACKER\tOK\tgithub\tpushed={len(ids)}\tstatus_changed={changed}"]
 
     def register(self, provisional: str) -> tuple[str, list[str]]:
         """`task new`（`numbered_by_github` のとき）: 仮の ID の課題で Issue を立て、`gh-<Issue 番号>` へ付け替える。
@@ -194,9 +206,10 @@ class Session:
             issue = self._issue(final)
             changed = self._bridge([issue] if issue else [])
             self._save()
+            _, link_lines = self._link_sub_issues([issue] if issue else [])
         except _Failed as e:
             return provisional, [f"TRACKER\tFAILED\tgithub\t{e}"]
-        return final, lines + [f"TRACKER\tOK\tgithub\tpushed=1\tstatus_changed={changed}"]
+        return final, lines + link_lines + [f"TRACKER\tOK\tgithub\tpushed=1\tstatus_changed={changed}"]
 
     def register_many(self, provisionals: list[str]) -> tuple[dict[str, str], list[str]]:
         """`task new --batch`（`numbered_by_github` のとき）: 仮の ID の課題をまとめて送り、`gh-<Issue 番号>` へ付け替える。`{仮: 最終}` と行を返す。
@@ -218,10 +231,11 @@ class Session:
             sent = [i for i in (self._issue(x, many=True) for x in done) if i is not None]
             changed = self._bridge(sent, self._content_ids(sent))
             self._save()
+            _, link_lines = self._link_sub_issues(sent)
         except _Failed as e:
             return {p: p for p in provisionals}, [f"TRACKER\tFAILED\tgithub\t{e}"]
         lost = [p for p in provisionals if p not in renamed]
-        lines = lines + [f"TRACKER\tFAILED\tgithub\t{p} に Issue の番号が付かなかった" for p in lost]
+        lines = lines + [f"TRACKER\tFAILED\tgithub\t{p} に Issue の番号が付かなかった" for p in lost] + link_lines
         return finals, lines + [f"TRACKER\tOK\tgithub\tpushed={len(done)}\tstatus_changed={changed}"]
 
     # --- 全件 ------------------------------------------------------------------
@@ -275,6 +289,8 @@ class Session:
             self._say("Project の Status 欄を揃える")
             changed = self._bridge(self._issues())
             self._save()
+            _, link_lines = self._link_sub_issues(self._issues())
+            lines += link_lines
         except _Failed as e:
             return lines + [f"TRACKER\tFAILED\tgithub\t{e}"]
         return lines + [f"TRACKER\tOK\tgithub\tpushed={pushed_count}\tstatus_changed={changed}"]
@@ -360,6 +376,45 @@ class Session:
             self._items = gh.load_items(listed, repo)
             gh.migrate_legacy_items(self.toplevel, self._items, self._items_dirty, listed.get(LEGACY_ITEMS_KEY), repo)
         return self._items
+
+    # --- エピックの親子（sub-issue） ----------------------------------------------------
+
+    def _link_sub_issues(self, issues: list[beads.Issue]) -> tuple[int, list[str]]:
+        """`issues` の Beads の親を GitHub の sub-issue に合わせる。`(書いた件数, 失敗の行)` を返す。
+
+        子ごとに最後に送った親を `bd kv` に持ち、Beads の親と同じ子には `gh` を打たない。失敗は記録を変えず、次の送りが打ち直す。
+        """
+        written = 0
+        lines: list[str] = []
+        for child in issues:
+            url = _issue_url(child.external_ref, self._repository_or_none())
+            number = _ref_number(url)
+            if number is None or len(child.parents) > 1:
+                continue
+            key = f"{gh.SUB_ISSUE_KEY_PREFIX}{number}"
+            recorded = self._kv_listing().get(key) or None
+            if not child.parents and recorded is None:
+                continue
+            try:
+                want = None
+                if child.parents:
+                    parent = self._issue(child.parents[0])
+                    want = _issue_url(parent.external_ref, self._repository_or_none()) if parent else None
+                    if want is None:
+                        continue
+                if want == recorded:
+                    continue
+                written += gh.sync_sub_issue(self.toplevel, url, want, recorded, self._remaining)
+            except _Failed as e:
+                lines.append(f"TRACKER\tFAILED\tgithub\tsub-issue {beads.to_task_id(child.bd_id)}: {e}")
+                continue
+            if want is None:
+                beads.run_ok(self.toplevel, ["kv", "clear", key])
+                self._kv_all = {k: v for k, v in self._kv_listing().items() if k != key}
+            else:
+                beads.run_ok(self.toplevel, ["kv", "set", key, want])
+                self._kv_all = {**self._kv_listing(), key: want}
+        return written, lines
 
     # --- 課題ごとの同期の時刻（CONFLICT の判定） ---------------------------------------
 
@@ -459,7 +514,7 @@ class Session:
     # --- 呼び出し ------------------------------------------------------------------
 
     def _begin(self, deadline: float | None) -> None:
-        """呼び出し（`after`・`push_created`・`register`・`sync_all`）の始め。`kv` は別の作業ツリーが書くので読み済みの値を捨てる。"""
+        """呼び出し（`after`・`push_epic_link`・`push_created`・`register`・`sync_all`）の始め。`kv` は別の作業ツリーが書くので読み済みの値を捨てる。"""
         self._deadline = deadline
         self._kv_all = None
         self._synced = None

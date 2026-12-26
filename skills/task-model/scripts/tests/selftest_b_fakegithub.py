@@ -43,6 +43,9 @@ class FakeGitHub:
         self.items: dict[str, dict] = {}  # 項目 ID → {"url", "status"}
         self.option_prefix = "O-"
         self.status_writes = 0  # Status 欄を書いた回数
+        self.parents: dict[int, int] = {}  # 子の Issue 番号 → 親の Issue 番号（sub-issue）
+        self.sub_issue_writes = 0  # sub-issue を付け外しした回数
+        self.sub_issue_fail = False  # 真なら sub-issue の付け外しがエラーを返す
         self.issue_patches: list[int] = []  # Issue を PATCH で更新した番号（順に）
         self.fetched: list[int] = []  # Issue を1件ずつ GET で取った番号
         self.listed: list[list[int]] = []  # Issue の一覧 GET が返した番号（呼び出しごと）
@@ -175,6 +178,25 @@ class FakeGitHub:
             item["status"] = option[len(self.option_prefix):]
             self.status_writes += 1
             return {"data": {"updateProjectV2ItemFieldValue": {"projectV2Item": {"id": v["item"]}}}}
+        if "addSubIssue" in query or "removeSubIssue" in query:
+            parent, child = (int(v[k].split("_", 1)[1]) for k in ("issue", "sub"))
+            if self.sub_issue_fail:
+                return {"errors": [{"message": "fake: sub-issue を書けない"}]}
+            if "removeSubIssue" in query:
+                if self.parents.get(child) != parent:
+                    return {"errors": [{"message": "fake: その親の sub-issue ではない"}]}
+                del self.parents[child]
+            else:
+                if child in self.parents and "replaceParent: true" not in query:
+                    return {"errors": [{"message": "fake: Sub-issue may only have one parent"}]}
+                self.parents[child] = parent
+            self.sub_issue_writes += 1
+            return {"data": {"addSubIssue" if "addSubIssue" in query else "removeSubIssue": {"issue": {"id": v["issue"]}}}}
+        if "parent {" in query:
+            n = self.parents.get(v["number"])
+            url = f"https://github.com/{v['owner']}/{v['repo']}/issues/{n}"
+            parent = {"id": f"I_{n}", "url": url} if n is not None else None
+            return {"data": {"repository": {"issue": {"id": f"I_{v['number']}", "parent": parent}}}}
         if "items(first" in query:
             nodes = [{"id": k, "content": {"url": i["url"]},
                       "fieldValueByName": {"name": i["status"]} if i["status"] else None} for k, i in self.items.items()]

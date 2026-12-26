@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -17,9 +18,9 @@ import beads  # noqa: E402
 import ledger  # noqa: E402
 import tracker  # noqa: E402
 from selftest_b_fakegithub import github  # noqa: E402
-from selftest_b_support import HELD_PLANNED_BODY, bd, new, num, work_and_done  # noqa: E402
+from selftest_b_support import HELD_PLANNED_BODY, PLANNED_BODY, bd, new, num, work_and_done  # noqa: E402
 from selftest_fixtures import child_env, run_task, start_task  # noqa: E402
-from selftest_support import check, local, refuse_direct_run, say  # noqa: E402
+from selftest_support import check, local, refuse_direct_run, say, write  # noqa: E402
 
 
 def _sends(counted: str) -> list[str]:
@@ -267,7 +268,105 @@ def test_epic_github_numbered() -> None:
                   r.stdout + r.stderr + str(parents(child)))
 
 
+def test_epic_sub_issue_sync() -> None:
+    say("トラッカー github・エピックの親子を sub-issue に合わせる（new・sync・ship の送り）")
+    with github() as (fake, tmp, main_path, wt1):
+
+        def epic_new(summary: str) -> str:
+            r = run_task(wt1, "epic", "new", "--summary", summary)
+            return r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+
+        def record(child_id: str) -> str | None:
+            return beads.read_kv(main_path).get(f"task-workflow.sub-issue.{num(child_id)}")
+
+        def url(task_id: str) -> str:
+            return f"https://github.com/o/r/issues/{num(task_id)}"
+
+        def dep(action: str, child_id: str, epic_id: str) -> None:
+            extra = ("--type", "parent-child") if action == "add" else ()
+            r = bd(main_path, "dep", action, beads.to_bd_id(child_id), beads.to_bd_id(epic_id), *extra)
+            check(f"足場の bd dep {action} が通る", r.returncode == 0, r.stdout + r.stderr)
+
+        def sync(label: str, child_id: str, parent: str | None, recorded: str | None, writes: int) -> None:
+            before = fake.sub_issue_writes
+            r = run_task(main_path, "sync")
+            got = fake.parents.get(num(child_id))
+            want = num(parent) if parent else None
+            check(label, r.returncode == 0 and "TRACKER\tFAILED" not in r.stdout and got == want
+                  and record(child_id) == (url(recorded) if recorded else None)
+                  and fake.sub_issue_writes - before == writes,
+                  f"{r.stdout}{r.stderr} 親={got} 記録={record(child_id)} 書き込み={fake.sub_issue_writes - before}")
+
+        epic, other = epic_new("束ね"), epic_new("別の束")
+        child = new(main_path, "子", "--epic", epic)
+        check("new --epic の子が sub-issue になる", fake.parents.get(num(child)) == num(epic)
+              and record(child) == url(epic), f"{fake.parents} {record(child)}")
+        write(os.path.join(tmp, "body.md"), PLANNED_BODY)
+        batch = write(os.path.join(tmp, "batch.json"), json.dumps(
+            [{"summary": "束の子", "difficulty": "sonnet", "loopable": "Y", "body_file": "body.md", "epic": epic}]))
+        r = run_task(main_path, "new", "--batch", batch)
+        batched = r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+        check("new --batch の子が sub-issue になる", bool(batched) and fake.parents.get(num(batched)) == num(epic),
+              f"{r.stdout}{r.stderr} {fake.parents}")
+
+        run_task(main_path, "sync")
+        before = fake.requests.get("POST /graphql", 0)
+        r = run_task(main_path, "sync")
+        check("合っていれば 2回目の sync は sub-issue のために gh を打たない",
+              r.returncode == 0 and fake.requests.get("POST /graphql", 0) == before,
+              f"{r.stdout}{r.stderr} {fake.requests}")
+        bd(main_path, "kv", "clear", f"task-workflow.sub-issue.{num(child)}")
+        sync("記録が無く GitHub が合っていれば記録だけ足す", child, epic, epic, 0)
+
+        dep("remove", child, epic)
+        dep("add", child, other)
+        sync("親を替えると sub-issue を付け替える", child, other, other, 1)
+        dep("remove", child, other)
+        sync("親を外すと sub-issue から外して記録を消す", child, None, None, 1)
+
+        dep("add", child, epic)
+        sync("親を付けると sub-issue になる", child, epic, epic, 1)
+        dep("remove", child, epic)
+        fake.parents[num(child)] = num(other)
+        sync("GitHub で人が付け替えた親子は外さず、記録だけ消す", child, other, None, 0)
+        dep("add", child, epic)
+        sync("記録が無く GitHub が別の親なら Beads の親へ付け替える", child, epic, epic, 1)
+
+        fake.sub_issue_fail = True
+        r = run_task(main_path, "new", "--summary", "届かない子", "--difficulty", "sonnet", "--loopable", "Y",
+                     "--epic", epic, "--body-file", "-", stdin=PLANNED_BODY)
+        lost = r.stdout.split("\t")[1].strip() if r.stdout.startswith("CREATED\t") else ""
+        check("sub-issue の送りが落ちても new は CREATED・終了コード0で TRACKER FAILED を足す",
+              r.returncode == 0 and bool(lost) and f"TRACKER\tFAILED\tgithub\tsub-issue {lost}: " in r.stdout
+              and record(lost) is None, r.stdout + r.stderr)
+        r = run_task(wt1, "claim", lost)
+        check("claim", r.returncode == 0 and r.stdout.startswith("CLAIMED"), r.stdout + r.stderr)
+        work_and_done(wt1, lost)
+        r = run_task(wt1, "ship")
+        check("sub-issue の送りが落ちても ship は SHIPPED・終了コード0で TRACKER FAILED を足す",
+              r.returncode == 0 and "SHIPPED" in r.stdout and f"TRACKER\tFAILED\tgithub\tsub-issue {lost}: " in r.stdout,
+              r.stdout + r.stderr)
+        fake.sub_issue_fail = False
+        sync("次の sync が送り直す", lost, epic, epic, 1)
+
+        def edit(label: str, value: str, parent: str | None, failed: bool = False) -> None:
+            r = run_task(wt1, "edit", batched, "--epic", value)
+            got = fake.parents.get(num(batched))
+            line = f"TRACKER\tFAILED\tgithub\tsub-issue {batched}: " if failed else "TRACKER\tOK\tgithub\tsub_issue=1"
+            check(label, r.returncode == 0 and r.stdout.startswith(f"EDITED\t{batched}\n") and line in r.stdout
+                  and got == (num(parent) if parent else None), f"{r.stdout}{r.stderr} 親={got}")
+
+        edit("edit --epic <別の E> で sub-issue が付け替わる", other, other)
+        edit("edit --epic - で sub-issue から外れる", "-", None)
+        edit("edit --epic <E> で sub-issue になる", epic, epic)
+        fake.sub_issue_fail = True
+        edit("sub-issue の送りが落ちても edit は EDITED・終了コード0で TRACKER FAILED を足す", other, epic, failed=True)
+        fake.sub_issue_fail = False
+        edit("同じ --epic の打ち直しが届かなかった分を送り直す", other, other)
+
+
 TESTS = (
+    test_epic_sub_issue_sync,
     test_epic_github_numbered,
     test_tracker_writes_only_at_new_and_ship,
     test_tracker_github_numbered,
