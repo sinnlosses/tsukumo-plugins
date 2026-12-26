@@ -42,6 +42,7 @@ log-only の行は拒否の数から外れる（`tw metrics --rules` は log-onl
 - `PreToolUse` の拒否が効く根拠（2026-12-22 の試行）: `StructuredOutput` は 2.1.337・2.1.353・2.1.354、`SubagentHandback` は 2.1.354 で、拒否の理由が agent に届き、agent は続行した。
 - 1回だけにする理由: 拒否が続くと、`StructuredOutput` は `agent()` が例外で失敗して run の戻り値が残らず（4回の拒否で確認）、`SubagentHandback` は報告なしで終了する（公式 docs）。同じ理由で、この2つの matcher には `--fail-closed` も `onFailure: "block"` も付けない。
 - 確かめていないこと: 拒否された agent が次の一手に従う割合（依頼文に関門の扱いを書いた形で2回中2回、書かない形で2回中1回）。
+- 文を役で分ける理由: `agent_type` の最後の `:` より後ろが `implementer` のときだけ実装の手順を言う。`pstack:poteto-agent` は設計・実装・検証・直しを1つの名前で起こし、`step-runner` の依頼文に `tw step` が無いので、名前だけでは実装と決められない。役の分からない委譲先の文は、実装の手に加えて、書き換えを求められていなければ新しいファイルを作業ツリーの外へ移して報告に書く手を言う（消す・`git restore` で戻す手は、実装役が自分を調べもの役と読み違えたときに作業を失うので採らない）。
 - 見直しの条件: 送ってから14日で、拒否の行に対する log-only の行（1回拒否しても欠けたまま通った返却）が半分以上なら、知らせに戻す。
 
 #### hook の `onFailure: "block"` を採らない件
@@ -61,7 +62,7 @@ log-only の行は拒否の数から外れる（`tw metrics --rules` は log-onl
 - 委譲先への拒否の例外: `git stash` は `list`・`show`・`--help` を通す。`git add` は `--` の後ろの `-A` をファイル名として通し、`-n`/`--dry-run` も通す。`git push` は `-n`/`--dry-run` を除いて拒む。`tw land`・`tw ship` は Python から git を打つので Bash の hook を通らず、対象外。
 - 書き込みの `bd`（`update`・`close`・`create`・`reclaim`・`unclaim`・`reopen`・`delete`・`label`・`dep add|remove`・`kv set|clear`・`config set` など）は主のセッションにも拒む。`show`・`list`・`ready`・`kv get`・`dep list`・`--readonly` 付きは通し、コマンドに `bd` の語があるときだけ解析する。
 - レビュー役（`agent_type` の最後の `:` より後ろがレビュー役のエージェント名、または手で付ける `--acceptor`）には、書き込みの `tw` を打つ単純コマンドと検証コマンドの直打ちを拒む。読むだけの `tw`（`show`・`status`・`verify-check` など。一覧は `commit_guard.py` の `ACCEPTOR_TW_READS`）は通す。読む `tw show` が拒まれて往復になるのを避けるため（2026-12-18 の監査で、拒否88件のうち対応の付いた17件はすべて `tw show`）。判定は書き方の文字列で、`sh -c '…'` の中は見ない。レビュー役への拒否では `tw verify` は案内しない（出力を読んで判定だけを返させるため）。
-- `agent_type` を見ない理由: `agent_type` は `--agent` で起こした主のセッションにも入る。だから掛かるかどうかは `agent_id` の有無で決め、`agent_type` はレビュー役の規則を足すときだけ使う。
+- `agent_type` を見ない理由: `agent_type` は `--agent` で起こした主のセッションにも入る。だから掛かるかどうかは `agent_id` の有無で決め、`agent_type` はレビュー役の規則を足すときと、`handback-guard` の拒否文を選ぶときだけ使う。
 - `handback-guard` が `## 構造の変更` の節の欠けを見るのは、最後のフェーズの返却の本文（`SubagentHandback`）だけ。
 - `handback-guard` は、作業のある返却（途中のフェーズも含む）の本文（`SubagentHandback`）に `friction log:` の箇条が1行も無くても拒まず、`FRICTION_LOG_MISSING` を log-only で記録して知らせる（レビュー役の材料では missing）。書き忘れ1件でタスク全体を止めないため。作業の無い返却と `SubagentStop` には何も出さない。書き方は `implementer-brief.md` の `## 報告` の friction log の項。
 - `handback-guard` の印は `agent_id` ごとの `.tw/local/task-agent-writers/<agent_id>`（書いた印）と `.tw/local/task-agent-denied/<agent_id>`（拒否済み）に残り、着手の記録が無くなると消える。外への書き込みは印を残さない。レビュー役の返却には掛からない。
