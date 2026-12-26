@@ -42,7 +42,7 @@
    - 戻り値が `{ stopped: true, phase, reason }`（設計でフェーズの数が合わない・検証の3回目の `FAIL`・`pstackRoot` 無しなど）: `script-flow.md` 手順4の「`stopped: true`」と同じ順で進める。
      `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に戻り値の JSON を標準入力で渡し（退避は `tw` が行う）、`RELEASED` を確かめて、止まったフェーズ（`phase`）と `reason` を `workPlanClosing: stopped` の `report` に書く。
    - 通ったとき: 戻り値の JSON を `tw flow-result T-xxx --json-file - --transcript-dir <dir>` に標準入力で渡し、最後の行が `FINISH_READY` なら続ける。
-     戻り値の `verify.verdict` が `PASS+NOTES` なら、`verify.notes` の注を直さずに完了報告へ写す。
+     戻り値の `verify.verdict` が `PASS+NOTES` なら、完了報告では判定を「合格（補足事項あり）」と書き、`verify.notes` を補足事項（直さなくてもマージしてよい確認点）として直さずに完了報告へ写す。
      `### 作業先` が別のリポジトリなら、`${CLAUDE_SKILL_DIR}/other-repo-land.md` に従って合流し、`LANDED`・`KEPT` を確かめてからマージへ進む。続けて `${CLAUDE_SKILL_DIR}/ship.md` の手順で `tw finish` を打つ（レビューの記録は要らない。並びに振り返りのフェーズが無いので `--reflection skipped`）。
 
 6. **完了報告**は `${CLAUDE_SKILL_DIR}/completion-report.md`（`/loop` の続行判断も同じ）で書く。tsukumo のレポートの記法と日本語で書く（pstack の返答の書き方より先）。

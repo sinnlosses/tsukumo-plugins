@@ -122,10 +122,10 @@ for (const [kind, want] of [
 {
   const { out, calls } = await run(
     base(),
-    byLabel({ 設計: [ARCH_OK], 実装: [IMPL_OK], 検証: [verdict("FAIL"), verdict("PASS+NOTES", ["注1"])], 直し: [IMPL_OK] }),
+    byLabel({ 設計: [ARCH_OK], 実装: [IMPL_OK], 検証: [verdict("FAIL"), verdict("PASS+NOTES", ["補足事項1"])], 直し: [IMPL_OK] }),
   )
   check("FAIL のあと直しが通れば新しい検証役", eq(calls.map((c) => c.label), ["設計", "実装", "検証 1", "直し 1", "検証 2"]))
-  check("PASS+NOTES の注を戻り値に写す", out.stopped === false && out.verify.verdict === "PASS+NOTES" && eq(out.verify.notes, ["注1"]))
+  check("PASS+NOTES の補足事項を戻り値に写す", out.stopped === false && out.verify.verdict === "PASS+NOTES" && eq(out.verify.notes, ["補足事項1"]))
 }
 
 for (const pstackRoot of [undefined, "", "  "]) {
