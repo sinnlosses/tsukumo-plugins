@@ -4,7 +4,8 @@
 python の書き込み）と、設定の `verify`・`verify_before_ship` と同じコマンドの直打ち
 （段を流さない読むだけの旗 `--plan`・`--help`・`-h` を含む打ち方は通す）と、`ref-guard` を外す書き方
 （`TW_REF_GUARD_ALLOW=`・`export TW_REF_GUARD_ALLOW`・`core.hooksPath` を書き換える形。読むだけのコマンドは通す）と、委譲先の `git stash`・`git add -A`・`git push`・`git worktree remove`・`git branch -d`、
-書き込みの `bd`（主のセッションも）、レビュー役の書き込みの `tw` と検証コマンド。判定しきれない書き方は通す。
+書き込みの `bd`（主のセッションも）、レビュー役の書き込みの `tw` と検証コマンド、実装役の一覧の外の `tw`。
+判定しきれない書き方は通す。
 コミットは、作業先で `ref-guard` が効いていれば（`ref_guard.inactive_reason` が `None`）拒まず git の hook に任せる。
 ただし委譲先（入力に `agent_id`）の `ALWAYS_NEW_COMMIT_SUBCOMMANDS` は、主ブランチの祖先にならないコミットを必ず作るので
 ここで拒み、台帳に `subagent` として残す（`ref-guard` は呼び手を見分けられない）。
@@ -36,6 +37,7 @@ READ_ONLY_FLAGS = ("--plan", "--help", "-h")
 ACCEPTOR_TW_READS = frozenset(
     "show status find plan-check verify-check config config-doctor metrics lanes relay".split()
 )
+IMPLEMENTER_TW_WRITES = frozenset("brief edit pause plan-phases relay step verify".split())
 BD_WRITES = frozenset(
     "assign close comment create create-form delete edit gate heartbeat label link note priority promote q reclaim "
     "reopen set-state tag todo unclaim update duplicate supersede import init sync batch compact flatten gc prune "
@@ -205,6 +207,17 @@ def decide(payload: dict, acceptor: bool = False) -> tuple[str, str] | None:
                     f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では、"
                     "レビュー役は状態を変える tw を打たない。読むだけの tw（show・status・verify-check など）は打てる。判定だけを返す"
                 )
+    elif _is_implementer(payload):
+        for where, args in _tw_calls(command, start):
+            if _implementer_tw_allowed(args):
+                continue
+            claims = _open_claims_at(where)
+            if claims:
+                return hook_rules.IMPLEMENTER_TW, (
+                    f"着手（{','.join(claims)}）が登録されていて tw done の前の作業ツリー（{where}）では、"
+                    "実装役は一覧の外の tw を打たない。着手・マージ・登録はメインが行う。"
+                    f"打てるのは読み取りの tw と {'・'.join(sorted(IMPLEMENTER_TW_WRITES))}。要る操作は報告に書いて返す"
+                )
     if _disarms_ref_guard(command):
         for where in dict.fromkeys([start, *(s.where for s in _simple_commands(command, start) if s.where)]):
             claims = _open_claims_at(where)
@@ -270,10 +283,23 @@ def _project_owns_shell_write(where: str) -> bool:
     return config.shell_write_guard == layout.SHELL_WRITE_GUARD_PROJECT
 
 
-def _is_acceptor(payload: dict) -> bool:
-    """入力の `agent_type`（plugin では `tsukumo-workflow:acceptor` の形）の最後の `:` より後ろが `acceptor` か。"""
+def _role(payload: dict) -> str:
+    """入力の `agent_type`（plugin では `tsukumo-workflow:acceptor` の形）の最後の `:` より後ろ。無ければ空。"""
     agent_type = payload.get("agent_type")
-    return isinstance(agent_type, str) and agent_type.rsplit(":", 1)[-1] == "acceptor"
+    return agent_type.rsplit(":", 1)[-1] if isinstance(agent_type, str) else ""
+
+
+def _is_acceptor(payload: dict) -> bool:
+    return _role(payload) == "acceptor"
+
+
+def _is_implementer(payload: dict) -> bool:
+    return _role(payload) == "implementer"
+
+
+def _implementer_tw_allowed(args: list[str]) -> bool:
+    """`tw` の引数（先頭は `tw`）が、読み取りか `IMPLEMENTER_TW_WRITES` のサブコマンドか。"""
+    return _acceptor_tw_reads(args) or (len(args) > 1 and args[1] in IMPLEMENTER_TW_WRITES)
 
 
 def _acceptor_tw_reads(args: list[str]) -> bool:

@@ -18,6 +18,7 @@ import beads  # noqa: E402
 import commit_guard  # noqa: E402
 import gitinfo  # noqa: E402
 import handback_guard  # noqa: E402
+import hook_rules  # noqa: E402
 import lap_hook  # noqa: E402
 import lanes  # noqa: E402
 import ledger  # noqa: E402
@@ -1808,6 +1809,56 @@ def test_commit_guard_acceptor() -> None:
         check("レビュー役でも git commit は拒む", denied("git commit -m x", wt1, "--acceptor") is not None)
 
 
+@weight(9)
+def test_commit_guard_implementer() -> None:
+    say("task.py commit-guard: 実装役（agent_type が implementer）は一覧の外の tw を拒み、一覧の tw・記録の無い木・ほかの役は通す")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, wt2 = make_repo(tmp, verify="`./check.sh`")
+        commit_task(main_path, taskfile.Task("T-100", "拒む", "todo", "sonnet", "Y", (), BODY))
+        disarm_ref_guard(main_path)
+        run_task(wt1, "claim", "T-100")
+
+        def denied(command: str, where: str = wt1, **fields: str) -> str | None:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": where, "agent_id": "a-1", **fields}
+            r = run_task(tmp, "commit-guard", "--agent-scoped", stdin=json.dumps(payload))
+            check(f"終了コード0: {command}", r.returncode == 0, r.stdout + r.stderr)
+            return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if r.stdout else None
+
+        refused = (
+            *(f"tw {sub} T-100" for sub in "claim release done finish ship new adopt hold accept flow-result lap land sync".split()),
+            "tw config set verify true",
+            "env X=1 tw done T-100",
+            "tw show T-100 && tw done T-100",
+            "tw",
+        )
+        passed = (
+            "tw show T-100",
+            "tw edit T-100 --summary x",
+            "tw verify",
+            "tw step T-100 1",
+            "tw pause",
+            "tw relay T-100 実装",
+            "tw relay T-100 実装 --body-file -",
+            "tw brief implementer T-100",
+            "tw plan-phases T-100 --through 計画",
+            "tw plan-check T-100",
+            "tw verify-check",
+        )
+        for agent_type in ("implementer", "tsukumo-workflow:implementer"):
+            for command in refused:
+                reason = denied(command, agent_type=agent_type)
+                check(f"拒む（{agent_type}）: {command}",
+                      reason is not None and "着手・マージ・登録はメインが行う" in reason and "報告に書いて返す" in reason, str(reason))
+            for command in passed:
+                check(f"通す（{agent_type}）: {command}", denied(command, agent_type=agent_type) is None)
+            check(f"記録の無い木では通す（{agent_type}）", denied("tw claim T-100", wt2, agent_type=agent_type) is None)
+        for agent_type in ("general-purpose", "fork", "pstack:poteto-agent", "my-implementer"):
+            check(f"agent_type={agent_type} の tw done は通す", denied("tw done T-100", agent_type=agent_type) is None)
+        check("agent_type の無い tw done は通す", denied("tw done T-100") is None)
+        rules = {row["rule"] for row in hook_rules.denial_rows(main_path)}
+        check("拒否の記録の rule は IMPLEMENTER_TW だけ", rules == {"IMPLEMENTER_TW"}, str(rules))
+
+
 
 @weight(9)
 def test_commit_guard_bd_writes() -> None:
@@ -2027,6 +2078,7 @@ TESTS = (
     test_lane_hook_create,
     test_lane_hook_stop,
     test_commit_guard_acceptor,
+    test_commit_guard_implementer,
     test_commit_guard_bd_writes,
     test_commit_guard_git_operations,
     test_ref_guard_blocks_commits,
