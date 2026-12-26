@@ -1144,6 +1144,19 @@ def test_metrics_counts_finding_kinds() -> None:
     check("flow_stage が無い・期間にレビュー役の行が無ければ空の一覧",
           metrics.finding_kind_lines([], start, end) == [] and metrics.finding_kind_lines(events[5:], start, end) == [])
 
+    def _columns(rows: list[metrics.Event]) -> list[str]:
+        column = metrics.column_between(rows, start, end)
+        return [column[n] for n in ("finding_correctness", "finding_criteria", "finding_convention", "finding_simplify")]
+
+    by_kind = dict(line.split("\t")[1:] for line in metrics.finding_kind_lines(events, start, end)[1:])
+    check("tw metrics の4列は同じ期間の finding_kind_lines の件数と一致する",
+          _columns(events) == [by_kind[k] for k in ("正しさ", "完了条件", "規約", "簡素化")], repr(_columns(events)))
+    old_reject = [events[4]]
+    check("kinds の欄の無い旧い差し戻しだけの期間・レビュー役の行が無い期間は -",
+          _columns(old_reject) == ["-"] * 4 and _columns([]) == ["-"] * 4, repr(_columns(old_reject)))
+    check("差し戻しの無い期間は 0 件", _columns([events[3]]) == ["0"] * 4, repr(_columns([events[3]])))
+    check("4列は増えると悪い", metrics.worse("finding_convention", "2", "1") and not metrics.worse("finding_convention", "0", "-"))
+
 
 def test_metrics_counts_reverts() -> None:
     say("tw metrics: revert_within_7d はマージから7日以内に revert されたタスクを1本ずつ数え、reverts が無ければ - を返す")
