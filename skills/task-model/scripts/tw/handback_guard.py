@@ -34,8 +34,14 @@ import work_repo_guard
 WRITE_TOOLS = ("Edit", "Write", "NotebookEdit")
 HANDBACK_TOKEN_LIMIT = 2000
 
-# `(cwd, 返却の本文, 拒否するか)` から `(規則のキー, 文)`。知らせることが無ければ `None`。
-Notice = Callable[[str, "str | None", bool], "tuple[tuple[str, ...], str] | None"]
+# `(cwd, 返却の本文, 拒否するか, 役)` から `(規則のキー, 文)`。知らせることが無ければ `None`。
+# 役は `agent_type` の最後の `:` より後ろ（`agent_type` が無ければ `None`）。
+Notice = Callable[[str, "str | None", bool, "str | None"], "tuple[tuple[str, ...], str] | None"]
+
+
+def _role(payload: dict) -> str | None:
+    agent_type = payload.get("agent_type")
+    return agent_type.rsplit(":", 1)[-1] if isinstance(agent_type, str) else None
 
 
 def run(stdin: IO[str], stdout: IO[str], notice: Notice, agent_scoped: bool = False) -> None:
@@ -193,11 +199,12 @@ def decide(payload: dict, notice: Notice) -> dict | None:
         return None
     body = mouth.body(payload)
     agent_id = _deniable_agent(payload, cwd)
-    verdict = notice(cwd, body, agent_id is not None)
+    role = _role(payload)
+    verdict = notice(cwd, body, agent_id is not None, role)
     deny = agent_id is not None and verdict is not None and hook_rules.PLAN_OR_VERIFY_MISSING in verdict[0]
     if deny and not _mark_denied(agent_id, cwd):
         deny = False
-        verdict = notice(cwd, body, False)
+        verdict = notice(cwd, body, False, role)
     if verdict is not None:
         rules, reason = verdict
         for key in rules:

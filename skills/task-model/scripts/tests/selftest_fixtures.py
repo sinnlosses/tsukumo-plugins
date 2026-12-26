@@ -255,10 +255,10 @@ def run_guard(tmp: str, where: str, command: str) -> str | None:
 
 def run_handback_guard(
     tmp: str, where: str, event: str = "PreToolUse", tool: str | None = "SubagentHandback", body: str | None = None,
-    agent_id: str | None = None, tool_input: dict | None = None,
+    agent_id: str | None = None, tool_input: dict | None = None, agent_type: str | None = None,
 ) -> dict | None:
     """`tw handback-guard` を git の外（`tmp`）から打つ。出力があればその JSON、無ければ `None`。
-    `body` は `tool_input.message`、`tool_input` を渡すとそのまま使う。"""
+    `body` は `tool_input.message`、`tool_input` を渡すとそのまま使う。`agent_type` は入力へそのまま入れる。"""
     fields: dict = {"hook_event_name": event, "cwd": where}
     if tool is not None:
         fields["tool_name"] = tool
@@ -268,6 +268,8 @@ def run_handback_guard(
         fields["tool_input"] = tool_input
     if agent_id is not None:
         fields["agent_id"] = agent_id
+    if agent_type is not None:
+        fields["agent_type"] = agent_type
     flags = () if agent_id is None else ("--agent-scoped",)
     r = run_task(tmp, "handback-guard", *flags, stdin=json.dumps(fields))
     if r.returncode != 0:

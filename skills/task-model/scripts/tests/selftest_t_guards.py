@@ -994,6 +994,25 @@ def test_handback_guard_deny_once() -> None:
         check("SubagentHandback の口も未拒否なら deny する",
               out is not None and out["hookSpecificOutput"].get("permissionDecision") == "deny", str(out))
 
+        def reason(agent_id: str, agent_type: str | None) -> str:
+            _send_edit(tmp, wt1, agent_id)
+            out = run_handback_guard(
+                tmp, wt1, "PreToolUse", "SubagentHandback", body="終わった", agent_id=agent_id, agent_type=agent_type
+            )
+            specific = out["hookSpecificOutput"] if out is not None else {}
+            assert specific.get("permissionDecision") == "deny", str(out)
+            return specific["permissionDecisionReason"]
+
+        moved_out = "作業ツリーの外"
+        implementer = reason("a-impl", "tsukumo-workflow:implementer")
+        check("implementer の拒否文は実装の手だけを言う",
+              all(w in implementer for w in ("tw verify", "tw step", "tw pause")) and moved_out not in implementer,
+              implementer)
+        for agent_id, agent_type in (("a-gp", "general-purpose"), ("a-poteto", "pstack:poteto-agent"), ("a-none", None)):
+            unknown = reason(agent_id, agent_type)
+            check(f"役の分からない拒否文は実装の手と移す手の両方を言う（{agent_type}）",
+                  "tw verify" in unknown and "tw pause" in unknown and moved_out in unknown, unknown)
+
         def long_handbacks() -> int:
             return sum(row["event"] == "long-handback" for row in flow_rows(wt1))
 

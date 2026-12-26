@@ -21,6 +21,7 @@ import stamps
 import ship
 import taskfile
 import tw_base
+import tw_brief
 import tw_edit
 import tw_plan
 import tw_verify
@@ -291,11 +292,15 @@ def _structure_section_problem(body: str) -> tuple[str, str] | None:
     return rule, f"{STRUCTURE_HEADING} の節の{bad}行目が形に合わない"
 
 
-def handback_notice(where: str, body: str | None = None, denying: bool = False) -> tuple[tuple[str, ...], str] | None:
+def handback_notice(
+    where: str, body: str | None = None, denying: bool = False, role: str | None = None
+) -> tuple[tuple[str, ...], str] | None:
     """`where` の作業ツリーから委譲先が返すときに知らせる `(規則のキーのタプル, 文)`。知らせることが無ければ `None`。
 
     拒否するかは呼び手の `handback_guard.decide` が決める（`PLAN_OR_VERIFY_MISSING` だけ）。`denying` はその返却を拒否するかで、
     `PLAN_OR_VERIFY_MISSING` の文を拒否と通過で分ける。ほかの規則のキーの文はいつも通過の文。
+    `role`（`agent_type` の最後の `:` より後ろ）が `implementer` なら次の一手は実装の手順、ほか（`None` を含む）は
+    依頼が書き換えを求めたかで分けた2つの手（役の分からない委譲先の文）。
     複数に当たれば規則のキーはタプルに並べ、文は ` / ` でつなぐ。
     `PLAN_OR_VERIFY_MISSING`（作業のある返却で計画か検証が欠けた。ほかの規則のキーは見ずにこれだけを返す。欠けたまま通れば、止めるのはレビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`）と、
     `FRICTION_LOG_MISSING`（作業のある返却の本文、途中のフェーズも含めて `friction log:` で始まる箇条が1行も無い。friction は missing として扱う。
@@ -352,13 +357,24 @@ def handback_notice(where: str, body: str | None = None, denying: bool = False) 
         if denying
         else "この返却は拒まれずに通ったが、レビューの tw accept が NOT_VERIFIED で止める。"
     )
-    return (hook_rules.PLAN_OR_VERIFY_MISSING,), (
-        f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返された"
-        f"（{' / '.join(gaps)}）。{outcome}"
-        f"次の一手は、## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
+    implement_steps = (
+        f"## やること が無ければ tw edit <ID> --section 'やること' --body-file - で書き、"
         f"tw verify を通す（作業先が別のリポジトリなら、コミットのあとに作業先の作業ツリーで打つ）。"
         f"最後でないフェーズを済ませたなら tw step <ID> <フェーズの番号>、判断が要って止めたとき・計画を作業の後に書いたときは tw pause を打つ"
         f"（並列のフェーズの担当は tw pause <ID> <フェーズの番号>。tw step・tw pause は着手した作業ツリーで打つ。打ったあとに中身を変えたら打ち直す）"
+    )
+    if role == tw_brief.ROLE_IMPLEMENTER:
+        next_step = f"次の一手は、{implement_steps}"
+    else:
+        next_step = (
+            "依頼が打たないと言ったコマンドは打たない。次の一手は依頼で分かれる。"
+            f"依頼が作業ツリーかタスクの作業先の書き換えを求めた（実装・直し）なら、{implement_steps}"
+            "求めていない（調べもの・下書き・検証）なら、自分が新しく作ったファイルは作業ツリーの外（/tmp/<名前>/）へ移し、"
+            "既存のファイルの書き換えは戻さずにファイル名を、どちらも報告に書いて返し直す（ほかの変更には触れない。消す・git restore で戻すことはしない）"
+        )
+    return (hook_rules.PLAN_OR_VERIFY_MISSING,), (
+        f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返された"
+        f"（{' / '.join(gaps)}）。{outcome}{next_step}"
     )
 
 
@@ -398,7 +414,7 @@ def _handback_gaps(
             gaps.append(verify_line if tree == toplevel else f"{verify_line}（{tree}）")
         elif plan_ok and verify_line.startswith("VERIFIED_SAME") and _skipped_steps(toplevel, tree, task_id):
             gaps.append(
-                f"フェーズの記録が無い。渡されたフェーズだけを進めて tw step {task_id} <フェーズの番号> を打って返す"
+                f"フェーズの記録が無い。最後でないフェーズを済ませるたびに tw step {task_id} <フェーズの番号> を打つ（済ませたフェーズの分を打ってから返す）"
                 + ("" if tree == toplevel else f"（{tree}）")
             )
         elif last_stage is not None and verify_line.startswith("VERIFIED_SAME"):
