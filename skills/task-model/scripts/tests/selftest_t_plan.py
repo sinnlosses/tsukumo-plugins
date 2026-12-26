@@ -874,8 +874,36 @@ def test_lanes_command() -> None:
         check("候補が無ければ LANES 0 0 2・終了コード0", r.returncode == 0 and r.stdout == "LANES\t0\t0\t2\n", r.stdout + r.stderr)
 
 
+def test_lanes_epic() -> None:
+    say("task.py lanes --epic: そのエピックの子だけを候補にし、エピックでない ID は終了コード2")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(tmp, extra='lanes = "2"\n')
+        for n in range(1, 4):
+            body = task_body([("書く", "x")], [f"f{n}.py"])
+            commit_task(main_path, taskfile.Task(f"T-10{n}", f"並行 {n}", "todo", "sonnet", "Y", (), body))
+        made = [run_task(wt1, "epic", "new", "--summary", title).stdout.split("\t") for title in ("束ね", "空の束")]
+        epic, empty = (fields[1].strip() for fields in made)
+        for task_id in ("T-102", "T-103"):
+            r = run_task(wt1, "edit", task_id, "--epic", epic)
+            check(f"足場の edit --epic が通る（{task_id}）", r.returncode == 0, r.stdout + r.stderr)
+
+        r = run_task(wt1, "lanes", "--epic", epic)
+        check("--epic の PICK は子だけで、子でないタスクは SKIP にも出ない", r.returncode == 0
+              and r.stdout.splitlines() == ["PICK\tT-102\t並行 2", "PICK\tT-103\t並行 3", "LANES\t2\t0\t2"],
+              r.stdout + r.stderr)
+        r = run_task(wt1, "lanes")
+        check("--epic の無い lanes はエピックによらず一覧の順", r.returncode == 0
+              and r.stdout.splitlines() == ["PICK\tT-101\t並行 1", "PICK\tT-102\t並行 2", "LANES\t2\t0\t2"],
+              r.stdout + r.stderr)
+        r = run_task(wt1, "lanes", "--epic", "T-101")
+        check("--epic にタスクの ID は終了コード2", r.returncode == 2 and r.stdout == "", r.stdout + r.stderr)
+        r = run_task(wt1, "lanes", "--epic", empty)
+        check("子の無いエピックは LANES 0 0 2", r.returncode == 0 and r.stdout == "LANES\t0\t0\t2\n", r.stdout + r.stderr)
+
+
 TESTS = (
     test_lanes_command,
+    test_lanes_epic,
     test_lanes_pick,
     test_work_repo_name,
     test_warn_red_step,

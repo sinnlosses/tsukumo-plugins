@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 import beads
@@ -65,13 +66,21 @@ def _reason(
     return None
 
 
-def cmd_lanes(toplevel: str) -> None:
-    """並行にできる組を `PICK`・`SKIP`、最後に `LANES` で出す。設定の `lanes` が 1 なら `LANES_OFF` だけ。終了コードはいつも0。"""
+def cmd_lanes(toplevel: str, epic: str | None = None) -> None:
+    """並行にできる組を `PICK`・`SKIP`、最後に `LANES` で出す。設定の `lanes` が 1 なら `LANES_OFF` だけ。
+
+    `epic` を渡すと候補をそのエピックの子だけにする（進行中のレーンは全部数える）。エピックでない ID は終了コード2。
+    """
     config = layout.read_config(toplevel)
     if config.lanes <= 1:
         print("LANES_OFF")
         return
+    if epic is not None:
+        epic = beads.to_task_id(tw_base.bd_task_id(epic))
     snap = tw_base.beads_snapshot(toplevel)
+    if epic is not None and epic not in snap.epics:
+        print(f"usage: {epic} はエピックでない", file=sys.stderr)
+        raise SystemExit(2)
     active = lanes.lanes_of_origin(toplevel, toplevel)
     active_files = [
         (lane.task_id, taskfile.plan_files(beads.issue_body(snap.issues[lane.task_id]))[0])
@@ -83,6 +92,8 @@ def cmd_lanes(toplevel: str) -> None:
         order = sorted(snap.tasks, key=lambda tid: (tw_status.priority_rank(snap.tasks[tid]), beads.sort_key(tid)))
         for tid in order:
             t = snap.tasks[tid]
+            if epic is not None and t.epic != epic:
+                continue
             if t.status != "todo" or t.loopable != "Y" or tw_base.readiness(t, snap.tasks, snap.claims) != "READY":
                 continue
             body = beads.issue_body(snap.issues[tid])

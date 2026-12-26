@@ -183,7 +183,7 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
     ),
     "lanes": (
         "並行に進めてよいタスクの組を返す（読むだけで着手しない）。",
-        r"""設定の `lanes` が 1（既定）なら候補を読まず `LANES_OFF` だけを出す。そうでなければ、着手できて `loopable` が Y のタスクを一覧の順に見て、次の全部を満たすものを選ぶ: 着手の流れが `script`・本文に `### 作業先` が無い・`### 名指すファイル` が1件以上ある・`再開` の引き継ぎが無い・名指すファイルが選んだタスクと、この作業ツリーを起点に進行中のレーンのタスクのどれとも重ならない。選ぶ数は `lanes` から進行中のレーンの数を引いた値まで
+        r"""設定の `lanes` が 1（既定）なら候補を読まず `LANES_OFF` だけを出す。そうでなければ、着手できて `loopable` が Y のタスクを一覧の順に見て、次の全部を満たすものを選ぶ: 着手の流れが `script`・本文に `### 作業先` が無い・`### 名指すファイル` が1件以上ある・`再開` の引き継ぎが無い・名指すファイルが選んだタスクと、この作業ツリーを起点に進行中のレーンのタスクのどれとも重ならない。選ぶ数は `lanes` から進行中のレーンの数を引いた値まで。`--epic <ID>` を付けると候補をそのエピックの子だけにする（進行中のレーンはエピックによらず全部数える。外した子でないタスクは `SKIP` に出さない。エピックでない ID は終了コード2。`LANES_OFF` のときは ID を見ない）
 
 出力: `PICK\tT-xxx\t<summary>`（選んだ）・`SKIP\tT-xxx\t<理由>`（外した。理由は `flow`・`work-repo`・`no-files`・`resume`・`overlap:<相手のID>`）・最後に `LANES\t<選んだ数>\t<進行中の数>\t<lanes>`。終了コードは候補が無くてもいつも0""",
     ),
@@ -484,7 +484,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_lap.add_argument("stage")
     p_lap.add_argument("edge", nargs="?", default=None)
     sub.add_parser("loop-check")
-    sub.add_parser("lanes")
+    p_lanes = sub.add_parser("lanes")
+    p_lanes.add_argument("--epic", default=None)
     p_relay = sub.add_parser("relay")
     p_relay.add_argument("task_id")
     p_relay.add_argument("key", nargs="?", default=None)
@@ -745,7 +746,7 @@ def _run(toplevel: str, args: argparse.Namespace) -> None:
         elif args.command == "loop-check":
             tw_loop.cmd_loop_check(toplevel)
         elif args.command == "lanes":
-            tw_lanes.cmd_lanes(toplevel)
+            tw_lanes.cmd_lanes(toplevel, args.epic)
         elif args.command == "relay":
             tw_relay.cmd_relay(toplevel, args.task_id, args.key, args.body_file)
         elif args.command == "flow-result":
