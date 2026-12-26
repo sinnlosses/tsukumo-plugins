@@ -63,7 +63,7 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 | `handback-guard [--agent-scoped]` | hook が呼ぶ（手で打たない）。計画・検証の欠けた返却は agent ごとに1回だけ拒否し、ほかは知らせる。下の「hook の関門」節 | 拒否は `PreToolUse` の `permissionDecision: "deny"`、知らせは `additionalContext` の JSON 1行。無ければ何も出さない。本文が約2,000トークン超なら `flow/` に `long-handback`（`tw metrics` の `long_handback`） |
 | `ask-guard` | hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ deny の JSON 1行（理由はタスクIDと次の一手）。通すときは何も出さない |
 | `lap-hook` | hook が呼ぶ（手で打たない）。フェーズの頭と終わりと、歩数が100超の委譲の `long-delegation`（`tw metrics` の `long_delegation`）を書く記録で、拒まない（下の lap の段落） | 何も出さない |
-| `added-line-hook [--agent-scoped]` | hook が呼ぶ（手で打たない）。サブエージェントが足したコメントの行と言い切りの行を編集の直後に知らせ、拒まない（`hook-rationale.md`） | 知らせる行があるときだけ `additionalContext` の JSON 1行 |
+| `added-line-hook [--agent-scoped]` | hook が呼ぶ（手で打たない）。サブエージェントが足したコメントの行と言い切りの行、コードから消えた名前を指すコメント・`.md` の行を編集の直後に知らせ、拒まない（`hook-rationale.md`） | 知らせる行があるときだけ `additionalContext` の JSON 1行 |
 | `accept-hook` | hook が呼ぶ。レビューの準備と締め（`hook-rationale.md`） | JSON |
 | `lane-hook` | hook が呼ぶ（手で打たない）。実行の agent の隔離の作業ツリーのパスを返す（下の「hook の関門」節） | `WorktreeCreate` はパスの1行だけ |
 | `ref-guard <state>` | git の `reference-transaction` hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ標準エラーに理由の1行と終了コード1（git の hook の取り決め）。通すときは何も出さず0 |

@@ -2207,6 +2207,72 @@ def test_added_line_hook_extract() -> None:
     check("判定の1問の字は comment-audit の SKILL.md の字と同じ", added_line_hook.COMMENT_QUESTION in question_source)
 
 
+def test_added_line_hook_gone() -> None:
+    say("task.py added-line-hook: コードから消えた識別子と、それを指すコメント・文書の行を取り出し、知らせの文にする")
+    with tempfile.TemporaryDirectory() as tmp:
+
+        def repo(name: str, files: dict[str, str]) -> str:
+            root = os.path.realpath(os.path.join(tmp, name))
+            os.makedirs(root)
+            git(root, "init", "-q")
+            for rel, content in files.items():
+                write(os.path.join(root, rel), content)
+            git(root, "add", "-A")
+            return root
+
+        def report(root: str, before: list[str], after: list[str], rel: str = "src/a.ts") -> list[str]:
+            """`rel` を `before` から `after` へ編集したときの知らせの行（見出しを含む）。候補の指し先が無ければ空。"""
+            edited = os.path.join(root, rel)
+            write(edited, "\n".join(after) + "\n")
+            lines = "\n".join([*after, ""]).split("\n")
+            response = _tool_response(before, after)
+            names = added_line_hook.gone_names(response, lines, os.path.splitext(rel)[1])
+            added = added_line_hook.added_numbers(response, lines)
+            found = added_line_hook.pointers(root, names, edited, added) if names else []
+            return added_line_hook.gone_notice(found).splitlines() if found else []
+
+        before = ["const oldName = 1;", "const keep = 2;"]
+        after = ["const keep = 2;"]
+        pointing = {"src/b.ts": "// oldName を使う\nexport {};\n", "docs/a.md": "`oldName` の説明\n"}
+        root = repo("remain", {"src/a.ts": "\n".join(before) + "\n", **pointing})
+        out = report(root, before, after)
+        check("名前がコードの行から消え、別ファイルのコメントと .md に残れば、両方を path:行 で出す",
+              out[1:] == [f"{os.path.join(root, 'docs/a.md')}:1\toldName", f"{os.path.join(root, 'src/b.ts')}:1\toldName"],
+              repr(out))
+
+        root = repo("kept", {**pointing, "src/c.ts": "use(oldName);\n"})
+        check("同じ名前が別のコードの行に残れば出さない", report(root, before, after) == [])
+        root = repo("untracked", pointing)
+        write(os.path.join(root, "src", "new.ts"), "use(oldName);\n")
+        check("未追跡の新規ファイルのコードの行に残っても出さない", report(root, before, after) == [])
+
+        root = repo("records", {"docs/history/a.md": "oldName\n", "docs/research/b.ts": "// oldName\n", "c.json": '{"oldName": 1}\n'})
+        check("残りが docs/history/・docs/research/・.json の行だけなら出さない", report(root, before, after) == [])
+
+        root = repo("candidates", {"docs/a.md": "onlyComment と plain と oldName と deepName の説明\n"})
+        block = ["/*", " a", " b", " c", " d", " deepName", " */", "const keep = 2;"]
+        for label, old, new, rel in (
+            ("消えたのがコメントの行の中の名前だけ", ["// onlyComment", *after], after, "src/a.ts"),
+            ("差分の外で始まる複数行コメントの中の名前だけ", block, [*block[:5], *block[6:]], "src/a.ts"),
+            ("形が当たらない1語", ["const plain = 1;", *after], after, "src/a.ts"),
+            ("行を書き換えて名前は残る", before, ["const oldName = 3;", *after], "src/a.ts"),
+            ("拡張子が表に無いファイルの編集", before, after, "src/a.md"),
+        ):
+            out = report(root, old, new, rel)
+            check(f"{label}なら出さない", out == [], repr(out))
+        check("新規の Write は候補を持たない",
+              added_line_hook.gone_names(_tool_response(None, after), after, ".ts") == set())
+
+        many = "".join(f"- {i} 本目の manyName\n" for i in range(5))
+        root = repo("limit", {"docs/a.md": many, "docs/z.md": "rareName の説明\nrareName と manyName\n"})
+        out = report(root, ["const manyName = rareName;"], ["const x = 1;"])
+        a_md, z_md = os.path.join(root, "docs/a.md"), os.path.join(root, "docs/z.md")
+        check("指す行の少ない名前から並べ、同じ行は1回で5行まで出し、残りを「ほか n 行」にする",
+              out[1:] == [f"{z_md}:1\trareName", f"{z_md}:2\trareName",
+                          *(f"{a_md}:{i}\tmanyName" for i in (1, 2, 3)), "ほか 2 行"],
+              repr(out))
+
+
 @weight(6)
 def test_added_line_hook() -> None:
     say("task.py added-line-hook: 着手中の作業ツリーでサブエージェントが足した行を、拒まずに1回だけ知らせる")
@@ -2274,8 +2340,19 @@ def test_added_line_hook() -> None:
         ):
             check(f"{label}入力は、何も出さず終了コード0", output(payload) == "")
         check("崩していない同じ入力なら出す", numbered(output(fresh)) == ["1\t// 未出"])
+        write(os.path.join(wt1, "ref.md"), "`goneName` の説明\n")
+        renamed = _post_edit(wt1, source, ["const goneName = 1;", *code], code)
+        found = numbered(output(renamed))
+        check("名前を消した Edit は、指す行を path:行 で知らせる", found == ["ref.md:1\tgoneName"], repr(found))
+        check("同じ agent の2回目は、消えた名前の指す行を出さない", output(renamed) == "")
+        both = _post_edit(wt1, source, ["const goneName = 1;", *code], ["// 両方", *code])
+        found = numbered(output(both, "a-2"))
+        check("足した行の知らせと消えた名前の知らせを1回で出す", found == ["1\t// 両方", "ref.md:1\tgoneName"], repr(found))
+        write(os.path.join(wt2, "ref.md"), "`goneName` の説明\n")
+        check("着手の無い作業ツリーでは、名前を消しても出さない",
+              output(_post_edit(wt2, os.path.join(wt2, "a.ts"), ["const goneName = 1;", *code], code)) == "")
         shown_dir = os.path.join(stamps.worktree_state_dir(wt1), ledger.AGENT_SHOWN_DIR_NAME)
-        marks = "".join(open(os.path.join(shown_dir, name), encoding="utf-8").read() for name in sorted(os.listdir(shown_dir)))
+        marks ="".join(open(os.path.join(shown_dir, name), encoding="utf-8").read() for name in sorted(os.listdir(shown_dir)))
         check("印に行の字を残さない", sorted(os.listdir(shown_dir)) == ["a-1", "a-2"] and re.fullmatch(r"([0-9a-f]{40}\n)+", marks) is not None, marks)
         run_task(wt1, "release", "T-100")
         check("release で着手の記録が消えると、出した印も消える", not os.path.exists(shown_dir))
@@ -2284,6 +2361,7 @@ def test_added_line_hook() -> None:
 TESTS = (
     test_added_line_hook,
     test_added_line_hook_extract,
+    test_added_line_hook_gone,
     test_lane_hook_create,
     test_lane_hook_stop,
     test_commit_guard_acceptor,

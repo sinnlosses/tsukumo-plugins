@@ -82,7 +82,7 @@ log-only の行は拒否の数から外れる（`tw metrics --rules` は log-onl
 
 #### `added-line-hook` の知らせ
 
-サブエージェントの `Edit`・`Write` の `PostToolUse` で、足したコメントの行と言い切りの行を `hookSpecificOutput.additionalContext` で知らせる。仕様の正典は `tw added-line-hook --help`。
+サブエージェントの `Edit`・`Write` の `PostToolUse` で、足したコメントの行と言い切りの行、およびコードから消えた名前を指す行を `hookSpecificOutput.additionalContext` で知らせる。仕様の正典は `tw added-line-hook --help`。
 
 - 確かめた範囲（2026-12-26、Claude Code 2.1.358）: ワークフローの agent は `PostToolUse` の `additionalContext` を読める。手順は、呼び出しごとに乱数の目印を返す試し用の hook を `claude -p --setting-sources project --settings <設定> --allowedTools "Workflow,Write,Edit,Read"` に渡し、agent 1つのワークフローに `Write`（新規）・`Edit`・`Write`（上書き）を1回ずつさせ、見えた目印を `StructuredOutput` で返させる。結果は、返った目印3件が hook の記録と順番まで一致した。
 - 同じ実行で見た入力の形: `agent_id` があり、`agent_type` は `workflow-subagent`。`tool_response` は、新規の `Write` が `type: "create"`・`originalFile` が null・`structuredPatch` が空、上書きの `Write` が `type: "update"`、`Edit` は `type` が無く、後の2つは `structuredPatch` に1要素（キーは `oldStart`・`oldLines`・`newStart`・`newLines`・`lines`）。
@@ -93,3 +93,7 @@ log-only の行は拒否の数から外れる（`tw metrics --rules` は log-onl
 - 行の字を編集後のファイルから読む理由: 差分の字は、同じ編集で走る整形の hook が行をずらすと実物と合わない。番号の行の字が差分と違えば、その行は出さない。
 - 制限: Python の docstring とコードの行末のコメントは、コメントの行に数えない（コメントの監査のスキルの数え方と同じ）。言い切りの語は並びの固定の一覧で、否定や引用の中の語も拾う。同じファイルの中で動かした行も、足した行として出る。
 - 所要（2026-12-26、`Edit` 1回あたり、`handback-guard` と交互に各30回の中央値）: 作業先が同じリポジトリなら 116ms で `handback-guard` は 139ms、別のリポジトリなら 264ms で 317ms。当たる行が無ければ git も `bd` も打たず、89ms と 94ms。差は子プロセスの数（同じリポジトリで git 3回と6回、別のリポジトリで git 7回と12回・`bd` はどちらも1回）。
+- 消えた名前の対象: 5字以上で、小文字の直後の大文字か `_`・`-` を含む識別子。ありふれた1語は、指す行がその名前のことを言っているとは限らないので外す。指す行は5行まで。
+- 消えた名前の `git grep` は、識別子がコードの行から消えた編集でだけ打つ。
+- 消えた名前の制限: 文字列の中と、コードの行末のコメントはコードの行に数えるので、そこに残る名前は出ない。移し先を後で書く移動は、書く前の知らせに一度出る。
+- 消えた名前を足したあとの所要（2026-12-26、同じリポジトリで追跡ファイル約180本の一時のリポジトリ、`Edit` 1回あたり各30回の中央値）: 名前が消えて指す行を出す入力は 178ms、消えず当たる行も無い入力は 121ms。`git grep` だけは、追跡ファイル6938本の tsukumo で中央値 73ms（10回）。

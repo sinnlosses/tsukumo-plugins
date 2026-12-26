@@ -326,10 +326,10 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
 出力: 何も出さない（`SubagentStart` の stdout は委譲先の文脈に入りうる）。終了コードはいつも0。読めない入力も何もせずに通す""",
     ),
     "added-line-hook": (
-        "Claude Code の hook から呼ばれ、サブエージェントが足したコメントの行と言い切りの行を編集の直後に知らせる。手で打たない。",
-        r"""Claude Code の hook（plugin の `hooks/hooks.json` の matcher `Edit|Write` の `PostToolUse`。殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` 越しに呼ぶ）から呼ばれる。関門ではなく知らせで、何も拒まない。入力に `agent_id` があり、`cwd` の作業ツリーに `.tw/local/task-open-claims/` の記録があり、書き先がその作業ツリーかタスクの作業先の中のときだけ、足した行のうち次の行を知らせる: コメントの行（拡張子の表は `comment_lines.py` の `LINE_MARKS`。Python の docstring とコードの行末のコメントは数えない）と、言い切りの語（`added_line_hook.py` の `CLAIM_WORDS`）を含む `.md` の行。字も数字も無い行と、パスが `docs/history/`・`docs/research/` の下のファイルは出さない。足した行は `tool_response` の `structuredPatch`（新規の `Write` は全行）で決め、編集後のファイルの同じ番号の行と字が違えば出さない。同じ行（ファイルの絶対パスと、前後の空白を除いた字）は `agent_id` ごとに1回だけ出し、出した印を `.tw/local/task-agent-shown-lines/<agent_id>` に sha1 で残す（着手の記録が無くなると消える）。1回に出すのは 20 行、1行は 160 字まで
+        "Claude Code の hook から呼ばれ、サブエージェントが足したコメントの行と言い切りの行、コードから消えた名前を指す行を編集の直後に知らせる。手で打たない。",
+        r"""Claude Code の hook（plugin の `hooks/hooks.json` の matcher `Edit|Write` の `PostToolUse`。殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` 越しに呼ぶ）から呼ばれる。関門ではなく知らせで、何も拒まない。入力に `agent_id` があり、`cwd` の作業ツリーに `.tw/local/task-open-claims/` の記録があり、書き先がその作業ツリーかタスクの作業先の中のときだけ、次の2つを知らせる。1つ目は足した行のうち次の行:コメントの行（拡張子の表は `comment_lines.py` の `LINE_MARKS`。Python の docstring とコードの行末のコメントは数えない）と、言い切りの語（`added_line_hook.py` の `CLAIM_WORDS`）を含む `.md` の行。字も数字も無い行と、パスが `docs/history/`・`docs/research/` の下のファイルは出さない。足した行は `tool_response` の `structuredPatch`（新規の `Write` は全行）で決め、編集後のファイルの同じ番号の行と字が違えば出さない。同じ行（ファイルの絶対パスと、前後の空白を除いた字）は `agent_id` ごとに1回だけ出し、出した印を `.tw/local/task-agent-shown-lines/<agent_id>` に sha1 で残す（着手の記録が無くなると消える）。1回に出すのは 20 行、1行は 160 字まで。2つ目は、この編集でコードの行から消えた識別子（5字以上で、小文字の直後の大文字か `_`・`-` を含むもの）を指すコメントの行と `.md` の行。編集したファイルの拡張子が `LINE_MARKS` に無い編集と新規の `Write` は対象外。指す行は、書き先の git リポジトリを `git grep --untracked`（`docs/history/`・`docs/research/`・`*.json` を除く）で探し、コードの行にまだ残る名前は丸ごと除く。指す行の少ない名前から並べ、同じ行は1回で 5 行まで出し、超えた分は `ほか n 行` にする。同じ名前と行（名前・ファイルの絶対パス・前後の空白を除いた字）は `agent_id` ごとに1回だけ出す
 
-出力: 知らせる行があるときだけ `hookSpecificOutput.additionalContext` の JSON 1行（ファイルのパス・`<行>\t<字>`・コメントの判定の1問・言い切りの行の裏づけの1文）。終了コードはいつも0。読めない入力も何も出さずに通す""",
+出力: 知らせる行があるときだけ `hookSpecificOutput.additionalContext` の JSON 1行（足した行はファイルのパス・`<行>\t<字>`・コメントの判定の1問・言い切りの行の裏づけの1文。消えた名前は見出しと `<パス>:<行>\t<名前>`。両方あれば改行でつなぐ）。終了コードはいつも0。読めない入力も何も出さずに通す""",
     ),
     "accept-hook": (
         "Claude Code の hook から呼ばれ、レビュー役（`acceptor`）の起動の前にレビューの準備を、停止で締めを打つ。手で打たない。",
