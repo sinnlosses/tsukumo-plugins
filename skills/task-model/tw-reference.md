@@ -5,6 +5,18 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 出力は常に stdout の TSV で、1行目の先頭語が種類。
 表は「いつ打つか」と出力の先頭語だけを持ち、引数・内部の動き・例外・出力の列は `tw <サブコマンド> --help` が持つ。
 
+**目次**
+
+- サブコマンドの表（この節の下の表）: 用途の群ごとに名前を並べる。1行だけ読むときは行頭の名前で grep -n を引く。
+  - 読むだけで見る: `status`・`show`・`find`・`plan-check`・`plan-phases`・`verify-check`・`metrics`・`config`・`config-doctor`・`lanes`
+  - 登録と編集: `new`・`adopt`・`edit`・`hold`
+  - 設定を書く: `config set`
+  - 着手から送りまで: `claim`・`release`・`step`・`pause`・`verify`・`accept`・`brief`・`relay`・`flow-result`・`lap`・`done`・`finish`・`ship`・`land`・`loop-check`
+  - トラッカー: `sync`・`backup`・`jira-closed`
+  - hook が呼ぶ（手で打たない）: `commit-guard`・`handback-guard`・`ask-guard`・`lap-hook`・`accept-hook`・`lane-hook`・`ref-guard`
+- 終了コードの表（「### 終了コード」の節）: 表と、`/loop` の続行・読み取り専用の `.git`・`config-doctor` の注記
+- hook の関門（「### hook の関門」の節）: 関門の表・拒否の記録・掛かる口・lap の表・hook の取り決め・落ちたときの扱い
+
 | サブコマンド | すること | 主な出力 |
 | --- | --- | --- |
 | `status [--all] [--check]` | 一覧と判定を読むだけで見るとき（`--check` は課題の形の判定） | 行 `id/status/…/summary/作業先`（末尾の作業先は無ければ `-`、summary は8列目のまま。階級順: 緊急高かつ重要高 → 緊急高 → 重要高 → 他、同じ階級は番号順）、`---` の後に `counts`・`ready`・`todo_loopable`・`stale`・`invalid`・`triage`・`CANDIDATE`（候補のドラフト。行と `counts` には出さない）・`jira_close`・`retrospect_due`。`--check` は `OK`・`INVALID` |
@@ -53,6 +65,8 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 | `accept-hook` | hook が呼ぶ。レビューの準備と締め（`hook-rationale.md`） | JSON |
 | `lane-hook` | hook が呼ぶ（手で打たない）。実行の agent の隔離の作業ツリーのパスを返す（下の「hook の関門」節） | `WorktreeCreate` はパスの1行だけ |
 | `ref-guard <state>` | git の `reference-transaction` hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ標準エラーに理由の1行と終了コード1（git の hook の取り決め）。通すときは何も出さず0 |
+
+### 終了コード
 
 | 終了コード | 先頭語 | 意味 | スキルがすること |
 | --- | --- | --- | --- |
