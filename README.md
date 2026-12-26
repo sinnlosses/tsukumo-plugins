@@ -102,7 +102,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 - レビューの道: レビュー役の起動で hook が `tw accept` を打ち、判定の行と依頼文を `additionalContext` で渡す。レビュー役は判定の行の最初の語を `acceptKind` に写して返す。
   `REVIEW` ならレビュー役は差分を読み、判定 `accept` で止まると hook が `tw accept --after-review` を打つ（`VERIFIED` でなければレビュー役を `reject` で返し直させる）。
   `SKIP`・`NOTHING`・`NO_RANGE` なら `tw accept` が `accept` を閉じているので締めは打たず、レビュー役は目視と材料だけを見る。`STOP` なら `stopped` で返す。差し戻しの上限は2回。
-  実装と直しの agent は、返す前に引き継ぎ `実装`・`直し` へ friction・ドラフト・規約の行と `- 画像: <パス>` の行を書く（`tw brief acceptor` が画像の欄に写す）
+  実装と直しの agent は、返す前に引き継ぎ `実装`・`直し` へ friction（`steps` に `retrospect` がある並びだけ）・ドラフト・規約の行と `- 画像: <パス>` の行を書く（`tw brief acceptor` が画像の欄に写す）
 - 範囲のフェーズの `phase_result`: レビューの分は、レビューより後ろで最初に走る agent（独自のフェーズか振り返り）が `step: "accept"` で
   `finished`（`acceptKind` が `SKIP`・`NOTHING`・`NO_RANGE` なら `skipped`）を1回呼ぶ。振り返りは振り返りの agent が位置の欄なしで `finished` を1回呼ぶ（tsukumo が agent のフェーズから補う）。
   実装役はフェーズごとに `impl-<n>` の `step` で呼ぶ。

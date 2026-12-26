@@ -23,6 +23,7 @@ import ship
 import taskfile
 import tw_base
 import tw_brief
+import tw_config
 import tw_edit
 import tw_plan
 import tw_verify
@@ -321,7 +322,7 @@ def handback_notice(
     複数に当たれば規則のキーはタプルに並べ、文は ` / ` でつなぐ。
     `PLAN_OR_VERIFY_MISSING`（作業のある返却で計画か検証が欠けた。ほかの規則のキーは見ずにこれだけを返す。欠けたまま通れば、止めるのはレビューの `tw accept` の `NOT_VERIFIED` と ship の `verify_before_ship`）と、
     `FRICTION_LOG_MISSING`（作業のある返却の本文、途中のフェーズも含めて `friction log:` で始まる箇条が1行も無い。friction は missing として扱う。
-    作業の無い返却と本文が読めない経路は対象外）と、構造の節が合わない次の4つ。
+    作業の無い返却と本文が読めない経路は対象外。設定の `steps` に `retrospect` があり、着手中のタスクのどれかが script 流のときだけ）と、構造の節が合わない次の4つ。
     `STRUCTURE_SECTION_MISSING`（節が無い）・`_EMPTY`（空）・`_NO_MARK`（形に合わない最初の行の頭が `+ `・`- `・`~ ` でない）・
     `_OTHER`（印はあるが、矢印の片側が空などエッジの形に合わない）。
 
@@ -348,7 +349,7 @@ def handback_notice(
     if not gaps:
         rules: list[str] = []
         notices: list[str] = []
-        if body is not None and worked and FRICTION_LOG_LINE.search(body) is None:
+        if body is not None and worked and FRICTION_LOG_LINE.search(body) is None and _retrospects(toplevel, claims):
             rules.append(hook_rules.FRICTION_LOG_MISSING)
             notices.append(
                 f"返却の本文に friction log の行が無い（着手の登録 {','.join(claims)}）。"
@@ -393,6 +394,20 @@ def handback_notice(
         f"着手の登録（{shown}）がある作業ツリー（{toplevel}）のタスクに作業があるのに、計画か検証が欠けたまま返された"
         f"（{' / '.join(gaps)}）。{outcome}{next_step}"
     )
+
+
+def _retrospects(toplevel: str, claims: list[str]) -> bool:
+    """friction log を読む振り返りが走るか。`steps` に `retrospect` があり、`claims` のどれかが script 流のとき真。"""
+    config = layout.read_config(toplevel)
+    if "retrospect" not in tw_config.script_steps(toplevel, config, []):
+        return False
+    for task_id in claims:
+        issue = beads.show(toplevel, beads.to_bd_id(task_id))
+        task = beads.to_task(issue)[0] if issue is not None else None
+        difficulty = task.difficulty if task is not None else None
+        if layout.resolve_task_flow(config.flow, difficulty) == layout.FLOW_SCRIPT:
+            return True
+    return False
 
 
 def _handback_gaps(

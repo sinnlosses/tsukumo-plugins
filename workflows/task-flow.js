@@ -36,13 +36,12 @@ const IMPLEMENT = {
     verifyPassed: { type: "boolean" },
     draftLines: { type: "array", items: { type: "string" } },
     stepLines: { type: "array", items: { type: "string" } },
-    frictionLines: { type: "array", items: { type: "string" } },
     unverifiedCriteria: { type: "array", items: { type: "integer" } },
     images: { type: "array", items: { type: "string" } },
     stopped: { type: "boolean" },
     reason: { type: "string" },
   },
-  required: ["changedFiles", "verifyCommand", "verifyResult", "verifyPassed", "stepLines", "frictionLines", "unverifiedCriteria", "stopped"],
+  required: ["changedFiles", "verifyCommand", "verifyResult", "verifyPassed", "stepLines", "unverifiedCriteria", "stopped"],
 }
 
 const UNVERIFIED_SENTENCE =
@@ -103,6 +102,15 @@ const findId = (match) => phaseIds.find(match)
 const implIds = phaseIds.filter((id) => id.startsWith("impl-"))
 const implCount = implIds.length
 const steps = Array.isArray(args.steps) ? args.steps : DEFAULT_STEPS
+// friction log を読むのは振り返りだけ
+const asksFriction = steps.includes("retrospect")
+const implementSchema = asksFriction
+  ? {
+      ...IMPLEMENT,
+      properties: { ...IMPLEMENT.properties, frictionLines: { type: "array", items: { type: "string" } } },
+      required: [...IMPLEMENT.required, "frictionLines"],
+    }
+  : IMPLEMENT
 const startAt = steps.includes(args.from) ? steps.indexOf(args.from) : 0
 const runs = (step) => steps.includes(step) && steps.indexOf(step) >= startAt
 const acceptAt = steps.indexOf("accept")
@@ -123,7 +131,7 @@ const COMMON =
 // レビュー役の起動の hook（tw accept-hook）が tw brief acceptor で読む引き継ぎ
 const relaySentence = (key) =>
   `返す直前に、着手した作業ツリーで \`tw relay ${taskId} ${key} --body-file -\` の標準入力（一時ファイルに書かない）へ、` +
-  "frictionLines・draftLines の行と、images の画像ごとに `- 画像: <絶対パス>` の行をそのまま書く。"
+  `${asksFriction ? "frictionLines・" : ""}draftLines の行と、images の画像ごとに \`- 画像: <絶対パス>\` の行をそのまま書く。`
 
 const ACCEPTOR_REQUEST =
   `タスク ${taskId} のレビュー役。起動時の文脈（hook が渡した追加の文脈）の1行目が判定の行、続く行が \`tw accept\` の出力と依頼文。依頼文に従って判定する。` +
@@ -171,13 +179,15 @@ const runImplement = async () => {
       "schema の stopped を true、reason に理由を入れて返す。" +
       `最後のフェーズのあと \`tw verify\` を打ち、打ったコマンド・結果の要点・通ったかを返す。` +
       "返す欄は schema のとおり。draftLines には委譲先の報告に書く `- ドラフト:` の行があれば入れる。" +
-      "frictionLines には、フェーズごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
-      `（1フェーズ1行。何も起きなかったフェーズは \`- 実装 フェーズ<n>: friction log: なし\`、起きたフェーズはそのフェーズの色つきの行）。` +
-      "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。空で返すと材料の friction は missing になる。" +
+      (asksFriction
+        ? "frictionLines には、フェーズごとに `tw brief implementer` の決まりの friction log の書き方で1行ずつ入れる" +
+          `（1フェーズ1行。何も起きなかったフェーズは \`- 実装 フェーズ<n>: friction log: なし\`、起きたフェーズはそのフェーズの色つきの行）。` +
+          "フェーズを skipped にしたときは、飛ばしたわけの1行を入れる。空で返すと材料の friction は missing になる。"
+        : "") +
       UNVERIFIED_SENTENCE +
       "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
       relaySentence("実装"),
-    { agentType: "tsukumo-workflow:implementer", schema: IMPLEMENT, label: "実装", phase: implementTitle, ...modelOpt, ...effortOpt, ...isolationOpt },
+    { agentType: "tsukumo-workflow:implementer", schema: implementSchema, label: "実装", phase: implementTitle, ...modelOpt, ...effortOpt, ...isolationOpt },
   )
   if (implement === null) {
     return { stopped: true, phase: "implement", reason: "agent が null を返した" }
@@ -256,11 +266,13 @@ const runAccept = async () => {
         "直したら `tw verify` を打つ。" +
         `別のリポジトリが作業先のときだけ、\`tw brief implementer ${taskId}\` が言う作業先の作業ツリーでコミットし、コミットのあとに \`tw verify\` を打つ。` +
         "打ったコマンド・結果の要点・通ったかを返す。" +
-        "frictionLines には、この直しで気づいた点を `- <色>: <何が起きたか>（<根拠の場所>）` で1行以上入れる（何も無ければ `- 直し: friction log: なし`）。" +
+        (asksFriction
+          ? "frictionLines には、この直しで気づいた点を `- <色>: <何が起きたか>（<根拠の場所>）` で1行以上入れる（何も無ければ `- 直し: friction log: なし`）。"
+          : "") +
         UNVERIFIED_SENTENCE +
         "画面や見た目を撮ったら、その画像の絶対パスを images に入れる。撮らなければ空配列。" +
         relaySentence("直し"),
-      { agentType: "tsukumo-workflow:implementer", schema: IMPLEMENT, label: `直し ${round}`, phase: acceptTitle, ...modelOpt, ...effortOpt, ...isolationOpt },
+      { agentType: "tsukumo-workflow:implementer", schema: implementSchema, label: `直し ${round}`, phase: acceptTitle, ...modelOpt, ...effortOpt, ...isolationOpt },
     )
     if (fix === null) {
       return { stopped: true, phase: "accept", reason: "直しの agent が null を返した" }

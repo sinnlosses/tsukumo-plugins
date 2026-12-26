@@ -1235,7 +1235,7 @@ def test_handback_guard_parallel_steps() -> None:
 def test_handback_guard_friction_log() -> None:
     say("task.py handback-guard: 作業のある返却の本文に friction log の行が無くても拒まず、log-only で記録する")
     with tempfile.TemporaryDirectory() as tmp:
-        main_path, wt1, _wt2 = make_repo(tmp, verify="`true`")
+        main_path, wt1, _wt2 = make_repo(tmp, verify="`true`", extra='steps = ["implement", "accept", "retrospect"]\n')
         commit_task(main_path, taskfile.Task("T-100", "友の記録", "todo", "sonnet", "Y", (), BODY))
         run_task(wt1, "claim", "T-100")
         run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n")
@@ -1271,6 +1271,49 @@ def test_handback_guard_friction_log() -> None:
               str(out))
         check("色つきの行がある本文も通す", passed(handback("終わった\n- 黄: 検証が1回落ちた（tw verify）\n")))
         check("SubagentStop には何も出さない", run_handback_guard(tmp, wt1, "SubagentStop", None) is None)
+
+
+def _friction_recorded(extra: str, difficulty: str) -> tuple[bool, str]:
+    """設定の続き `extra` と `difficulty` の足場で、friction log の行の無い返却が記録か知らせになったかと、その証拠。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, verify="`true`", extra=extra)
+        commit_task(main_path, taskfile.Task("T-100", "友の記録", "todo", difficulty, "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin="### 1. 書く\n")
+        write(os.path.join(wt1, "work.txt"), "x\n")
+        r = run_task(wt1, "verify")
+        out = run_handback_guard(tmp, wt1, "PreToolUse", "SubagentHandback", body="終わった\n")
+        d = os.path.join(gitinfo.git_common_dir(wt1), "hook-denials")
+        rows = [
+            line for name in (os.listdir(d) if os.path.isdir(d) else [])
+            for line in open(os.path.join(d, name), encoding="utf-8") if '"FRICTION_LOG_MISSING"' in line
+        ]
+        return bool(rows) or "friction" in str(out), f"verify={r.returncode} {r.stdout}{r.stderr} {out} {rows}"
+
+
+@weight(6)
+def test_handback_guard_friction_default_steps() -> None:
+    say("task.py handback-guard: steps を省いた設定では friction log の欠けを記録も知らせもしない")
+    recorded, detail = _friction_recorded("", "sonnet")
+    check("既定の並びは記録しない", not recorded, detail)
+
+
+@weight(6)
+def test_handback_guard_friction_pstack_flow() -> None:
+    say("task.py handback-guard: retrospect があっても pstack 流のタスクは friction log の欠けを記録しない")
+    retrospect = 'steps = ["implement", "accept", "retrospect"]\n'
+    recorded, detail = _friction_recorded(retrospect + 'flow = "pstack"\n', "sonnet")
+    check("flow = pstack は記録しない", not recorded, detail)
+
+
+@weight(6)
+def test_handback_guard_friction_by_difficulty() -> None:
+    say("task.py handback-guard: flow = by-difficulty は script 流になる difficulty のタスクだけ friction log の欠けを記録する")
+    extra = 'steps = ["implement", "accept", "retrospect"]\nflow = "by-difficulty"\n'
+    recorded, detail = _friction_recorded(extra, "opus")
+    check("opus は pstack 流で記録しない", not recorded, detail)
+    recorded, detail = _friction_recorded(extra, "sonnet")
+    check("sonnet は script 流で記録する", recorded, detail)
 
 
 @weight(18)
@@ -2093,6 +2136,9 @@ TESTS = (
     test_step_elapsed_output,
     test_handback_guard_skipped_steps,
     test_handback_guard_friction_log,
+    test_handback_guard_friction_default_steps,
+    test_handback_guard_friction_pstack_flow,
+    test_handback_guard_friction_by_difficulty,
     test_commit_guard,
     test_ask_guard,
     test_commit_guard_shell_edit,
