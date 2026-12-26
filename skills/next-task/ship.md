@@ -48,7 +48,7 @@
 
    | 出力 | すること |
    | --- | --- |
-   | `SHIPPED`・`NOTHING` | 完了。`kept=feature/T-xxx` が付いていたら、枝を消せなかったことを報告して人に委譲する（消さない）。続く行に `NOT_CLOSED`・`TRACKER\tFAILED`・`BACKUP\tFAILED` があれば、行を添えて報告する（送れてはいる。`TRACKER` は `tw sync` で打ち直せる） |
+   | `SHIPPED`・`NOTHING` | 完了。`kept=feature/T-xxx` が付いていたら、枝を消せなかったことを報告して人に委譲する（消さない）。続く行に `NOT_CLOSED`・`TRACKER\tFAILED`・`BACKUP\tFAILED` があれば、行を添えて報告する（送れてはいる。`TRACKER` は `tw sync` で打ち直せる）。`EPIC_CLOSED`・`EPIC_OPEN` の行は完了報告に写す（`completion-report.md`） |
    | それ以外 | `${CLAUDE_SKILL_DIR}/ship-stopped.md` の表に従う |
 
    `/loop` を続けるかは `${CLAUDE_SKILL_DIR}/completion-report.md` の「`/loop` の続行判断」で決める。push はしない。

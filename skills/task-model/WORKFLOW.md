@@ -422,7 +422,7 @@ frame が実装と合わず人が決め直すまで進められないタスク�
 エピックは Beads の型 `epic` の課題（`tw epic new`）で、本文・`difficulty`・`loopable` を持たず着手しない。
 タスクは子からの `parent-child` の依存で0か1つのエピックに属し、ID は変わらない（`tw new --epic`・`tw edit --epic <ID>|-`）。
 エピックでない ID・閉じたエピック・自分自身・依存の先のエピックは終了コード2、親が2つ以上は `INVALID`。
-親子は `dependencies` と着手可否に入れない。子が全部閉じても自動では閉じない。出力は tw-reference.md、保存先は TRACKER.md、採らなかった形は `tw-internals.md`「エピック」。
+親子は `dependencies` と着手可否に入れない。`tw ship` が最後の子を閉じたらエピックも閉じる。出力は tw-reference.md、保存先は TRACKER.md、採らなかった形は `tw-internals.md`「エピック」。
 
 ## マージ
 

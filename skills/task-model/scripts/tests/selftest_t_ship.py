@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import tempfile
 
+from selftest_body import task_body  # noqa: E402
 from selftest_support import RESULT_FULL, check, git, refuse_direct_run, say, weight, write  # noqa: E402
 import beads  # noqa: E402
 import fold  # noqa: E402
@@ -835,7 +837,74 @@ def test_ship_verify_failed_record() -> None:
             check(f"{label}: SENT の記録に rc・stages・tests は入らない", not ({"rc", "stages", "tests"} & set(sent)), repr(sent))
 
 
+def test_ship_closes_epic() -> None:
+    say("task.py ship: 送った子の親のエピックは、開いた子が無ければ閉じる（EPIC_CLOSED）。残れば EPIC_OPEN")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, branch="切らない")
+        for n in range(1, 8):
+            commit_task(main_path, taskfile.Task(f"T-10{n}", f"子 {n}", "todo", "sonnet", "Y", (), BODY))
+
+        def epic_new(title: str) -> str:
+            return run_task(wt1, "epic", "new", "--summary", title).stdout.split("\t")[1].strip()
+
+        def attach(task_id: str, epic_id: str) -> None:
+            r = run_task(wt1, "edit", task_id, "--epic", epic_id)
+            check(f"足場の edit --epic が通る（{task_id}）", r.returncode == 0, r.stdout + r.stderr)
+
+        def send(task_id: str) -> list[str]:
+            run_task(wt1, "claim", task_id)
+            _claim_work_and_done(wt1, task_id, task_id)
+            r = run_task(wt1, "ship")
+            check(f"{task_id} の ship が SHIPPED", r.returncode == 0 and r.stdout.startswith("SHIPPED\t"), r.stdout + r.stderr)
+            return [line for line in r.stdout.splitlines() if line.startswith(("EPIC_", "NOT_CLOSED"))]
+
+        def status_of(bd_id: str) -> str:
+            issue = beads.show(main_path, beads.to_bd_id(bd_id))
+            return issue.status if issue is not None else ""
+
+        epic, dropped_last = epic_new("束ね"), epic_new("見送りで終える")
+        for task_id in ("T-102", "T-103", "T-104"):
+            attach(task_id, epic)
+        attach("T-105", dropped_last)
+        r = run_task(wt1, "new", "--draft", "--summary", "草案の子", "--difficulty", "sonnet", "--loopable", "Y",
+                     "--epic", epic, "--body-file", "-", stdin=task_body([("書く", "x")], ["a.py"]))
+        draft = r.stdout.split("\t")[1].strip() if r.returncode == 0 else ""
+        check("足場のドラフトの子が作れる", r.returncode == 0, r.stdout + r.stderr)
+
+        check("エピックに属さないタスクを送ると EPIC_ の行は無い", send("T-101") == [])
+        lines = send("T-102")
+        check("開いた子が残れば EPIC_OPEN の残り/子の数（ドラフトの子も開いた子に数える）",
+              lines == [f"EPIC_OPEN\\t{epic}\\t3/4".replace("\\t", "\t")] and status_of(epic) == "open", str(lines))
+
+        def send_dropped(task_id: str) -> subprocess.CompletedProcess:
+            run_task(wt1, "claim", task_id)
+            run_task(wt1, "done", task_id, "--dropped", "--result-file", "-", stdin="見送る\n")
+            write(os.path.join(wt1, f"dropped{task_id}.txt"), "x")
+            git(wt1, "add", "-A")
+            git(wt1, "commit", "-q", "-m", f"{task_id}: 見送り")
+            return run_task(wt1, "ship")
+
+        r = send_dropped("T-103")
+        check("見送りで送っても EPIC_OPEN", f"EPIC_OPEN\t{epic}\t2/4" in r.stdout.splitlines(), r.stdout + r.stderr)
+        send("T-104")
+        r = run_task(wt1, "done", draft, "--dropped", "--result-file", "-", stdin="却下\n")
+        check("ドラフトの却下は ship を通らずエピックは開いたまま", r.returncode == 0 and status_of(epic) == "open",
+              r.stdout + r.stderr)
+
+        r = send_dropped("T-105")
+        check("最後の子を --dropped で送ると EPIC_CLOSED", f"EPIC_CLOSED\t{dropped_last}\t見送りで終える" in r.stdout.splitlines()
+              and status_of(dropped_last) == "closed", r.stdout + r.stderr)
+
+        attach("T-106", epic)
+        attach("T-107", epic)
+        send("T-106")
+        lines = send("T-107")
+        check("ほかの子が全部閉じていれば（dropped を含む）EPIC_CLOSED でエピックは closed",
+              lines == [f"EPIC_CLOSED\t{epic}\t束ね"] and status_of(epic) == "closed", str(lines))
+
+
 TESTS = (
+    test_ship_closes_epic,
     test_ship_verify_failed_record,
     test_full_cycle_on_master_repo,
     test_ship_forces_verify_after_verify_failed_without_new_rebase,

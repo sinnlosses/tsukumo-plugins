@@ -84,6 +84,8 @@ WORKFLOW.md から切り出した。`tw` の実装（`scripts/`）を直すと�
 所属は子の側の辺1本で持ち、`beads._issue` が `Issue.parents` に読み、`beads.to_task` が `Task.epic` に絞る。
 `tw show`・`tw claim` は `bd show` 1件で読むので、一覧でも1件でも同じ口で親2つの `INVALID` が見える。
 `bd` は2つ目の親・エピックでない親・閉じた親を拒まないので、`tw_base.epic_refusal` が `bd` を打つ前に見る。
+閉じるのは `tw ship` で、送った子の親だけを `bd close` する（`bd epic close-eligible` は ID で絞れず、条件を満たすエピックを全部閉じるので採らない）。
+ドラフトの却下（`tw_claim._close_draft`）のように `ship` を通らない閉じ方では、最後の子でもエピックは閉じない。
 
 採らなかった形:
 

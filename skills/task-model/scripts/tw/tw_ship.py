@@ -36,9 +36,10 @@ def cmd_ship(toplevel: str) -> None:
         # 4.4: 主ブランチを出している作業ツリーで起こしたときは送る段が無い。
         stamps.clear_verify_owed(cwd=toplevel)
         released, not_closed = _close_shipped(toplevel, from_claim_head=True)
+        epics = _close_epics(toplevel, released)
         after = _after_send(toplevel, released, "SHIPPED")
         print(f"SHIPPED\t{base}\t(送る段なし)\treleased={','.join(released) or '-'}")
-        tw_base.print_lines(not_closed + after)
+        tw_base.print_lines(not_closed + epics + after)
         return
 
     ahead = tw_base.run_git(toplevel, ["rev-list", "--count", f"{base}..HEAD"])
@@ -46,9 +47,10 @@ def cmd_ship(toplevel: str) -> None:
     if ahead_count == 0:
         stamps.clear_verify_owed(cwd=toplevel)
         released, not_closed = _close_shipped(toplevel)
+        epics = _close_epics(toplevel, released)
         after = _after_send(toplevel, released, "NOTHING")
         print(f"NOTHING\t({base} に無いコミットが無い)")
-        tw_base.print_lines(not_closed + after + _retire_lanes(toplevel, base, released))
+        tw_base.print_lines(not_closed + epics + after + _retire_lanes(toplevel, base, released))
         return
 
     worktrees = gitinfo.list_worktrees(cwd=toplevel)
@@ -110,6 +112,7 @@ def cmd_ship(toplevel: str) -> None:
         branch_note = _leave_feature_branch(toplevel, branch)
 
     released, not_closed = _close_shipped(toplevel, sent=(outcome.sent_from, outcome.sent_to))
+    epics = _close_epics(toplevel, released)
     after = _after_send(toplevel, released, "SHIPPED")
     submodule_lines = _sync_submodules(base_worktree.path) if base_worktree is not None else []
     new_base = tw_base.run_git(toplevel, ["rev-parse", base]).stdout.strip()
@@ -121,7 +124,7 @@ def cmd_ship(toplevel: str) -> None:
         f"\tverify={outcome.verify_state}{preship_note}\ttries={outcome.tries}\treleased={','.join(released) or '-'}"
         f"\t{branch_note}"
     )
-    tw_base.print_lines(submodule_lines + not_closed + after + _retire_lanes(toplevel, base, released))
+    tw_base.print_lines(submodule_lines + not_closed + epics + after + _retire_lanes(toplevel, base, released))
 
 
 def _retire_lanes(toplevel: str, base: str, released: list[str]) -> list[str]:
@@ -242,6 +245,36 @@ def _close_shipped(
         ledger.clear_open_claim(beads.to_task_id(issue.bd_id), cwd=toplevel)
         closed.append(beads.to_task_id(issue.bd_id))
     return closed, not_closed
+
+
+def _close_epics(toplevel: str, released: list[str]) -> list[str]:
+    """閉じたタスクの親のエピックを、開いた子が無ければ閉じる。`EPIC_CLOSED`・`EPIC_OPEN`・`NOT_CLOSED` の行を返す。
+
+    ドラフトの子も開いた子に数える。`_after_send` より前に呼び、閉じたことを同じ回でトラッカーへ送る。
+    """
+    if not released:
+        return []
+    issues = {issue.bd_id: issue for issue in beads.list_issues(toplevel)}
+    parents = dict.fromkeys(
+        parent for task_id in released if (child := issues.get(beads.to_bd_id(task_id))) for parent in child.parents
+    )
+    lines: list[str] = []
+    for bd_id in parents:
+        epic = issues.get(bd_id)
+        if epic is None or not beads.is_epic(epic) or epic.status == "closed":
+            continue
+        epic_id = beads.to_task_id(bd_id)
+        children = [issue for issue in issues.values() if bd_id in issue.parents]
+        rest = sum(issue.status != "closed" for issue in children)
+        if rest:
+            lines.append(f"EPIC_OPEN\t{epic_id}\t{rest}/{len(children)}")
+            continue
+        r = beads.run(toplevel, ["close", bd_id, "--reason", "done"], tw_base.actor(toplevel))
+        if r.returncode != 0:
+            lines.append(f"NOT_CLOSED\t{epic_id}\t{(r.stderr or r.stdout).strip()}")
+            continue
+        lines.append(f"EPIC_CLOSED\t{epic_id}\t{epic.title.strip()}")
+    return lines
 
 
 def _after_send(toplevel: str, released: list[str], result: str) -> list[str]:
