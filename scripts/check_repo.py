@@ -64,6 +64,7 @@ PLUGIN_HOOKS = (
     ("PreToolUse", "Edit|Write|NotebookEdit", ("--fail-closed", "handback-guard", "--agent-scoped")),
     ("PreToolUse", "SubagentHandback|StructuredOutput", ("handback-guard", "--agent-scoped")),
     ("PreToolUse", "AskUserQuestion", ("--fail-closed", "ask-guard")),
+    ("PostToolUse", "Edit|Write", ("added-line-hook", "--agent-scoped")),
     ("SubagentStop", "(^|:)acceptor$", ("accept-hook",)),
     ("SubagentStop", None, ("lap-hook",)),
     ("SubagentStart", "(^|:)(general-purpose|implementer|no-delegate|retrospector)$", ("lap-hook",)),
@@ -276,7 +277,7 @@ def check_tw_entry(names: list[str]) -> None:
             fail(f"{os.path.relpath(TW_TARGET, ROOT)} の1行目が #!/usr/bin/env python3 でない")
     long_form = re.compile(r"python3 [^\n`]*task-(workflow|model)/scripts/(tw/)?task\.py")
     old_abbrev = re.compile(
-        r"`task (status|new|claim|release|done|ship|finish|land|config|config-doctor|show|edit|plan-check|verify|verify-check|accept|pause|step|lap|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|ask-guard|lap-hook|ref-guard)[ `]"
+        r"`task (status|new|claim|release|done|ship|finish|land|config|config-doctor|show|edit|plan-check|verify|verify-check|accept|pause|step|lap|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|ask-guard|lap-hook|added-line-hook|ref-guard)[ `]"
     )
     for n in names:
         for md in markdown_files(n):

@@ -23,6 +23,7 @@ STATE_DIR_ENV = "TW_STATE_DIR"
 AGENT_WRITERS_DIR_NAME = "task-agent-writers"
 AGENT_TASKS_DIR_NAME = "task-agent-tasks"
 AGENT_DENIED_DIR_NAME = "task-agent-denied"
+AGENT_SHOWN_DIR_NAME = "task-agent-shown-lines"
 
 
 def ledger_root(cwd: str | None = None) -> str:
@@ -171,12 +172,12 @@ def mark_open_claim(task_id: str, cwd: str | None = None) -> None:
 
 
 def clear_open_claim(task_id: str, cwd: str | None = None) -> None:
-    """記録が1つも残らなければ、書いた印（`mark_agent_writer`）と返却を拒否した印（`mark_handback_denied`）も消す。"""
+    """記録が1つも残らなければ、サブエージェントごとの印（`AGENT_*_DIR_NAME`）も消す。"""
     path = os.path.join(stamps.worktree_state_dir(cwd), stamps.OPEN_CLAIMS_DIR_NAME, task_id)
     if os.path.exists(path):
         os.remove(path)
     if not open_claims(cwd):
-        for name in (AGENT_WRITERS_DIR_NAME, AGENT_TASKS_DIR_NAME, AGENT_DENIED_DIR_NAME):
+        for name in (AGENT_WRITERS_DIR_NAME, AGENT_TASKS_DIR_NAME, AGENT_DENIED_DIR_NAME, AGENT_SHOWN_DIR_NAME):
             shutil.rmtree(os.path.join(stamps.worktree_state_dir(cwd), name), ignore_errors=True)
 
 
@@ -231,3 +232,17 @@ def mark_handback_denied(agent_id: str, cwd: str | None = None) -> None:
 
 def is_handback_denied(agent_id: str, cwd: str | None = None) -> bool:
     return os.path.isfile(os.path.join(stamps.worktree_state_read_dir(cwd), AGENT_DENIED_DIR_NAME, agent_id))
+
+
+def take_unshown_lines(agent_id: str, keys: list[str], cwd: str | None = None) -> set[str]:
+    """`keys`（空白を含まない鍵）のうち、この `agent_id` にまだ出していないものを、出した印を残してから返す。
+
+    印を残せなければ例外を上げる。`agent_id` の条件は `mark_agent_writer` と同じ。
+    """
+    d = os.path.join(stamps.worktree_state_dir(cwd), AGENT_SHOWN_DIR_NAME)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, agent_id), "a+", encoding="utf-8") as f:
+        f.seek(0)
+        unshown = set(keys) - set(f.read().split())
+        f.writelines(f"{key}\n" for key in sorted(unshown))
+    return unshown

@@ -26,6 +26,14 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/tw-hook", "args": ["added-line-hook", "--agent-scoped"] }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "(^|:)acceptor$",

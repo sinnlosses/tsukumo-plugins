@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -14,7 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 from selftest_support import RESULT_FULL, RESULT_REQUIRED, check, git, git_env, refuse_direct_run, say, weight, write  # noqa: E402
 from selftest_body import task_body  # noqa: E402
 import accept_hook  # noqa: E402
-import beads  # noqa: E402
+import added_line_hook  # noqa: E402
+import beads # noqa: E402
 import commit_guard  # noqa: E402
 import gitinfo  # noqa: E402
 import handback_guard  # noqa: E402
@@ -724,8 +726,13 @@ def test_agent_scoped_guard() -> None:
                           for n in ("tsukumo-workflow:implementer", "tsukumo-workflow:no-delegate", "tsukumo-workflow:acceptor-x",
                                     "retrospector", "")),
               str(accept_hooks))
-        check("hooks/hooks.json は --agent-scoped 付きで commit-guard・handback-guard を呼ぶ hook を PLUGIN_HOOKS の数だけ持つ",
-              len(hooks) == sum("--agent-scoped" in args for _, _, args in expected_hooks) and all(a in ("commit-guard", "handback-guard") for a in (argv[-2] for argv in hooks)),
+        scoped_payloads = {
+            "commit-guard": commit,
+            "handback-guard": stop,
+            "added-line-hook": _post_edit(wt1, os.path.join(wt1, "commented.py"), ["x = 1"], ["# 理由", "x = 1"]),
+        }
+        check("hooks/hooks.json は --agent-scoped 付きで commit-guard・handback-guard・added-line-hook を呼ぶ hook を PLUGIN_HOOKS の数だけ持つ",
+              len(hooks) == sum("--agent-scoped" in args for _, _, args in expected_hooks) and all(argv[-2] in scoped_payloads for argv in hooks),
               str(all_hooks))
         check("hooks/hooks.json は Edit・Write・NotebookEdit の PreToolUse で handback-guard を呼ぶ",
               any(e == "PreToolUse" and m == "Edit|Write|NotebookEdit" and "handback-guard" in argv and "--agent-scoped" in argv
@@ -746,12 +753,11 @@ def test_agent_scoped_guard() -> None:
             check(f"hooks.json の {hook} は agent_type が無くても loopable: Y の記録で拒む",
                   r.returncode == 0 and '"deny"' in r.stdout, r.stdout + r.stderr)
         for hook in hooks:
-            fields = commit if "commit-guard" in hook else stop
-            for agent_id, refused in (("a-writer-1", True), (None, False)):
-                payload = {**fields, **({} if agent_id is None else {"agent_id": agent_id, "agent_type": "my-implementer"})}
+            for agent_id, speaks in (("a-writer-1", True), (None, False)):
+                payload = {**scoped_payloads[hook[-2]], **({} if agent_id is None else {"agent_id": agent_id, "agent_type": "my-implementer"})}
                 r = _run_hook(hook, payload, env)
-                check(f"hooks.json の {hook} は agent_id={agent_id} で{'拒む' if refused else '通す'}",
-                      r.returncode == 0 and (r.stdout != "") == refused, r.stdout + r.stderr)
+                check(f"hooks.json の {hook} は agent_id={agent_id} で{'拒むか知らせる' if speaks else '何も出さない'}",
+                      r.returncode == 0 and (r.stdout != "") == speaks, r.stdout + r.stderr)
         start_hook = next((argv for (e, _), argv in lap_hooks.items() if e == "SubagentStart"), ["/bin/false"])
         payload = {"hook_event_name": "SubagentStart", "cwd": wt1, "agent_id": "a-new", "agent_type": "tsukumo-workflow:implementer"}
         r = _run_hook(start_hook, payload, env)
@@ -2117,7 +2123,167 @@ def test_lane_hook_stop() -> None:
         check("記録に無い作業ツリーには何もしない", r.returncode == 0 and r.stdout == "" and os.path.isdir(stray) and branch_exists("worktree-stray"))
 
 
+def _structured_patch(before: list[str], after: list[str]) -> list[dict]:
+    """`Edit`・上書きの `Write` の `tool_response.structuredPatch` と同じ形（前後3行つき）。"""
+    hunks = []
+    for group in difflib.SequenceMatcher(None, before, after, autojunk=False).get_grouped_opcodes(3):
+        body: list[str] = []
+        for tag, old_start, old_end, new_start, new_end in group:
+            if tag == "equal":
+                body += [f" {line}" for line in before[old_start:old_end]]
+            else:
+                body += [f"-{line}" for line in before[old_start:old_end]]
+                body += [f"+{line}" for line in after[new_start:new_end]]
+        (_, old_start, _, new_start, _), (_, _, old_end, _, new_end) = group[0], group[-1]
+        hunks.append({"oldStart": old_start + 1, "oldLines": old_end - old_start,
+                      "newStart": new_start + 1, "newLines": new_end - new_start, "lines": body})
+    return hunks
+
+
+def _tool_response(before: list[str] | None, after: list[str]) -> dict:
+    """`before` が `None` なら新規の `Write`、あれば編集の `tool_response`。"""
+    if before is None:
+        return {"type": "create", "originalFile": None, "structuredPatch": []}
+    return {"type": "update", "structuredPatch": _structured_patch(before, after)}
+
+
+def _post_edit(cwd: str, path: str, before: list[str] | None, after: list[str]) -> dict:
+    """`path` に `after` を書き、その編集の `PostToolUse` の入力（`agent_id` なし）を返す。"""
+    write(path, "\n".join(after) + "\n")
+    return {"hook_event_name": "PostToolUse", "tool_name": "Write" if before is None else "Edit", "cwd": cwd,
+            "tool_input": {"file_path": path}, "tool_response": _tool_response(before, after)}
+
+
+def _added_hits(path: str, before: list[str] | None, after: list[str]) -> list[added_line_hook.Hit]:
+    return added_line_hook.hits(path, after, added_line_hook.added_numbers(_tool_response(before, after), after))
+
+
+def test_added_line_hook_extract() -> None:
+    say("task.py added-line-hook: 足した行からコメントの行と言い切りの行を取り出し、知らせの文にする")
+    code = ["const a = 1;", "const b = 2;"]
+    doc = ["/**", " * 元の説明", " */", *code]
+    many = [f"// 理由 {i}" for i in range(added_line_hook.MAX_LINES + 3)]
+    for label, path, before, after, expected in (
+        (".ts に // の行を足す", "/w/a.ts", code, [code[0], "// 理由", code[1]], [(2, "// 理由")]),
+        (".ts の /** */ の中に行を足す", "/w/a.ts", doc, [*doc[:2], " * 足した説明", *doc[2:]], [(3, "* 足した説明")]),
+        ("新規の .py の # の行", "/w/a.py", None, ["x = 1", "# 理由", "y = 2"], [(2, "# 理由")]),
+        ("コードの行だけを足す", "/w/a.ts", code, [*code, "const c = 3;"], []),
+        ("コメントの行を消すだけ", "/w/a.ts", ["// 理由", *code], code, []),
+        ("上書きで、前からあるコメントは出さない", "/w/a.ts", ["// 前から", *code], ["// 前から", *code, "// 足した"], [(4, "// 足した")]),
+        ("記号だけの行", "/w/a.ts", code, ["/**", " * 説明", " */", *code], [(2, "* 説明")]),
+        ("記号だけの # の行", "/w/a.py", None, ["#", "# 理由"], [(2, "# 理由")]),
+        (".md は言い切りの語を含む行だけ", "/w/a.md", ["# 題"], ["# 題", "必ず通る。", "通ることがある。"], [(2, "必ず通る。")]),
+        ("docs/history/ の下", "/w/docs/history/a.md", None, ["必ず通る。"], []),
+        ("docs/research/ の下", "/w/docs/research/a.ts", None, ["// 理由"], []),
+        ("拡張子が表に無い", "/w/a.css", None, ["/* 必ず効く */", "# 必ず"], []),
+    ):
+        found = [(hit.number, hit.text) for hit in _added_hits(path, before, after)]
+        check(f"{label} → {expected}", found == expected, repr(found))
+
+    before, after = code, [code[0], "// 理由", code[1]]
+    shifted = ["import x;", "// 前からある行", *after]
+    check("差分の字が編集後のファイルの同じ番号の行と違えば出さない",
+          added_line_hook.added_numbers(_tool_response(before, after), shifted) == set())
+
+    text = added_line_hook.notice("src/a.ts", _added_hits("/w/a.ts", code, ["// すべて消す", "// どれも残す", "// 理由", *code]))
+    check("言い切りの語があるコメントの行には印を付け、及ぶ範囲の1文と判定の1問を1回ずつ添える",
+          text.splitlines()[1:4] == ["1\t（言い切り）// すべて消す", "2\t（言い切り）// どれも残す", "3\t// 理由"]
+          and text.count(added_line_hook.CLAIM_NOTE) == 1 and text.count(added_line_hook.COMMENT_NOTE) == 1
+          and text.count("src/a.ts") == 1, text)
+    text = added_line_hook.notice("a.ts", _added_hits("/w/a.ts", code, ["// 理由", *code]))
+    check("言い切りの語が無ければ、及ぶ範囲の1文を付けない", added_line_hook.CLAIM_NOTE not in text, text)
+    text = added_line_hook.notice("a.md", _added_hits("/w/a.md", None, ["必ず通る。"]))
+    check(".md だけの知らせには判定の1問を付けない",
+          added_line_hook.CLAIM_NOTE in text and added_line_hook.COMMENT_QUESTION not in text, text)
+    text = added_line_hook.notice("a.ts", _added_hits("/w/a.ts", None, many))
+    check("上限を超えた行は「ほか n 行」にまとめる",
+          many[added_line_hook.MAX_LINES - 1] in text and many[added_line_hook.MAX_LINES] not in text and "ほか 3 行" in text, text)
+    long_line = "// " + "あ" * added_line_hook.MAX_LINE_CHARS
+    text = added_line_hook.notice("a.ts", _added_hits("/w/a.ts", None, [long_line]))
+    check("長い行は上限の字数で切って … を付ける",
+          f"1\t{long_line[:added_line_hook.MAX_LINE_CHARS]}…" in text.splitlines(), text)
+    with open(os.path.join(PLUGIN_ROOT, "skills", "comment-audit", "SKILL.md"), encoding="utf-8") as f:
+        question_source = re.sub(r"\n|\*\*", "", f.read())
+    check("判定の1問の字は comment-audit の SKILL.md の字と同じ", added_line_hook.COMMENT_QUESTION in question_source)
+
+
+@weight(6)
+def test_added_line_hook() -> None:
+    say("task.py added-line-hook: 着手中の作業ツリーでサブエージェントが足した行を、拒まずに1回だけ知らせる")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, wt2 = make_repo(tmp)
+        commit_task(main_path, taskfile.Task("T-100", "知らせる", "todo", "sonnet", "Y", (), BODY))
+        source = os.path.join(wt1, "a.ts")
+        code = ["const a = 1;"]
+
+        def output(payload: dict | str, agent_id: str | None = "a-1") -> str:
+            """hook の stdout。終了コードが0でなければ例外。"""
+            if isinstance(payload, dict):
+                payload = json.dumps({**payload, **({} if agent_id is None else {"agent_id": agent_id})})
+            r = run_task(tmp, "added-line-hook", "--agent-scoped", stdin=payload)
+            if r.returncode != 0 or r.stderr != "":
+                raise RuntimeError(f"added-line-hook が {r.returncode} で終わった: {r.stderr}")
+            return r.stdout
+
+        def numbered(stdout: str) -> list[str]:
+            """知らせの `<行>\\t<字>` の行。"""
+            context = json.loads(stdout)["hookSpecificOutput"]["additionalContext"] if stdout else ""
+            return [line for line in context.splitlines() if "\t" in line]
+
+        run_task(wt1, "claim", "T-100")
+        added = _post_edit(wt1, source, code, ["// 理由", *code])
+        check("メインの会話の編集（agent_id なし）では出さない", output(added, None) == "")
+        out = json.loads(output(added))
+        specific = out["hookSpecificOutput"]
+        check("着手中の作業ツリーで足したコメントの行と判定の1問を additionalContext で知らせ、許可の判定を返さない",
+              list(out) == ["hookSpecificOutput"] and sorted(specific) == ["additionalContext", "hookEventName"]
+              and specific["hookEventName"] == "PostToolUse"
+              and specific["additionalContext"].splitlines()[0].startswith("a.ts ")
+              and "1\t// 理由" in specific["additionalContext"].splitlines()
+              and added_line_hook.COMMENT_QUESTION in specific["additionalContext"], repr(out))
+        moved = _post_edit(wt1, source, code, ["const z = 0;", "// 理由", *code])
+        check("同じ agent が同じ行をもう1度足しても、行番号によらず出さない", output(moved) == "")
+        check("別の agent には出す", numbered(output(moved, "a-2")) == ["2\t// 理由"])
+        twice = _post_edit(wt1, source, code, ["// 同じ字", *code, "// 同じ字"])
+        found = numbered(output(twice))
+        check("1回の編集の中の同じ字の行は1行だけ出す", found == ["1\t// 同じ字"], repr(found))
+        created = _post_edit(wt1, os.path.join(wt1, "b.md"), None, ["# 題", "必ず通る。"])
+        found = numbered(output(created))
+        check("新規の .md の言い切りの行を印つきで出す", found == ["2\t（言い切り）必ず通る。"], repr(found))
+        check("コードの行だけの編集では出さない", output(_post_edit(wt1, source, code, [*code, "const b = 2;"])) == "")
+        check("着手の無い作業ツリーでは出さない",
+              output(_post_edit(wt2, os.path.join(wt2, "a.ts"), None, ["// 理由"])) == "")
+        outside = os.path.join(tmp, "outside", "a.ts")
+        check("書き先が作業ツリーの外なら出さない", output(_post_edit(wt1, outside, None, ["// 理由"])) == "")
+        check("cwd が git の外なら出さない", output(_post_edit(os.path.join(tmp, "outside"), outside, None, ["// 理由"])) == "")
+
+        fresh = _post_edit(wt1, os.path.join(wt1, "c.ts"), None, ["// 未出"])
+        binary = os.path.join(wt1, "d.ts")
+        with open(binary, "wb") as f:
+            f.write(b"// \xff\xfe\n")
+        for label, payload in (
+            ("JSON でない", "not json"),
+            ("JSON だがオブジェクトでない", "[]"),
+            ("tool_response が無い", {k: v for k, v in fresh.items() if k != "tool_response"}),
+            ("tool_response の形が違う", {**fresh, "tool_response": {"structuredPatch": [{}]}}),
+            ("ファイルが在らない", {**fresh, "tool_input": {"file_path": os.path.join(wt1, "none.ts")}}),
+            ("ファイルが UTF-8 でない", {**fresh, "tool_input": {"file_path": binary}}),
+            ("cwd が無い", {k: v for k, v in fresh.items() if k != "cwd"}),
+            ("ほかの道具", {**fresh, "tool_name": "NotebookEdit"}),
+            ("ほかのイベント", {**fresh, "hook_event_name": "PreToolUse"}),
+        ):
+            check(f"{label}入力は、何も出さず終了コード0", output(payload) == "")
+        check("崩していない同じ入力なら出す", numbered(output(fresh)) == ["1\t// 未出"])
+        shown_dir = os.path.join(stamps.worktree_state_dir(wt1), ledger.AGENT_SHOWN_DIR_NAME)
+        marks = "".join(open(os.path.join(shown_dir, name), encoding="utf-8").read() for name in sorted(os.listdir(shown_dir)))
+        check("印に行の字を残さない", sorted(os.listdir(shown_dir)) == ["a-1", "a-2"] and re.fullmatch(r"([0-9a-f]{40}\n)+", marks) is not None, marks)
+        run_task(wt1, "release", "T-100")
+        check("release で着手の記録が消えると、出した印も消える", not os.path.exists(shown_dir))
+
+
 TESTS = (
+    test_added_line_hook,
+    test_added_line_hook_extract,
     test_lane_hook_create,
     test_lane_hook_stop,
     test_commit_guard_acceptor,

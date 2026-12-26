@@ -62,6 +62,7 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 | `handback-guard [--agent-scoped]` | hook が呼ぶ（手で打たない）。計画・検証の欠けた返却は agent ごとに1回だけ拒否し、ほかは知らせる。下の「hook の関門」節 | 拒否は `PreToolUse` の `permissionDecision: "deny"`、知らせは `additionalContext` の JSON 1行。無ければ何も出さない。本文が約2,000トークン超なら `flow/` に `long-handback`（`tw metrics` の `long_handback`） |
 | `ask-guard` | hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ deny の JSON 1行（理由はタスクIDと次の一手）。通すときは何も出さない |
 | `lap-hook` | hook が呼ぶ（手で打たない）。フェーズの頭と終わりと、歩数が100超の委譲の `long-delegation`（`tw metrics` の `long_delegation`）を書く記録で、拒まない（下の lap の段落） | 何も出さない |
+| `added-line-hook [--agent-scoped]` | hook が呼ぶ（手で打たない）。サブエージェントが足したコメントの行と言い切りの行を編集の直後に知らせ、拒まない（`hook-rationale.md`） | 知らせる行があるときだけ `additionalContext` の JSON 1行 |
 | `accept-hook` | hook が呼ぶ。レビューの準備と締め（`hook-rationale.md`） | JSON |
 | `lane-hook` | hook が呼ぶ（手で打たない）。実行の agent の隔離の作業ツリーのパスを返す（下の「hook の関門」節） | `WorktreeCreate` はパスの1行だけ |
 | `ref-guard <state>` | git の `reference-transaction` hook が呼ぶ（手で打たない）。拒むものは下の「hook の関門」節 | 拒むときだけ標準エラーに理由の1行と終了コード1（git の hook の取り決め）。通すときは何も出さず0 |
@@ -92,7 +93,7 @@ PATH に無ければ plugin を入れる。どのディレクトリから打っ�
 
 ### hook の関門
 
-hook 5種（Claude Code の hook 4種と git の hook `ref-guard`）の仕様の正典はこの節。判定の細部は `tw commit-guard --help`・`tw handback-guard --help`・`tw ask-guard --help`・`tw ref-guard --help` が持つ。同じ `hooks/hooks.json` から呼ぶ `lap-hook`（下の lap の段落）・`accept-hook`（`hook-rationale.md`）は関門に数えない。
+hook 5種（Claude Code の hook 4種と git の hook `ref-guard`）の仕様の正典はこの節。判定の細部は `tw commit-guard --help`・`tw handback-guard --help`・`tw ask-guard --help`・`tw ref-guard --help` が持つ。同じ `hooks/hooks.json` から呼ぶ `lap-hook`（下の lap の段落）・`accept-hook`・`added-line-hook`（`hook-rationale.md`）は関門に数えない。
 
 | hook | 掛かる場面 | 拒むもの | 拒まれた側の次の一手 |
 | --- | --- | --- | --- |
@@ -105,7 +106,7 @@ hook 5種（Claude Code の hook 4種と git の hook `ref-guard`）の仕様の
 **拒否の記録**: 5つの関門が拒むたびに、共有の git dir の `hook-denials/<年-月>.jsonl` へ `{at, hook, rule, actor}` の1行を足す（tsukumo の `hook-denial-record.ts` と同じ形。`hook` と `rule` の組の一覧は `tw metrics --rules`、`actor` は `agent_id` の有無で `subagent`・`main`。`ref-guard` は git の hook で呼び手を見分けられないので `不明`。委譲先の `commit`・`cherry-pick`・`revert`・`am` は先に `commit-guard` が拒むので `subagent` で残る）。`subagent` の行にだけ `agent`（その `agent_id`。トランスクリプト `agent-<agent_id>.jsonl` と同じ名前で、振り返りの `material.py` がそのトランスクリプトのエラーから引く）を足す。`handback-guard` の規則のキー（`PLAN_OR_VERIFY_MISSING`・`FRICTION_LOG_MISSING`・`STRUCTURE_SECTION_*`）は、拒否した行（`PLAN_OR_VERIFY_MISSING` の agent ごとの1回目）に `mode` が無く、通した返却の行は `mode: "log-only"` を持つ。コマンド・パス・会話は入れず、書けなくても関門の出力と終了コードは変えない。
 
 **掛かる口**: plugin で入れると、`hooks/hooks.json` が exec 形で殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` を呼び、殻が `bin/tw` を呼ぶ。
-`commit-guard`・`handback-guard` は `--agent-scoped` 付きで、入力に `agent_id` があるときだけ掛かる（`agent_type` は主のセッションにも入るので掛かるかには使わず、`handback-guard` は拒否文を選ぶためにだけ読む）。例外が2つあり、`commit-guard` は `agent_id` が無い主のセッションでも書き込みの `bd` だけは判定し（コマンドに `bd` の語が無ければ解析しない）、`agent_id` があるときは `agent_type` がレビュー役のエージェント名で終わるならレビュー役の規則を、実装役のエージェント名で終わるなら実装役の規則を足す（`--acceptor` を渡さずに `ACCEPTOR_TW` が発火しており、`agent_type` は入る）。`handback-guard` は `Edit`・`Write`・`NotebookEdit` の `PreToolUse` でも呼ばれ、書いた印を残す。`commit-guard` は、入力に `agent_id`・`session_id` があり `cwd` の作業ツリーの着手の記録がちょうど1件なら、拒否の判定とは別に、台帳の `flow/` へ `agent` の出来事（`agent`・`session`）を最初の1回だけ足す（`WORKFLOW.md`「ファイル配置と設定ファイル」）。`ask-guard` は付けずに呼び、主のセッションにも掛かる。`lap-hook` も付けずに呼ばれ、`SubagentStart` は実装役・振り返りの agent に絞り、`SubagentStop` は matcher なし（下の lap の段落）。
+`commit-guard`・`handback-guard` は `--agent-scoped` 付きで、入力に `agent_id` があるときだけ掛かる（`agent_type` は主のセッションにも入るので掛かるかには使わず、`handback-guard` は拒否文を選ぶためにだけ読む）。例外が2つあり、`commit-guard` は `agent_id` が無い主のセッションでも書き込みの `bd` だけは判定し（コマンドに `bd` の語が無ければ解析しない）、`agent_id` があるときは `agent_type` がレビュー役のエージェント名で終わるならレビュー役の規則を、実装役のエージェント名で終わるなら実装役の規則を足す（`--acceptor` を渡さずに `ACCEPTOR_TW` が発火しており、`agent_type` は入る）。`handback-guard` は `Edit`・`Write`・`NotebookEdit` の `PreToolUse` でも呼ばれ、書いた印を残す。`commit-guard` は、入力に `agent_id`・`session_id` があり `cwd` の作業ツリーの着手の記録がちょうど1件なら、拒否の判定とは別に、台帳の `flow/` へ `agent` の出来事（`agent`・`session`）を最初の1回だけ足す（`WORKFLOW.md`「ファイル配置と設定ファイル」）。`ask-guard` は付けずに呼び、主のセッションにも掛かる。`lap-hook` も付けずに呼ばれ、`SubagentStart` は実装役・振り返りの agent に絞り、`SubagentStop` は matcher なし（下の lap の段落）。`added-line-hook` は `Edit`・`Write` の `PostToolUse` に `--agent-scoped` 付きで掛かり、`--fail-closed` は付けない。
 `lane-hook` は関門ではなく、並行のレーンの実行の結び付け。`WorktreeCreate` の `name` が `wf_<実行の ID>-<連番>` のとき、結び付いた実行ならそのレーンの作業ツリー、`tw claim --lane` が置いた予約（起点ごとに1件・期限10分）があれば消費して結び付けたレーンの作業ツリー、どちらでもなければ `<起点の根>/.claude/worktrees/<name>` に作成した作業ツリーのパスを出力する。`SubagentStop` では、作成した作業ツリーに変更が無ければ作業ツリーと枝を削除する。隔離の作成を引き受けるので plugin の `hooks/hooks.json` には入れず、並行を有効にするプロジェクトの `.claude/settings.json` に登録する（README）。
 導入は plugin の 1 経路だけ（GH-771 で決めた）。関門は `hooks/hooks.json` だけが掛け、エージェント定義の frontmatter に `hooks` は置かない。
 `ref-guard` は `tw claim` が共有の git dir の `hooks/reference-transaction` に置く薄い殻で、全作業ツリーに1つ。記録の無い作業ツリーでは何もしないので、`done`・`ship` では消さない（消してよい。次の `claim` が置き直す）。

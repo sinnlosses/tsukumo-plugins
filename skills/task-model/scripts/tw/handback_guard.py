@@ -73,7 +73,7 @@ def _is_writer(payload: dict) -> bool:
         return False
     try:
         if payload.get("hook_event_name") == "PreToolUse" and payload.get("tool_name") in WRITE_TOOLS:
-            if ledger.open_claims(cwd=cwd) and not _writes_outside_work(payload, cwd):
+            if ledger.open_claims(cwd=cwd) and not writes_outside_work(payload, cwd):
                 ledger.mark_agent_writer(agent_id, cwd=cwd)
             return False
         return ledger.is_agent_writer(agent_id, cwd=cwd)
@@ -81,10 +81,10 @@ def _is_writer(payload: dict) -> bool:
         return False
 
 
-def _writes_outside_work(payload: dict, cwd: str) -> bool:
+def writes_outside_work(payload: dict, cwd: str) -> bool:
     """書き先が、作業ツリーと着手中のタスクの作業先のどれの中でもなければ `True`。
 
-    書き先が読めない・作業先が引けないときは `False`（印を残す側）。
+    書き先が読めない・作業先が引けないときは `False`（中とみなす側）。
     """
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict):

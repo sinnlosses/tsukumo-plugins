@@ -79,3 +79,17 @@ log-only の行は拒否の数から外れる（`tw metrics --rules` は log-onl
 - 届かないときの形: レビュー役は判定の行を見つけられず `acceptKind` を `STOP` で返し、ワークフロースクリプトは `stopped` で止まる。
 - 設定 `flow` は見ない: 並びはワークフロースクリプトだけで、`skills` の値は `script` として読む。
 - やめる条件: hook の失敗でレビューが止まる run が出続けるなら、準備・締めの agent に戻す。
+
+#### `added-line-hook` の知らせ
+
+サブエージェントの `Edit`・`Write` の `PostToolUse` で、足したコメントの行と言い切りの行を `hookSpecificOutput.additionalContext` で知らせる。仕様の正典は `tw added-line-hook --help`。
+
+- 確かめた範囲（2026-12-26、Claude Code 2.1.358）: ワークフローの agent は `PostToolUse` の `additionalContext` を読める。手順は、呼び出しごとに乱数の目印を返す試し用の hook を `claude -p --setting-sources project --settings <設定> --allowedTools "Workflow,Write,Edit,Read"` に渡し、agent 1つのワークフローに `Write`（新規）・`Edit`・`Write`（上書き）を1回ずつさせ、見えた目印を `StructuredOutput` で返させる。結果は、返った目印3件が hook の記録と順番まで一致した。
+- 同じ実行で見た入力の形: `agent_id` があり、`agent_type` は `workflow-subagent`。`tool_response` は、新規の `Write` が `type: "create"`・`originalFile` が null・`structuredPatch` が空、上書きの `Write` が `type: "update"`、`Edit` は `type` が無く、後の2つは `structuredPatch` に1要素（キーは `oldStart`・`oldLines`・`newStart`・`newLines`・`lines`）。
+- 実物の hook での確認（同じ日・同じ版）: 着手の記録を置いた一時のリポジトリで `bin/tw-hook added-line-hook --agent-scoped` を掛け、ワークフローの agent に `Write` 1回と `Edit` 2回をさせた。コメントを足した `Edit` 2回では知らせの全文が agent の戻り値に載り、コードだけの `Write` では何も出なかった。
+- 確かめていないこと: `Agent` で起こした委譲先に届くか、2.1.358 以外の版、実装役が知らせを読んで直す割合。
+- 知らせだけにする理由: 残してよいコメントか、言い切りが正しいかは、語の一致では決められない。拒むと、残すべきコメントを書く編集まで止まる。
+- 1回だけ出す理由: 同じファイルを直すたびに同じ行を出すと、委譲先の文脈を埋める。鍵はファイルの絶対パスと、前後の空白を除いた字の sha1。行番号は上の行を足すとずれるので鍵に入れない。印は `.tw/local/task-agent-shown-lines/<agent_id>` に sha1 だけを残し（行の字は残さない）、着手の記録が無くなると消える。1回の上限で「ほか n 行」に入った行も出した扱いにする。印を残せなければ何も出さない。
+- 行の字を編集後のファイルから読む理由: 差分の字は、同じ編集で走る整形の hook が行をずらすと実物と合わない。番号の行の字が差分と違えば、その行は出さない。
+- 制限: Python の docstring とコードの行末のコメントは、コメントの行に数えない（コメントの監査のスキルの数え方と同じ）。言い切りの語は並びの固定の一覧で、否定や引用の中の語も拾う。同じファイルの中で動かした行も、足した行として出る。
+- 所要（2026-12-26、`Edit` 1回あたり、`handback-guard` と交互に各30回の中央値）: 作業先が同じリポジトリなら 116ms で `handback-guard` は 139ms、別のリポジトリなら 264ms で 317ms。当たる行が無ければ git も `bd` も打たず、89ms と 94ms。差は子プロセスの数（同じリポジトリで git 3回と6回、別のリポジトリで git 7回と12回・`bd` はどちらも1回）。

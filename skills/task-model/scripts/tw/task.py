@@ -3,7 +3,7 @@
 # 宣言が無いと Python 3.9 が、長い日本語の行の読み込み位置によって「Non-UTF-8 code」で落ちる。
 """Beads に置いたタスクの運用を操作する入口コマンド。
 
-使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|lanes|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|accept-hook|lane-hook|ref-guard> ...
+使い方: tw <status|new|claim|release|hold|done|ship|finish|land|config|config-doctor|show|find|edit|plan-check|plan-phases|verify|verify-check|accept|brief|pause|step|lap|loop-check|lanes|flow-result|metrics|adopt|sync|backup|jira-closed|commit-guard|handback-guard|work-repo-guard|ask-guard|lap-hook|added-line-hook|accept-hook|lane-hook|ref-guard> ...
 
 plugin の `bin/tw` から呼ぶ。`commit-guard`・`handback-guard` の
 `--agent-scoped` は plugin の `hooks/hooks.json` が付け、入力に `agent_id` があるとき（サブエージェント）だけ関門を掛ける（`commit-guard` は主のセッションの書き込みの `bd` だけ例外）。
@@ -25,6 +25,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "core"))
 
 import accept_hook
+import added_line_hook
 import ask_guard
 import beads
 import commit_guard
@@ -318,6 +319,12 @@ SUBCOMMAND_HELP: dict[str, tuple[str, str]] = {
 
 出力: 何も出さない（`SubagentStart` の stdout は委譲先の文脈に入りうる）。終了コードはいつも0。読めない入力も何もせずに通す""",
     ),
+    "added-line-hook": (
+        "Claude Code の hook から呼ばれ、サブエージェントが足したコメントの行と言い切りの行を編集の直後に知らせる。手で打たない。",
+        r"""Claude Code の hook（plugin の `hooks/hooks.json` の matcher `Edit|Write` の `PostToolUse`。殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` 越しに呼ぶ）から呼ばれる。関門ではなく知らせで、何も拒まない。入力に `agent_id` があり、`cwd` の作業ツリーに `.tw/local/task-open-claims/` の記録があり、書き先がその作業ツリーかタスクの作業先の中のときだけ、足した行のうち次の行を知らせる: コメントの行（拡張子の表は `comment_lines.py` の `LINE_MARKS`。Python の docstring とコードの行末のコメントは数えない）と、言い切りの語（`added_line_hook.py` の `CLAIM_WORDS`）を含む `.md` の行。字も数字も無い行と、パスが `docs/history/`・`docs/research/` の下のファイルは出さない。足した行は `tool_response` の `structuredPatch`（新規の `Write` は全行）で決め、編集後のファイルの同じ番号の行と字が違えば出さない。同じ行（ファイルの絶対パスと、前後の空白を除いた字）は `agent_id` ごとに1回だけ出し、出した印を `.tw/local/task-agent-shown-lines/<agent_id>` に sha1 で残す（着手の記録が無くなると消える）。1回に出すのは 20 行、1行は 160 字まで
+
+出力: 知らせる行があるときだけ `hookSpecificOutput.additionalContext` の JSON 1行（ファイルのパス・`<行>\t<字>`・コメントの判定の1問・言い切りの行の裏づけの1文）。終了コードはいつも0。読めない入力も何も出さずに通す""",
+    ),
     "accept-hook": (
         "Claude Code の hook から呼ばれ、レビュー役（`acceptor`）の起動の前にレビューの準備を、停止で締めを打つ。手で打たない。",
         r"""Claude Code の hook（plugin の `hooks/hooks.json` の matcher `(^|:)acceptor$` の `SubagentStart`・`SubagentStop`。殻 `${CLAUDE_PLUGIN_ROOT}/bin/tw-hook` 越しに呼ぶ）から呼ばれる。`agent_type` の最後の `:` より後ろが `acceptor` で、入力の `cwd` の作業ツリーの着手の記録がちょうど1件のときだけ動く（設定 `flow` は見ない）。周回は最後の `claim` 以降の最後の出来事 `accept_round`（`round`・`tree`）で読み、`round` が1以上なら開いている。
@@ -495,6 +502,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("work-repo-guard")
     sub.add_parser("ask-guard")
     sub.add_parser("lap-hook")
+    sub.add_parser("added-line-hook").add_argument("--agent-scoped", dest="agent_scoped", action="store_true")
     sub.add_parser("accept-hook")
     sub.add_parser("lane-hook")
     sub.add_parser("ref-guard").add_argument("state")
@@ -588,6 +596,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "lap-hook":
         lap_hook.run(sys.stdin)
+        return
+    if args.command == "added-line-hook":
+        added_line_hook.run(sys.stdin, sys.stdout, args.agent_scoped)
         return
     if args.command == "accept-hook":
         accept_hook.run(sys.stdin, sys.stdout)
