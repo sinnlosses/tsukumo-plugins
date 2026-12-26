@@ -1049,6 +1049,79 @@ def test_handback_guard_step() -> None:
               and "PLAN_NOT_FIRST\tT-101\tafter-work" in _notice(run_handback_guard(tmp, wt2)), r.stdout + r.stderr)
 
 
+@weight(3)
+def test_step_elapsed_values() -> None:
+    say("metrics.step_elapsed: 着手・前の区切りからの経過と、直近28日の中央値を出来事の時刻から出す")
+    now = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    def ev(ago: int, kind: str, task: str = "T-1", difficulty: str = "sonnet", **fields) -> metrics.Event:
+        return metrics.Event(now - timedelta(seconds=ago), kind, task, {"difficulty": difficulty, **fields})
+
+    def shipped(ago: int, lead: int, task: str, difficulty: str = "sonnet", result: str = "SHIPPED") -> list:
+        return [ev(ago + lead, "claim", task, difficulty), ev(ago, "ship", task, difficulty, result=result)]
+
+    def elapsed(events: list, step: int = 1) -> metrics.StepElapsed | None:
+        return metrics.step_elapsed(sorted(events, key=lambda e: e.at), "T-1", step, now)
+
+    claim = ev(1000, "claim")
+    lap = ev(600, "lap", stage="delegate", edge="start")
+    check("claim が無ければ None", elapsed([ev(100, "claim", "T-2")]) is None)
+    check("claim だけのフェーズ1はどちらも claim から", elapsed([claim]) == metrics.StepElapsed(1000, 1000, None))
+    check("前の区切りは委譲の開始から", elapsed([claim, lap]) == metrics.StepElapsed(1000, 600, None))
+    check("フェーズ2の前の区切りは番号1の step から",
+          elapsed([claim, lap, ev(200, "step", step=1)], 2) == metrics.StepElapsed(1000, 200, None))
+    check("同じ番号の step は起点にしない",
+          elapsed([claim, lap, ev(200, "step", step=1)], 1) == metrics.StepElapsed(1000, 600, None))
+    check("release 前の claim でなく後の claim から",
+          elapsed([ev(5000, "claim"), ev(4000, "release"), claim]) == metrics.StepElapsed(1000, 1000, None))
+
+    five = [e for i, lead in enumerate((100, 200, 300, 400, 900)) for e in shipped(3000, lead, f"T-{10 + i}")]
+    check("同じ difficulty の SHIPPED が5件ならその中央値",
+          elapsed([claim, *five]) == metrics.StepElapsed(1000, 1000, 300))
+    day = 24 * 60 * 60
+    short = [
+        *five[:8],
+        *shipped(29 * day, 500, "T-20"),
+        *shipped(3000, 500, "T-21", "opus"),
+        *shipped(3000, 500, "T-22", result="NOTHING"),
+    ]
+    check("4件だけ・28日より前・別の difficulty・NOTHING は数えず分母なし",
+          elapsed([claim, *short]) == metrics.StepElapsed(1000, 1000, None))
+
+
+@weight(3)
+def test_step_elapsed_output() -> None:
+    say("task.py step: STEPPED の後ろに経過の行を出し、台帳が引けなくても STEPPED と印は残す")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, verify="`true`")
+        commit_task(main_path, taskfile.Task("T-100", "経過", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-",
+                 stdin="### 1. 書く\n\n### 2. 試す\n\n### 3. 直す\n")
+        flow = ledger.flow_dir(ledger.ledger_root(cwd=wt1))
+        past = (datetime.now(timezone.utc) - timedelta(seconds=1000)).isoformat(timespec="seconds")
+        for name in os.listdir(flow):
+            path = os.path.join(flow, name)
+            with open(path, encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f if line.strip()]
+            write(path, "".join(json.dumps({**r, "t": past} if r["event"] == "claim" else r) + "\n" for r in rows))
+
+        write(os.path.join(wt1, "work.txt"), "x\n")
+        r = run_task(wt1, "step", "T-100", "1")
+        lines = r.stdout.splitlines()
+        found = re.fullmatch(r"ELAPSED\tT-100\t着手から (\d+)s\t前の区切りから (\d+)s", lines[1] if len(lines) > 1 else "")
+        check("STEPPED の次の行に ELAPSED を出す（ship の記録が無いので中央値は無い）",
+              r.returncode == 0 and lines[0].startswith("STEPPED\tT-100\t1/3\t")
+              and found is not None and int(found.group(1)) >= 1000, r.stdout + r.stderr)
+
+        shutil.rmtree(flow)
+        r = run_task(wt1, "step", "T-100", "2")
+        check("着手の記録が引けないときは ELAPSED を出さず、STEPPED と印は残す",
+              r.returncode == 0 and r.stdout.startswith("STEPPED\tT-100\t2/3\t") and "ELAPSED" not in r.stdout
+              and os.path.isfile(os.path.join(wt1, ".tw", "local", "task-step-stamps", "T-100.2")),
+              r.stdout + r.stderr)
+
+
 def _commit_files(repo: str, **files: str) -> None:
     for name, text in files.items():
         write(os.path.join(repo, name), text)
@@ -1945,6 +2018,8 @@ TESTS = (
     test_handback_guard_parallel_steps,
     test_handback_guard_deny_once,
     test_handback_guard_step,
+    test_step_elapsed_values,
+    test_step_elapsed_output,
     test_handback_guard_skipped_steps,
     test_handback_guard_friction_log,
     test_commit_guard,

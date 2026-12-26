@@ -44,6 +44,8 @@ HIGHER_IS_WORSE = (
 )
 OPEN_LIMIT = 5
 FIX_WINDOW = timedelta(days=7)
+ELAPSED_BUDGET_WINDOW = timedelta(days=28)
+ELAPSED_BUDGET_MIN_SAMPLES = 5
 LOWER_IS_WORSE = ("shipped", "reflection_none_ratio")
 STAGE_ORDER = ("計画", "直し", "委譲", "検証", "レビュー", "レビュー役", "振り返り", "合流", "マージ", "反映")
 ROUTES = ("direct", "normal")
@@ -440,6 +442,58 @@ def open_stages(events: list[Event], task_id: str) -> list[str]:
         if _closing_index(run, e, i + 1) is None and stage not in stages:
             stages.append(stage)
     return stages
+
+
+@dataclass(frozen=True)
+class StepElapsed:
+    since_claim: int
+    since_previous: int
+    budget: int | None
+
+
+def step_elapsed(events: list[Event], task_id: str, step: int, now: datetime) -> StepElapsed | None:
+    """フェーズ `step` を済ませた `now` までの経過秒。そのタスクの `claim` が無ければ `None`。
+
+    前の区切りは、最後の `claim`・そのあとの委譲の開始・別の番号の `step` のうち最も新しいもの
+    （同じ番号の打ち直しは起点にしない）。
+    """
+    run = _since_last_claim(events, task_id)
+    if not run:
+        return None
+    claim = run[0]
+    previous = max(
+        e.at
+        for e in run
+        if e is claim
+        or (e.kind == "lap" and e.fields.get("stage") == "delegate" and e.fields.get("edge") == "start")
+        or (e.kind == "step" and e.fields.get("step") != step)
+    )
+    return StepElapsed(
+        round((now - claim.at).total_seconds()),
+        round((now - previous).total_seconds()),
+        _lead_median(events, claim.fields.get("difficulty"), now),
+    )
+
+
+def _lead_median(events: list[Event], difficulty: str | None, now: datetime) -> int | None:
+    """直近にマージした同じ `difficulty` のタスクの、着手からマージまでの中央値。件数が下限未満なら `None`。
+
+    `tw step` のたびに呼ぶので、`lead_seconds` を `ship` ごとに呼ばず、時刻順の `events` を1回だけ走査する。
+    """
+    claimed: dict[str, datetime] = {}
+    leads: list[float] = []
+    for e in events:
+        if e.kind == "claim":
+            claimed[e.task] = e.at
+        elif (
+            e.kind == "ship"
+            and e.fields.get("result") == "SHIPPED"
+            and e.fields.get("difficulty") == difficulty
+            and e.at >= now - ELAPSED_BUDGET_WINDOW
+            and e.task in claimed
+        ):
+            leads.append((e.at - claimed[e.task]).total_seconds())
+    return round(statistics.median(leads)) if len(leads) >= ELAPSED_BUDGET_MIN_SAMPLES else None
 
 
 def _flow_stage_span(event: Event) -> tuple[str, str, datetime, datetime, float] | None:

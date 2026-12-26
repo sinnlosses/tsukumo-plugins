@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from typing import Callable
 
 import beads
@@ -73,6 +74,9 @@ def cmd_step(toplevel: str, task_id: str, step: str) -> None:
     for touched in tw_plan.main_touched(task_trees(toplevel, shown)[-1], _claimed_plan_body(toplevel, shown)):
         print(f"MAIN_TOUCHED\t{shown}\t{touched}")
     print(f"STEPPED\t{shown}\t{n}/{len(specs)}\t{key.tree}")
+    elapsed = _elapsed_line(toplevel, shown, n)
+    if elapsed is not None:
+        print(elapsed)
 
 
 STEP_CHECK_TAIL_LINES = 20
@@ -166,6 +170,19 @@ def _open_laps(toplevel: str, shown: str) -> list[str]:
     except (OSError, gitinfo.GitCommandError):
         return []
     return metrics.open_stages(events, shown)
+
+
+def _elapsed_line(toplevel: str, shown: str, n: int) -> str | None:
+    """`STEPPED` の後ろに出す経過の行。台帳が読めないか着手の記録が無ければ `None`。"""
+    try:
+        events = metrics.read_events(ledger.ledger_root(cwd=toplevel))[0]
+    except (OSError, gitinfo.GitCommandError):
+        return None
+    elapsed = metrics.step_elapsed(events, shown, n, datetime.now(timezone.utc))
+    if elapsed is None:
+        return None
+    budget = "" if elapsed.budget is None else f" / 中央値 {elapsed.budget}s"
+    return f"ELAPSED\t{shown}\t着手から {elapsed.since_claim}s{budget}\t前の区切りから {elapsed.since_previous}s"
 
 
 def close_open_lap(toplevel: str, task_id: str, stage: str) -> None:
