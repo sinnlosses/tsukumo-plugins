@@ -5,6 +5,7 @@ import importlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import types
 import unicodedata
@@ -12,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from selftest_support import RESULT_FULL, check, copy_beads, git, refuse_direct_run, say, weight, write  # noqa: E402
 import beads  # noqa: E402
+import flow_journal  # noqa: E402
 import hook_rules  # noqa: E402
 import lanes  # noqa: E402
 import layout  # noqa: E402
@@ -1158,6 +1160,34 @@ def test_metrics_counts_finding_kinds() -> None:
     check("4列は増えると悪い", metrics.worse("finding_convention", "2", "1") and not metrics.worse("finding_convention", "0", "-"))
 
 
+def test_intervention_effect_judges_finding_kinds() -> None:
+    say("intervention_effect: 指摘の種類の4列を狙う兆候に書くと、件数を shipped で割った割合で KEEP・REVERT を出す")
+    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "retrospect", "scripts"))
+    effect = importlib.import_module("intervention_effect")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    registered, shipped, due = now - timedelta(days=60), now - timedelta(days=59), now - timedelta(days=1)
+
+    def _ships(at: datetime, count: int) -> list[metrics.Event]:
+        return [metrics.Event(at, "ship", f"T-{i}", {"result": "SHIPPED"}) for i in range(count)]
+
+    def _reject(at: datetime, count: int) -> metrics.Event:
+        kinds = {kind: str(count) for kind in flow_journal.FINDING_KINDS}
+        return metrics.Event(at, "flow_stage", "T-0", {"stage": "review", "verdict": "reject", "kinds": kinds})
+
+    before, after = registered - timedelta(days=1), due - timedelta(days=1)
+    for name in ("finding_correctness", "finding_criteria", "finding_convention", "finding_simplify"):
+        evidence = effect.evidence_of({taskfile.INTERVENTION_SIGNAL: f"`{name}`"}, set(), set())
+        member = effect.Intervention("T-100", evidence, registered, shipped, due, "-", "-")
+        # 件数は 10→10 で同じでも、shipped が 10→20 なので割合は半分
+        helped = [*_ships(before, 10), _reject(before, 10), *_ships(after, 20), _reject(after, 10)]
+        flat = [*_ships(before, 10), _reject(before, 5), *_ships(after, 20), _reject(after, 10)]
+        got = effect._judge_signal(evidence, (member,), helped, [])
+        check(f"{name}: 割合が下がれば KEEP",
+              (evidence.name, got.value1, got.value2, got.outcome) == (name, "1(n=10)", "0.5(n=20)", "KEEP"), repr(got))
+        got = effect._judge_signal(evidence, (member,), flat, [])
+        check(f"{name}: 件数が増えても割合が同じなら REVERT", got.outcome == "REVERT", repr(got))
+
+
 def test_metrics_counts_reverts() -> None:
     say("tw metrics: revert_within_7d はマージから7日以内に revert されたタスクを1本ずつ数え、reverts が無ければ - を返す")
     tmp = tempfile.mkdtemp()
@@ -1304,6 +1334,7 @@ TESTS = (
     test_metrics_lane_groups,
     test_metrics_counts_flow_stage_once,
     test_metrics_counts_finding_kinds,
+    test_intervention_effect_judges_finding_kinds,
     test_metrics_counts_reverts,
     test_metrics_escapes_lists_candidates,
     test_metrics_rules_lists_every_rule,
