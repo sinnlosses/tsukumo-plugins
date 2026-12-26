@@ -78,7 +78,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 
 ## ワークフロースクリプト `workflows/task-flow.js`
 
-着手が登録されたタスク1件を、実装 → レビュー → 振り返りのフェーズで進める Claude Code の dynamic workflows のワークフロースクリプト。
+着手が登録されたタスク1件を、実装 → レビューのフェーズ（`steps` に `retrospect` があれば振り返りも）で進める Claude Code の dynamic workflows のワークフロースクリプト。
 マージ（`tw finish`）はワークフロースクリプトのフェーズにせず、完了の通知を受けた呼び出し側が打つ。
 `agent()` の `agentType` は、実装・直しが `tsukumo-workflow:implementer`、レビューが `tsukumo-workflow:acceptor`、
 振り返りが `tsukumo-workflow:retrospector`、並びの独自のフェーズ（`workflow-step` の印のあるスキル）がフェーズごとに1体の `tsukumo-workflow:step-runner`（model はメインと同じ）。`tw lap-hook` が agent の起動・停止から `delegate`・`review`・`retro` の `lap` を書く（`retro` は起動で `start`、`retrospector` の停止で `end`）。
@@ -91,13 +91,13 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
   名前での呼び出しは接頭辞つきの `tsukumo-workflow:task-flow` で通ることを確かめた。`task-flow` だけでは読めない（not found）。
   plugin を入れ直したあとの読み込みは次のセッションの開始か `/reload-plugins` で効く
 - `args`: `taskId`（着手したタスクの ID）・`phaseIds`（`tw plan-phases` の JSON の `phases`。`phase()` の題と `agent()` の `phase` はこの id からだけ作り、直書きは `scripts/check_repo.py` が禁じる）が要る。
-  任意で `steps`（走らせるフェーズの並びで、この順に走らせる。既定は `["implement", "accept", "retrospect"]`。ほかの値は独自のフェーズのスキルの全名で、`phaseIds` に同じ id が要る。独自のフェーズが `stopped` を返すと並びを止める）・`model`（実装と直しの model）・`from`（呼び直すときに始めるフェーズ。`steps` の値）・`isolated`（`true` のとき全部の `agent()` に `isolation: 'worktree'` を渡す。省略・`true` 以外は渡さない）
+  任意で `steps`（走らせるフェーズの並びで、この順に走らせる。既定は `["implement", "accept"]`。ほかの値は独自のフェーズのスキルの全名で、`phaseIds` に同じ id が要る。独自のフェーズが `stopped` を返すと並びを止める）・`model`（実装と直しの model）・`from`（呼び直すときに始めるフェーズ。`steps` の値）・`isolated`（`true` のとき全部の `agent()` に `isolation: 'worktree'` を渡す。省略・`true` 以外は渡さない）
 - 計画の準備はワークフロースクリプトの外: 呼ぶ側（メイン）が起こす前に `tw plan-check` を打ち、`PLAN_STALE`・`PLAN_NOT_FIRST`（計画が古い）か `PLAN_UNCOVERED`（完了条件に覆われない行がある）なら
   `tw brief implementer <ID> --rewrite` の決まりで書き直させ、`tw plan-phases <ID> --through 計画` の JSON を `work_plan` に渡して範囲の数とフェーズの名前を確定させる（`skills/next-task/script-flow.md` の手順1a）。
   ワークフロースクリプトは計画を確かめず、`phaseIds` に `impl-` の id が無く `impl` だけ（範囲が未確定）なら起動を拒む
 - 実装の確認: 実装の agent は、最後のフェーズより前のフェーズごとに `tw step` が `STEPPED` を出すまで次へ進まず、出た行を `stepLines` に返す。
   ワークフロースクリプトは `STEPPED` の行が「実装のフェーズの数（`phaseIds` の `impl-` の id の数）− 1」行あるかを確かめ、足りなければ `stopped`（`phase: "implement"`）で返す
-- 戻り値: 通れば `{ stopped: false, implement, accept, retrospect }`。止まれば `{ stopped: true, phase, reason }`（`phase` は止まったフェーズ）。
+- 戻り値: 通れば `{ stopped: false, implement, accept }`（並びに `retrospect` があれば `retrospect` も付く）。止まれば `{ stopped: true, phase, reason }`（`phase` は止まったフェーズ）。
   止まったら呼び出し側が戻り値を `tw flow-result <ID> --json-file -` に渡し（`再開` にフェーズを書いて release まで `tw` が行う）、次の着手で `from` にそのフェーズを渡して呼び直す
 - レビューの道: レビュー役の起動で hook が `tw accept` を打ち、判定の行と依頼文を `additionalContext` で渡す。レビュー役は判定の行の最初の語を `acceptKind` に写して返す。
   `REVIEW` ならレビュー役は差分を読み、判定 `accept` で止まると hook が `tw accept --after-review` を打つ（`VERIFIED` でなければレビュー役を `reject` で返し直させる）。
@@ -106,7 +106,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 - 範囲のフェーズの `phase_result`: レビューの分は、レビューより後ろで最初に走る agent（独自のフェーズか振り返り）が `step: "accept"` で
   `finished`（`acceptKind` が `SKIP`・`NOTHING`・`NO_RANGE` なら `skipped`）を1回呼ぶ。振り返りは振り返りの agent が位置の欄なしで `finished` を1回呼ぶ（tsukumo が agent のフェーズから補う）。
   実装役はフェーズごとに `impl-<n>` の `step` で呼ぶ。
-  呼ばれない道がある。`steps` に振り返りが無い並び（`["implement", "accept"]` など）では、レビューの `phase_result` を呼ぶ振り返りの agent が起きない。
+  呼ばれない道がある。`steps` に振り返りが無い並び（既定の `["implement", "accept"]` など）では、レビューの `phase_result` を呼ぶ振り返りの agent が起きない。
   レビューのフェーズが `stopped` で返る道（差し戻しの上限、`tw accept` の STOP、直しのあとの verify の失敗など）でも、振り返りまで届かないのでレビューの `phase_result` は呼ばれない。どの道も帯は、メインが完了の通知のあとに渡す `work_plan`（`skills/next-task/script-flow.md` の手順4）で追いつく。
   レビュー役は呼ばない。依頼文には「返却の関門に拒否されたら、文の次の一手を打って返し直す。できなければ stopped で返す」と足す（`tw handback-guard` の拒否）
 - 2周目以降: hook は台帳の出来事 `accept_round`（`REVIEW` の周ごとの `round`・`tree`）で周回を読み、開いていれば `tw lap review start` と `tw brief acceptor --round <n+1> --since <前の木>` を打つ（`tw accept` は打たない）。
@@ -218,7 +218,7 @@ Claude Code の `sandbox.filesystem.allowWrite`）に向ける（向けなくて
 
 - 自作（7件）: `task-model`（タスクの規則の正典と `tw` の実装・参照専用）、`setup-tasks` `plan-tasks` `list-tasks`、
   `next-task`（タスクを1件に決めて着手を登録し、ワークフロースクリプト task-flow で進めてマージする入口）、
-  `retrospect`（ワークフロースクリプト task-flow の中で1件ごと・`next-task` の頭で7日おきに振り返り、改善候補をドラフトの課題〔`tw new --draft`〕として登録する。正典・参照専用）、
+  `retrospect`（`steps` に `retrospect` があればワークフロースクリプト task-flow の中で1件ごと・`next-task` の頭で7日おきに振り返り、改善候補をドラフトの課題〔`tw new --draft`〕として登録する。正典・参照専用）、
   `comment-audit`（コメントの種類を判定して消す・縮める・正典へ移す。ワークフロースクリプト task-flow のレビュー役に渡す）
 - [mattpocock/skills](https://github.com/mattpocock/skills) を日本語化したもの（1件）: `retro`
   （改善の7観点の一覧を `retrospect` へ移してそこを指し、選ばれた改善案をドラフトの課題として登録する）
