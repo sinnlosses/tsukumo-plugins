@@ -131,7 +131,7 @@ Claude Code 以外の環境（Codex など）へスキルを置く入口は、�
 - 実装: 1体がフェーズを順に進め、最後より前のフェーズごとに `tw step` の `STEPPED` を `stepLines` に返す。足りない・`tw verify` が通っていないなら `stopped`（`phase: "implement"`）。`bug` は落ちた・通った出力を `tw relay <ID> 実装` に写し、判断の記録は引き継ぎの鍵 `判断` に TSV で登録する
 - 検証: 書き手と別の新しい agent が `## 完了条件` を実物の面で確かめ、`verdict` に `PASS`・`PASS+NOTES`・`FAIL` を返す。`FAIL` なら新しい agent に元の依頼・検証役の理由・前の報告を渡して直させ（`tw verify` を通して返す）、また新しい検証役を起こす。
   直しは2回までで、2回目の直しは `fable`（`effort: "high"`）。3回目の `FAIL` で `{ stopped: true, phase: "verify", reason }` を返す
-- 戻り値: 通れば `{ stopped: false, playbook, architect?, implement?, verify: { rounds, verdict, notes, reports }, fixes }`。`notes` は `PASS+NOTES` の注で、直さずに写す。
+- 戻り値: 通れば `{ stopped: false, playbook, architect?, implement?, verify: { rounds, verdict, notes, reports }, fixes }`。`notes` は `PASS+NOTES` の補足事項（直さなくてもマージしてよい確認点）で、直さずに写す。
   止まれば `{ stopped: true, phase, reason, ... }`（`phase` は `architect`・`implement`・`verify`）。`pstackRoot` が無い・空なら agent を1つも起こさず `{ stopped: true, phase: "architect", reason }` を返す
 - 自己テスト: `scripts/selftest_pstack_flow.mjs`（`agent()`・`phase()` を偽物に替えて走らせる。`check.sh` のリポジトリの整合の段が流す）
 

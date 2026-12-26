@@ -42,6 +42,13 @@ HIGHER_IS_WORSE = (
     "long_delegation",
     "long_handback",
 )
+FINDING_COLUMNS = {
+    "finding_correctness": "正しさ",
+    "finding_criteria": "完了条件",
+    "finding_convention": "規約",
+    "finding_simplify": "簡素化",
+}
+HIGHER_IS_WORSE += tuple(FINDING_COLUMNS)
 OPEN_LIMIT = 5
 FIX_WINDOW = timedelta(days=7)
 ELAPSED_BUDGET_WINDOW = timedelta(days=28)
@@ -258,15 +265,12 @@ def flaky_tests(events: list[Event], start: datetime, end: datetime) -> dict[str
     return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
 
 
-def finding_kind_lines(events: list[Event], start: datetime, end: datetime) -> list[str]:
-    """`[start, end)` のレビュー役の `flow_stage` から、差し戻しのあった着手の数と、指摘の種類ごとの件数の行を返す。
+def _reviews(events: list[Event], start: datetime, end: datetime) -> list[Event]:
+    return [e for e in events if e.kind == "flow_stage" and e.fields.get("stage") == "review" and start <= e.at < end]
 
-    `kinds` の欄が無い旧い `flow_stage` は種類の件数に数えない。レビュー役の `flow_stage` が無ければ空の一覧。
-    """
-    reviews = [e for e in events if e.kind == "flow_stage" and e.fields.get("stage") == "review" and start <= e.at < end]
-    if not reviews:
-        return []
-    rejected = {e.task for e in reviews if e.fields.get("verdict") == "reject"}
+
+def _finding_counts(reviews: list[Event]) -> dict[str, int]:
+    """指摘の種類（`不明` を含む）ごとの件数。`kinds` の欄が無い旧い行は数えない。"""
     counts = {kind: 0 for kind in (*flow_journal.FINDING_KINDS, flow_journal.UNKNOWN_KIND)}
     for e in reviews:
         kinds = e.fields.get("kinds")
@@ -275,8 +279,30 @@ def finding_kind_lines(events: list[Event], start: datetime, end: datetime) -> l
         for kind, n in kinds.items():
             if kind in counts and str(n).isdigit():
                 counts[kind] += int(n)
+    return counts
+
+
+def _finding_columns(events: list[Event], start: datetime, end: datetime) -> dict[str, str]:
+    """指摘の種類ごとの件数の列。レビュー役の行が無いか、差し戻しがあるのにどれにも `kinds` の欄が無ければ `-`。"""
+    reviews = _reviews(events, start, end)
+    rejects = [e for e in reviews if e.fields.get("verdict") == "reject"]
+    if not reviews or (rejects and not any(isinstance(e.fields.get("kinds"), dict) for e in rejects)):
+        return dict.fromkeys(FINDING_COLUMNS, "-")
+    counts = _finding_counts(reviews)
+    return {name: str(counts[kind]) for name, kind in FINDING_COLUMNS.items()}
+
+
+def finding_kind_lines(events: list[Event], start: datetime, end: datetime) -> list[str]:
+    """`[start, end)` のレビュー役の `flow_stage` から、差し戻しのあった着手の数と、指摘の種類ごとの件数の行を返す。
+
+    `kinds` の欄が無い旧い `flow_stage` は種類の件数に数えない。レビュー役の `flow_stage` が無ければ空の一覧。
+    """
+    reviews = _reviews(events, start, end)
+    if not reviews:
+        return []
+    rejected = {e.task for e in reviews if e.fields.get("verdict") == "reject"}
     lines = [f"REJECTED_RUNS\t{len(rejected)}\t{len({e.task for e in reviews})}"]
-    lines.extend(f"FINDING_KIND\t{kind}\t{n}" for kind, n in counts.items())
+    lines.extend(f"FINDING_KIND\t{kind}\t{n}" for kind, n in _finding_counts(reviews).items())
     return lines
 
 
@@ -353,6 +379,7 @@ def column_between(
         "reflection_none_ratio": f"{round(100 * len(clean) / len(dones))}% ({len(clean)}/{len(dones)})" if dones else "-",
         "fix_within_7d": f"{round(100 * len(fixes) / len(shipped))}% ({len(fixes)}/{len(shipped)})" if shipped else "-",
         "revert_within_7d": "-" if reverts is None else str(len(revert_tasks(shipped, reverts))),
+        **_finding_columns(events, start, end),
         "long_delegation": str(sum(1 for e in inside if e.kind == "long-delegation")),
         "long_handback": str(sum(1 for e in inside if e.kind == "long-handback")),    }
 

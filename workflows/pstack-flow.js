@@ -16,7 +16,7 @@ export const meta = {
 //   kind        tw show の種類（bug・feature・refactor・docs）。プレイブックを決める。省くと feature.md
 //   from        呼び直すときに始めるフェーズ（architect・implement・verify。ほかの値なら先頭から）
 // 戻り値: { stopped: false, playbook, architect?, implement?, verify, fixes } か { stopped: true, phase, reason, ... }
-//   verify は { rounds, verdict, notes, reports }。notes は PASS+NOTES の注（直さずに写す）
+//   verify は { rounds, verdict, notes, reports }。notes は PASS+NOTES の補足事項（直さずに写す）
 
 const STEPS = ["architect", "implement", "verify"]
 const FIX_LIMIT = 2
@@ -219,7 +219,7 @@ const verifyRequest = (round) =>
     "- 書き手と別の検証役として、`## 完了条件` を基準に、変更したものを使用する人と同じ面で確認する（画面は tsukumo の capture-view で撮影する、CLI は対象の振る舞いを確かめる範囲で実行する、文書は本文を読む）。",
     "- 検証コマンド（check の全段）は打たない。検証済みかは `tw verify-check` の結果（`VERIFIED_SAME` なら実装役が検証済みの木のまま）で受け取り、`tw verify` で打ち直さない。",
     `- 判定の前に \`tw relay ${taskId} 判断\`・\`tw relay ${taskId} 設計\`・\`tw relay ${taskId} 実装\` を読む。作業ツリーのファイルは書き換えない。`,
-    "- verdict は PASS・PASS+NOTES・FAIL のどれか。FAIL は完了条件を満たさない行か、使用する人が遭遇する不具合があるときだけ。reason に根拠、notes に注、checked に確認した行ごとの1行を入れる。",
+    "- verdict は PASS・PASS+NOTES・FAIL のどれか。FAIL は完了条件を満たさない行か、使用する人が遭遇する不具合があるときだけ。reason に根拠、notes に補足事項（直さなくてもマージしてよい確認点）、checked に確認した行ごとの1行を入れる。",
     '- verdict が PASS か PASS+NOTES なら、返す前に phase_result を { step: "verify", outcome: "finished", summary: <判定と根拠を1〜2文> } で1回呼ぶ。FAIL なら phase_result を呼ばない。',
   ].join("\n")
 
