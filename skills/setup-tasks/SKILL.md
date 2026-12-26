@@ -1,6 +1,6 @@
 ---
 name: setup-tasks
-description: "タスク運用に要る .tw/ （.gitignore）をプロジェクトに用意し、検証コマンドを確かめて .tw/config.toml に書く。ユーザーが「タスク運用を始めたい」「.tw/ を用意して」「このプロジェクトでもタスク管理を使いたい」と言ったとき、/next-task・/plan-tasks・/list-tasks が MISSING を返したときに使う。既にあるファイルは上書きしない。タスクの保存先の .beads も用意する。"
+description: "タスク運用に要る .tw/ とタスクの保存先 .beads をプロジェクトに用意し、検証コマンドを確かめて .tw/config.toml に書く。ユーザーが「タスク運用を始めたい」「.tw/ を用意して」「このプロジェクトでもタスク管理を使いたい」と言ったとき、/next-task・/plan-tasks・/list-tasks が MISSING を返したときに使う。"
 ---
 
 `/next-task` `/plan-tasks` `/list-tasks` が読む**プロジェクト側のファイルを用意する**。配置先と役割は

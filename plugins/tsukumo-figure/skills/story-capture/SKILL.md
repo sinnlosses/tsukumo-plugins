@@ -1,6 +1,6 @@
 ---
 name: story-capture
-description: Storybook のあるリポジトリでフロントの部品を直したとき、変えたファイルに当たる story だけを前後で撮り、最終レポートに前後の画を載せる。ユーザーが「見た目を直して」「部品を変えて」と頼み、リポジトリに Storybook（`.storybook/`・`*.stories.*`）があるときは、「story」という言葉が無くても着手時に使う。Storybook が無いリポジトリ・tsukumo 自身（疑似セッションの `capture-view` が撮る）・全 story の撮影・見た目の回帰テストには使わない。
+description: Storybook のあるリポジトリでフロントの部品を直したとき、変えたファイルに当たる story だけを前後で撮り、最終レポートに前後の画を載せる。ユーザーが「見た目を直して」「部品を変えて」と頼み、リポジトリに Storybook（`.storybook/`・`*.stories.*`）があるときは、「story」という言葉が無くても着手時に使う。
 ---
 
 # 変えた部品の story を前後で撮る
@@ -17,6 +17,8 @@ description: Storybook のあるリポジトリでフロントの部品を直し
 | 画面全体・Storybook に無い場面を撮る | screen-capture。ここは story 単位だけ |
 | 撮り忘れて変更が済んでいる | `base-worktree` で主ブランチの Storybook を build して `before` を撮る |
 | Storybook が無い | 使わない |
+| tsukumo 自身を撮る（疑似セッションの `capture-view` が撮る） | 使わない |
+| 見た目の回帰テスト | 使わない |
 
 ## 手順
 
