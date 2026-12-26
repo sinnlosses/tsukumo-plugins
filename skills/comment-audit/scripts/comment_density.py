@@ -18,15 +18,14 @@ import os
 import subprocess
 import sys
 
-# 拡張子ごとの行コメントの印。ブロックコメント（/* */）は C 系の言語だけ見る。
-LINE_MARKS = {
-    ".ts": ("//",), ".tsx": ("//",), ".js": ("//",), ".jsx": ("//",), ".mjs": ("//",),
-    ".java": ("//",), ".kt": ("//",), ".scala": ("//",), ".go": ("//",), ".rs": ("//",),
-    ".swift": ("//",), ".c": ("//",), ".h": ("//",), ".cpp": ("//",), ".cs": ("//",),
-    ".py": ("#",), ".rb": ("#",), ".sh": ("#",),
-}
-C_LIKE = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".java", ".kt", ".scala", ".go", ".rs",
-          ".swift", ".c", ".h", ".cpp", ".cs"}
+_TASK_MODEL_SCRIPTS = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "task-model", "scripts", "core")
+)
+if _TASK_MODEL_SCRIPTS not in sys.path:
+    sys.path.insert(0, _TASK_MODEL_SCRIPTS)
+
+from comment_lines import LINE_MARKS, comment_line_numbers  # noqa: E402
+
 BUCKETS = ((1, 1), (2, 4), (5, 9), (10, 10**9))
 
 
@@ -81,32 +80,23 @@ def tracked_files(paths: list[str]) -> list[str]:
 
 
 def measure(path: str) -> tuple[int, int, list[int]]:
-    ext = os.path.splitext(path)[1]
-    marks = LINE_MARKS[ext]
-    c_like = ext in C_LIKE
-    code = comment = 0
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        lines = list(fh)
+    comments = comment_line_numbers(lines, os.path.splitext(path)[1])
+    code = 0
     blocks: list[int] = []
     run = 0
-    in_block = False
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        for raw in fh:
-            s = raw.strip()
-            if not s:
-                continue
-            is_comment = in_block or s.startswith(marks) or (c_like and s.startswith("/*"))
-            if c_like and (in_block or s.startswith("/*")):
-                in_block = "*/" not in s
-            if is_comment:
-                comment += 1
-                run += 1
-                continue
+    for number, raw in enumerate(lines, 1):
+        if number in comments:
+            run += 1
+        elif raw.strip():
             code += 1
             if run:
                 blocks.append(run)
                 run = 0
     if run:
         blocks.append(run)
-    return code, comment, blocks
+    return code, len(comments), blocks
 
 
 def pct(n: int, d: int) -> str:

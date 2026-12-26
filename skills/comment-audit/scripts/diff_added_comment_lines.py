@@ -6,8 +6,8 @@
   python3 diff_added_comment_lines.py main..HEAD        # 範囲を渡すと git diff の引数になる
   python3 diff_added_comment_lines.py --exclude .test.  # パスに ".test." を含むファイルを除く
 
-出力は `path:新しい行番号<TAB>テキスト` を1行ずつ。拡張子は `comment_density.py` の
-`LINE_MARKS` を使う。ブロックコメント（/* */）は開始行だけを拾い、複数行にまたがる本文の
+出力は `path:新しい行番号<TAB>テキスト` を1行ずつ。拡張子は `task-model` の
+`comment_lines.py` の `LINE_MARKS` を使う。ブロックコメント（/* */）は開始行だけを拾い、複数行にまたがる本文の
 続きの行は見ない（差分の追加行だけを見るため、ブロックの開始がどこにあるか分からない）。
 """
 
@@ -19,10 +19,13 @@ import re
 import subprocess
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+_TASK_MODEL_SCRIPTS = os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "task-model", "scripts", "core")
+)
+if _TASK_MODEL_SCRIPTS not in sys.path:
+    sys.path.insert(0, _TASK_MODEL_SCRIPTS)
 
-from comment_density import C_LIKE, LINE_MARKS  # noqa: E402
+from comment_lines import C_LIKE, LINE_MARKS  # noqa: E402
 
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
