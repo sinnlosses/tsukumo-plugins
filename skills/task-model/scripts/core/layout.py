@@ -692,8 +692,8 @@ def script_steps(steps: object, custom: Iterable[str] = ()) -> list[str]:
 
 
 def default_steps() -> list[str]:
-    """`steps` を書いていないときの並び（ワークフロースクリプトのフェーズを `SCRIPT_STEPS` の順に）。"""
-    return [name for name, _, _ in SCRIPT_STEPS]
+    """`steps` を書いていないときの並び。`retrospect` は `SCRIPT_STEPS` の候補だが、並びに書いたときだけ走る。"""
+    return ["implement", "accept"]
 
 
 LAND_FIELD_DESCRIPTIONS = {
@@ -749,7 +749,7 @@ CONFIG_GROUPS = (
 
 
 def config_schema(project_root: str | None, home: str | None = None, plugin: tuple[str, str] | None = None) -> dict:
-    """`tw config --schema` が出す欄の形（schema 2）。`keys` は `CONFIG_GROUPS` の群の順・群の中の順。`steps` の候補はワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）の後ろに `step_candidates`、既定の並びは `SCRIPT_STEPS`。"""
+    """`tw config --schema` が出す欄の形（schema 2）。`keys` は `CONFIG_GROUPS` の群の順・群の中の順。`steps` の候補はワークフロースクリプトのフェーズ（`SCRIPT_STEPS`）の後ろに `step_candidates`、既定の並びは `default_steps`。"""
     entries = [
         {
             "key": FLOW_KEY,

@@ -380,16 +380,21 @@ def test_edit_deps() -> None:
 
 @weight(1)
 def test_plan_phases_ids() -> None:
-    say("taskfile.work_plan_phases: フェーズの id が impl-1…・accept・retrospect の順で並ぶ")
+    say("taskfile.work_plan_phases: フェーズの id が impl-1…・accept の順で並び、steps に retrospect があれば続く")
     specs = (
         taskfile.PlanStep("a", (), ("x",)),
         taskfile.PlanStep("b", (1,), ("y",)),
     )
     result, error = taskfile.work_plan_phases(specs, taskfile.FLOW_DELEGATE, taskfile.PLAN_REGISTERED_STATE, None, ())
     ids = [p["id"] for p in result["phases"]] if result else []
-    check("実装のフェーズが impl-n、後のフェーズが accept・retrospect・ship の順", ids == ["impl-1", "impl-2", "accept", "retrospect", "ship"],
+    check("既定は実装のフェーズが impl-n、後のフェーズが accept・ship の順", ids == ["impl-1", "impl-2", "accept", "ship"],
           f"{ids} {error}")
     check("名前は {id, name} の name に残る", result is not None and result["phases"][0] == {"id": "impl-1", "name": "a"}, str(result))
+    steps = (taskfile.STEP_IMPLEMENT, taskfile.STEP_ACCEPT, taskfile.STEP_RETRO, taskfile.STEP_SHIP)
+    result, error = taskfile.work_plan_phases(specs, taskfile.FLOW_DELEGATE, taskfile.PLAN_REGISTERED_STATE, None, (), steps)
+    ids = [p["id"] for p in result["phases"]] if result else []
+    check("steps に retrospect があれば accept の後ろに出る", ids == ["impl-1", "impl-2", "accept", "retrospect", "ship"],
+          f"{ids} {error}")
 
 
 @weight(1)
@@ -419,8 +424,8 @@ def test_plan_phases_pstack() -> None:
           written is not None and flat_ids(written) == ["plan", "architect", "impl-1", "verify", "ship"]
           and written["delegatedRange"] == {"first": 1, "count": 3}, str(written))
     plain, _ = taskfile.work_plan_phases(one, delegate, registered, None, (), widen_range=True)
-    check("flow=script の出力は今のまま", plain is not None and flat_ids(plain) == ["impl-1", "accept", "retrospect", "ship"]
-          and plain["delegatedRange"] == {"first": 0, "count": 3}, str(plain))
+    check("flow=script の出力は今のまま", plain is not None and flat_ids(plain) == ["impl-1", "accept", "ship"]
+          and plain["delegatedRange"] == {"first": 0, "count": 2}, str(plain))
 
 
 @weight(1)
@@ -448,13 +453,16 @@ def test_plan_phases_widen_range() -> None:
     narrow = run(serial, widen=False)
     wide = run(serial)
     check("widen_range 無しは実装のフェーズだけ", narrow.get("delegatedRange") == {"first": 0, "count": 2}, str(narrow))
-    check("既定の並びはレビュー・振り返りの2つを足す", wide.get("delegatedRange") == {"first": 0, "count": 4}, str(wide))
+    check("既定の並びはレビューの1つを足す", wide.get("delegatedRange") == {"first": 0, "count": 3}, str(wide))
+    with_retro = run(serial, steps=(taskfile.STEP_IMPLEMENT, taskfile.STEP_ACCEPT, taskfile.STEP_RETRO, taskfile.STEP_SHIP))
+    check("retrospect を明示した並びはレビュー・振り返りの2つを足す",
+          with_retro.get("delegatedRange") == {"first": 0, "count": 4}, str(with_retro))
     check("phases の id の並びは widen_range で変わらない", flat_ids(narrow) == flat_ids(wide), f"{narrow} {wide}")
     written = run(serial, state=taskfile.PLAN_WRITTEN_STATE)
-    check("計画のフェーズがある並びは first が 1", written.get("delegatedRange") == {"first": 1, "count": 4}, str(written))
+    check("計画のフェーズがある並びは first が 1", written.get("delegatedRange") == {"first": 1, "count": 3}, str(written))
     grouped = run(parallel)
     check("並列の群は平らにした要素の数で数える",
-          grouped.get("delegatedRange") == {"first": 0, "count": 5} and isinstance(grouped["phases"][0], list), str(grouped))
+          grouped.get("delegatedRange") == {"first": 0, "count": 4} and isinstance(grouped["phases"][0], list), str(grouped))
     accept_only = run(serial, steps=(taskfile.STEP_IMPLEMENT, taskfile.STEP_ACCEPT, taskfile.STEP_SHIP))
     check("レビューだけの並びは1つ足す", accept_only.get("delegatedRange") == {"first": 0, "count": 3}, str(accept_only))
     retro_only = run(serial, steps=(taskfile.STEP_IMPLEMENT, taskfile.STEP_RETRO, taskfile.STEP_SHIP))

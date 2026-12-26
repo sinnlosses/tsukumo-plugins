@@ -610,8 +610,8 @@ STEP_ARCHITECT = "architect"
 STEP_VERIFY = "verify"
 # pstack 流（`layout.resolve_task_flow` が pstack に解いたタスク）のフェーズの並び。レビュー・振り返りは出さない
 PSTACK_STEP_NAMES = (STEP_ARCHITECT, STEP_IMPLEMENT, STEP_VERIFY, STEP_SHIP)
-# ワークフロースクリプトのフェーズの名前。この4つのほかは名前がそのままプログレスバーのフェーズの名前になる
-DEFAULT_STEP_NAMES = (STEP_IMPLEMENT, STEP_ACCEPT, STEP_RETRO, STEP_SHIP)
+# `steps` が空のときの並び
+DEFAULT_STEP_NAMES = (STEP_IMPLEMENT, STEP_ACCEPT, STEP_SHIP)
 
 FLOW_DELEGATE = "delegate"
 FLOW_MAIN = "main"

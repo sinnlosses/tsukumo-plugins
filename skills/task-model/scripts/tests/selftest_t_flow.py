@@ -126,11 +126,11 @@ def test_config_flow_values() -> None:
               (by_difficulty["label"], by_difficulty["description"])
               == ("難しさで分ける", "difficulty が opus は pstack 流、ほかは script 流"), repr(by_difficulty))
         steps = _schema_key(repo, "steps")
-        check("steps の候補と既定は implement・accept・retrospect",
+        check("steps の候補は implement・accept・retrospect で、既定は implement・accept",
               [v["value"] for v in steps["values"]] == ["implement", "accept", "retrospect"]
-              and steps["default"] == ["implement", "accept", "retrospect"], repr(steps))
+              and steps["default"] == ["implement", "accept"], repr(steps))
         check("tw config の flow の行は script・default", _config_rows(repo)["flow"][1:] == ["script", "default"])
-        check("tw config の steps の行は既定の3フェーズ", json.loads(_config_rows(repo)["steps"][1]) == ["implement", "accept", "retrospect"])
+        check("tw config の steps の行は既定の implement・accept", json.loads(_config_rows(repo)["steps"][1]) == ["implement", "accept"])
         done = run_task(repo, "config", "set", "flow", "script")
         check("flow を script にできる", done.returncode == 0 and done.stdout.strip() == "SET\tflow\tscript",
               done.stdout + done.stderr)
@@ -149,6 +149,9 @@ def test_config_flow_values() -> None:
         set_steps = run_task(repo, "config", "set", "steps", '["implement","accept"]')
         check("steps にワークフロースクリプトのフェーズの名前を書ける", set_steps.returncode == 0, set_steps.stdout + set_steps.stderr)
         check("tw config の steps の行はワークフロースクリプトのフェーズの名前の配列", _config_rows(repo)["steps"][1] == '["implement","accept"]')
+        run_task(repo, "config", "set", "steps", '["implement","accept","retrospect"]')
+        check("retrospect を明示した並びは tw config の steps の行に残る",
+              _config_rows(repo)["steps"][1] == '["implement","accept","retrospect"]', repr(_config_rows(repo).get("steps")))
         for value in ("skills", "workflow"):
             bad = run_task(repo, "config", "set", "flow", value)
             check(f"flow を {value} にする set は終了コード2", bad.returncode == 2, bad.stdout + bad.stderr)
@@ -179,7 +182,7 @@ def test_config_schema_step_candidates() -> None:
         check("候補は3フェーズの後ろに印のあるスキルが並び、印が false・印の無いスキルは出ない",
               values == [("implement", "実装"), ("accept", "レビュー"), ("retrospect", "振り返り"), ("lint", "静的検査"), ("note", "note")],
               repr(values))
-        check("既定の並びは3フェーズのまま", steps["default"] == ["implement", "accept", "retrospect"], repr(steps["default"]))
+        check("候補を足しても既定の並びは implement・accept", steps["default"] == ["implement", "accept"], repr(steps["default"]))
 
 
 def test_config_set_steps_custom_order() -> None:
@@ -818,14 +821,14 @@ def test_resolve_task_flow_table() -> None:
 
 
 def test_by_difficulty_claim_and_plan_phases() -> None:
-    say("flow = by-difficulty: opus のタスクは claim の記録と CLAIMED の flow= が pstack で plan-phases は設計・検証の並び、sonnet・haiku は script でレビュー・振り返りの並び")
+    say("flow = by-difficulty: opus のタスクは claim の記録と CLAIMED の flow= が pstack で plan-phases は設計・検証の並び、sonnet・haiku は script でレビューの並び。steps に retrospect を書けば振り返りも出る")
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", extra=f'flow = "{layout.FLOW_BY_DIFFICULTY}"\n')
         tasks = {"T-140": ("opus", "pstack"), "T-141": ("sonnet", "script"), "T-142": ("haiku", "script")}
         for task_id, (difficulty, _flow) in tasks.items():
             commit_task(main_path, taskfile.Task(task_id, f"難しさ {difficulty}", "todo", difficulty, "Y", (), PLANNED_BODY))
         pstack_ids = {taskfile.ID_ARCHITECT, taskfile.ID_VERIFY}
-        script_ids = {taskfile.ID_ACCEPT, taskfile.ID_RETRO}
+        script_ids = {taskfile.ID_ACCEPT}
         for task_id, (difficulty, flow) in tasks.items():
             claimed = run_task(wt1, "claim", task_id)
             recorded = [r.get("flow") for r in flow_rows(wt1) if r.get("event") == "claim" and r.get("task") == task_id]
@@ -835,9 +838,18 @@ def test_by_difficulty_claim_and_plan_phases() -> None:
             phases = run_task(wt1, "plan-phases", task_id)
             ids = set(_phase_ids(phases.stdout))
             want, absent = (pstack_ids, script_ids) if flow == "pstack" else (script_ids, pstack_ids)
+            absent = absent | {taskfile.ID_RETRO}
             check(f"{difficulty} のタスクの plan-phases は {sorted(want)} を持ち {sorted(absent)} を持たない",
                   want <= ids and not ids & absent, phases.stdout + phases.stderr)
             run_task(wt1, "release", task_id)
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp, branch="切らない", extra='steps = ["implement","accept","retrospect"]\n')
+        commit_task(main_path, taskfile.Task("T-143", "振り返りを明示", "todo", "sonnet", "Y", (), PLANNED_BODY))
+        run_task(wt1, "claim", "T-143")
+        phases = run_task(wt1, "plan-phases", "T-143")
+        check("steps に retrospect を明示した設定の plan-phases は振り返りを持つ",
+              taskfile.ID_RETRO in _phase_ids(phases.stdout), phases.stdout + phases.stderr)
+        run_task(wt1, "release", "T-143")
 
 
 def test_plan_phases_lanes() -> None:

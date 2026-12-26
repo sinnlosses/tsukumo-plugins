@@ -1,11 +1,11 @@
 export const meta = {
   name: "task-flow",
-  description: "着手が登録されたタスク1件を、実装 → レビュー → 振り返りのフェーズで進める（マージは呼んだ側が tw finish で行う）",
+  description: "着手が登録されたタスク1件を、実装 → レビューのフェーズで進める（steps に retrospect があれば振り返りも。マージは呼んだ側が tw finish で行う）",
   whenToUse: "tw claim が CLAIMED を返したタスク1件を進めるとき（計画の判定と書き直しは呼ぶ側が済ませてから）",
   phases: [
     { title: "Implement", detail: "implementer が ## やること のフェーズを順に実装し、フェーズごとに phase_result を呼ぶ" },
     { title: "Accept", detail: "acceptor の起動と停止で hook（tw accept-hook）が tw accept の準備と締めを打ち、acceptor が判定する。差し戻しは上限2回。レビューより後ろで最初に走る agent（独自のフェーズか振り返り）がレビューの phase_result も呼ぶ" },
-    { title: "Retrospect", detail: "retrospector が retrospect スキルで兆候を判定し、phase_result を呼ぶ" },
+    { title: "Retrospect", detail: "steps に retrospect があるときだけ、retrospector が retrospect スキルで兆候を判定し、phase_result を呼ぶ" },
     { title: "Custom step", detail: "並びの独自のフェーズ（workflow-step の印のあるスキル）ごとに step-runner を1体起こし、スキルを呼ばせる。stopped なら並びを止める" },
   ],
 }
@@ -13,17 +13,19 @@ export const meta = {
 // args: { taskId, phaseIds, steps?, model?, from?, isolated? }
 //   taskId     着手したタスクの ID（GH-123 など）
 //   phaseIds   tw plan-phases の JSON の phases（{ id, name } の並び。並列は配列）。phase() の題と agent() の phase は、この id からだけ作る
-//   steps      走らせるフェーズの並び（tw config の steps）。この順に走らせる。既定は ["implement", "accept", "retrospect"]。
+//   steps      走らせるフェーズの並び（tw config の steps）。この順に走らせる。既定は ["implement", "accept"]。
 //              ほかの値は独自のフェーズ（スキルの全名）で、phaseIds に同じ id が要る
 //   model      実装・直しの agent の model（haiku・sonnet・opus。省くとメインの model）
 //   from       呼び直すときに始めるフェーズ（steps の値。並びに無ければ先頭から）
 //   isolated   true のとき、全部の agent() に isolation: "worktree" を渡す（作業ツリーは tw の WorktreeCreate hook が決める）。省略・true 以外は渡さない
 //   計画の判定と書き直しは呼ぶ側（メイン）が起こす前に済ませる。phaseIds に impl- の id が無く impl だけなら、計画が未確定なので起動を拒む
-// 戻り値: { stopped: false, implement, accept, retrospect, steps? } か { stopped: true, phase, reason }
+// 戻り値: { stopped: false, implement, accept, retrospect?, steps? } か { stopped: true, phase, reason }
+//   retrospect は並びに retrospect があるときだけ付く
 //   steps は独自のフェーズの値 → step-runner の返した { outcome, reason?, summary? }
 
 const REJECT_LIMIT = 2
 const ALL_STEPS = ["implement", "accept", "retrospect"]
+const DEFAULT_STEPS = ["implement", "accept"]
 
 const IMPLEMENT = {
   type: "object",
@@ -100,7 +102,7 @@ const phaseIds = (Array.isArray(args.phaseIds) ? args.phaseIds : [])
 const findId = (match) => phaseIds.find(match)
 const implIds = phaseIds.filter((id) => id.startsWith("impl-"))
 const implCount = implIds.length
-const steps = Array.isArray(args.steps) ? args.steps : ALL_STEPS
+const steps = Array.isArray(args.steps) ? args.steps : DEFAULT_STEPS
 const startAt = steps.includes(args.from) ? steps.indexOf(args.from) : 0
 const runs = (step) => steps.includes(step) && steps.indexOf(step) >= startAt
 const acceptAt = steps.indexOf("accept")
