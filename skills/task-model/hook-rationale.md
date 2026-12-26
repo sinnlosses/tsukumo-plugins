@@ -65,7 +65,7 @@ log-only の行は拒否の数から外れる（`tw metrics --rules` は log-onl
 - 実装役（`agent_type` の最後の `:` より後ろが実装役のエージェント名）には、一覧の外の `tw` を打つ単純コマンドを拒む。着手・マージ・登録はメインが行うので、打てるのは読み取り（`ACCEPTOR_TW_READS`）と `brief`・`edit`・`pause`・`plan-phases`・`relay`・`step`・`verify`（`commit_guard.py` の `IMPLEMENTER_TW_WRITES`）だけ。掛ける役を実装役に限るのは、`general-purpose`・`fork`・`pstack:poteto-agent` は依頼の中身が分からず、要る `tw` を決められないため。
 - `agent_type` を見ない理由: `agent_type` は `--agent` で起こした主のセッションにも入る。だから掛かるかどうかは `agent_id` の有無で決め、`agent_type` はレビュー役・実装役の規則を足すときと、`handback-guard` の拒否文を選ぶときだけ使う。
 - `handback-guard` が `## 構造の変更` の節の欠けを見るのは、最後のフェーズの返却の本文（`SubagentHandback`）だけ。
-- `handback-guard` は、`steps` に `retrospect` がある script 流で、作業のある返却（途中のフェーズも含む）の本文（`SubagentHandback`）に `friction log:` の箇条が1行も無くても拒まず、`FRICTION_LOG_MISSING` を log-only で記録して知らせる（レビュー役の材料では missing）。書き忘れ1件でタスク全体を止めないため。作業の無い返却と `SubagentStop` には何も出さない。書き方は `implementer-brief.md` の `## 報告` の friction log の項。
+- `handback-guard` は、`steps` に振り返りがある script 流で、作業のある返却（途中のフェーズも含む）の本文（`SubagentHandback`）に `friction log:` の箇条が1行も無くても拒まず、`FRICTION_LOG_MISSING` を log-only で記録して知らせる（レビュー役の材料では missing）。書き忘れ1件でタスク全体を止めないため。作業の無い返却と `SubagentStop` には何も出さない。書き方は `implementer-brief.md` の `## 報告` の friction log の項。
 - `handback-guard` の印は `agent_id` ごとの `.tw/local/task-agent-writers/<agent_id>`（書いた印）と `.tw/local/task-agent-denied/<agent_id>`（拒否済み）に残り、着手の記録が無くなると消える。外への書き込みは印を残さない。レビュー役の返却には掛からない。
 - `handback-guard` が知らせない返却: 作業の無い返却（前提が誤り・`dropped`・計画だけの回）。作業先で `tw verify` が `MISSING`・`INVALID` を返すか、設定に検証コマンドが無ければ、検証の欠けを知らせない。フェーズの記録の数えは、作業先の作業ツリーの判定では着手した作業ツリーのフェーズの記録も含める。
 
