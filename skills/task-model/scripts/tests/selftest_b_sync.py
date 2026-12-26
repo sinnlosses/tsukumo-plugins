@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -245,7 +246,29 @@ def test_tracker_sync_lock_busy() -> None:
 
 
 # 長いものから並列に乗せる（後ろに残ると全体がその分延びる）。
+def test_epic_github_numbered() -> None:
+    say("トラッカー github・issue_prefix gh（エピックと子が Issue 番号の ID を得て、付け替えても子の ID が変わらない）")
+    with github() as (_fake, _tmp, main_path, wt1):
+
+        def parents(task_id: str) -> list[str]:
+            issue = beads.show(main_path, beads.to_bd_id(task_id))
+            return [beads.to_task_id(p) for p in issue.parents] if issue is not None else ["?"]
+
+        r = run_task(wt1, "epic", "new", "--summary", "束ね")
+        epic = r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+        check("epic new は GH-<n> を返す", r.returncode == 0 and re.fullmatch(r"GH-\d+", epic) is not None, r.stdout + r.stderr)
+        child = new(main_path, "子", "--epic", epic)
+        check("new --epic の子も GH-<n> で、親は Issue 番号のエピック", re.fullmatch(r"GH-\d+", child) is not None
+              and parents(child) == [epic], f"{child} {parents(child)}")
+        for value, want in (("-", []), (epic, [epic])):
+            r = run_task(wt1, "edit", child, "--epic", value)
+            check(f"edit --epic {value} のあとも子の ID は {child} のまま", r.returncode == 0
+                  and beads.show(main_path, beads.to_bd_id(child)) is not None and parents(child) == want,
+                  r.stdout + r.stderr + str(parents(child)))
+
+
 TESTS = (
+    test_epic_github_numbered,
     test_tracker_writes_only_at_new_and_ship,
     test_tracker_github_numbered,
     test_tracker_sync_lock_busy,

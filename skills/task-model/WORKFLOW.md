@@ -32,6 +32,7 @@
 | ## difficulty とモデルの切り替え | 基準表、委譲の規則と、一致していても委譲する根拠の実測 |
 | ## loopable（`/loop` に載せてよいか） | `Y`/`N` の基準、決める前に止まる要因を洗い出す表と `tw ask-guard`、`hold` との違い |
 | ## kind（種類） | 種類の語彙の表、label `kind:` の保存先、`tw find` の当て方 |
+| ## エピック | 型 `epic` の課題と親子の依存、付け替えと拒むもの |
 | ## マージ | `ship` の送り方、検証コマンドを打つ時点、作業ブランチの後始末 |
 | ## 作業先の登録簿 | ホームから別のリポジトリを直すタスク: 登録簿 `[repos.<名前>]` とパスの保存先、`### 作業先` の名前の形、合流の方針（`ff`・`branch`・`pr`）、作業先の検証コマンドの順 |
 | ## フェーズの引き継ぎ | 前のフェーズの結果を後のフェーズへ渡す欄（`## 申し送り: <鍵>` の comment）と `tw relay`、既定の並びの鍵 |
@@ -135,7 +136,7 @@ push は含まない）。
 ## タスクの本文
 
 書くのは `tw` コマンドだけで、`bd` を直に打って本文や label を直さない。`tw show T-xxx` は1件を
-front matter（`id`・`summary`・`status`・`difficulty`・`loopable`・`normal` でないときだけ `importance`・`urgency`（`high|normal|low`、欠けは `normal`）・`dependencies`・`created`・`updated` の順の
+front matter（`id`・`summary`・`status`・`difficulty`・`loopable`・`normal` でないときだけ `importance`・`urgency`（`high|normal|low`、欠けは `normal`）・`dependencies`・エピックの子なら `epic`・`created`・`updated` の順の
 `key: 値` の行を `---` で挟んだもの）と本文の形で出す。front matter は出力だけの形で、`tw edit` に渡す本文には付けない（付けると終了コード2）。
 `created`・`updated` は Beads の `created_at`・`updated_at` をローカルの `YYYY-MM-DD HH:MM` にしたもの（値が無ければ `-`）で、`tw` は書かない。
 `updated` は `claim`・`sync` などの機械的な更新でも進むので、本文が変わった印ではない。
@@ -408,12 +409,20 @@ frame が実装と合わず人が決め直すまで進められないタスク�
 
 送った後の直しは `tw new --fixes <元のID>` で元のマージに結ぶ（metadata `fixes`。複数可、本文からの自動検出はしない）。`tw metrics` の `fix_within_7d` が、期間内の送った件数に対する、マージから7日以内に結ばれた直しのタスクの数を出す。
 
-**`tw find [<語>…] [--kind <種類>] [--repo <名前>]` の当て方**: `READY` の行だけを `tw status` の階級順で見る。
+**`tw find [<語>…] [--kind <種類>] [--repo <名前>] [--epic <ID>]` の当て方**: `READY` の行だけを `tw status` の階級順で見る。
 
 - 語は NFKC と大文字小文字を揃えて、summary か `### 名指すファイル` のパスに含まれれば当たり。語どうしは言い換えとして扱い、どれか1つに当たればよい
 - `--kind` を付けると、種類が違うタスクを外す。種類の無いタスクは語だけで決まる（`--kind` だけで語が無ければ当たらない）
 - `--repo` を付けると、metadata `work_repo` が違うタスクを外す。語も `--kind` も無く `--repo` だけでも当たる
+- `--epic` を付けると、そのエピック（下の「エピック」）の子だけを残す。`--epic` だけでも当たる
 - 結果は先頭語で決まり、モデルは summary と語を突き合わせない: 1件なら `FOUND`、2件以上なら `MANY`（先頭4件の `CANDIDATE` と、残りがあれば `MORE`）、0件なら `NONE`
+
+## エピック
+
+エピックは Beads の型 `epic` の課題（`tw epic new`）で、本文・`difficulty`・`loopable` を持たず着手しない。
+タスクは子からの `parent-child` の依存で0か1つのエピックに属し、ID は変わらない（`tw new --epic`・`tw edit --epic <ID>|-`）。
+エピックでない ID・閉じたエピック・自分自身・依存の先のエピックは終了コード2、親が2つ以上は `INVALID`。
+親子は `dependencies` と着手可否に入れない。子が全部閉じても自動では閉じない。出力は tw-reference.md、保存先は TRACKER.md、採らなかった形は `tw-internals.md`「エピック」。
 
 ## マージ
 

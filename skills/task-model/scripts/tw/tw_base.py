@@ -216,6 +216,23 @@ def bd_task_id(task_id: str) -> str:
     return beads.to_bd_id(task_id)
 
 
+def epic_refusal(toplevel: str, epic_id: str, self_id: str | None) -> str | None:
+    """`--epic` の先にできないわけ（`bd` は2つ目の親・エピックでない親・閉じた親を拒まないので、打つ前にここで見る）。通れば `None`。"""
+    if not layout.ANY_ID_PATTERN.match(epic_id):
+        return f"--epic の {epic_id!r} が T-999・GH-5・PROJ-123 の形式でない"
+    shown = beads.to_task_id(beads.to_bd_id(epic_id))
+    if self_id is not None and shown == beads.to_task_id(beads.to_bd_id(self_id)):
+        return f"--epic に自分自身（{shown}）は付けられない"
+    issue = beads.show(toplevel, beads.to_bd_id(epic_id))
+    if issue is None:
+        return f"--epic の {shown} が Beads に無い"
+    if not beads.is_epic(issue):
+        return f"--epic の {shown} はエピックでない（tw epic new で作った課題だけ）"
+    if issue.status == "closed":
+        return f"--epic の {shown} は閉じている"
+    return None
+
+
 @dataclass(frozen=True)
 class BeadsSnapshot:
     tasks: dict  # T-xxx → taskfile.Task
@@ -223,6 +240,7 @@ class BeadsSnapshot:
     triage: list  # 振り分け前の beads.Issue（番号・difficulty・loopable が無い）
     issues: dict  # 見せる ID → beads.Issue
     claims: set  # in_progress の見せる ID
+    epics: dict  # 見せる ID → 型 `epic` の beads.Issue（tasks・triage・invalid・claims には入れない）
 
 
 def beads_snapshot(toplevel: str) -> BeadsSnapshot:
@@ -231,9 +249,13 @@ def beads_snapshot(toplevel: str) -> BeadsSnapshot:
     triage: list[beads.Issue] = []
     issues: dict[str, beads.Issue] = {}
     claims: set[str] = set()
+    epics: dict[str, beads.Issue] = {}
     for issue in beads.list_issues(toplevel):
         shown = beads.to_task_id(issue.bd_id)
         issues[shown] = issue
+        if beads.is_epic(issue):
+            epics[shown] = issue
+            continue
         task, err = beads.to_task(issue)
         if err is not None:
             invalid[shown] = err
@@ -244,5 +266,5 @@ def beads_snapshot(toplevel: str) -> BeadsSnapshot:
         tasks[shown] = task
         if issue.status == "in_progress":
             claims.add(shown)
-    return BeadsSnapshot(tasks, invalid, triage, issues, claims)
+    return BeadsSnapshot(tasks, invalid, triage, issues, claims, epics)
 

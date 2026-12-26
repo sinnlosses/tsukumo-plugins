@@ -33,6 +33,7 @@ class _Checked:
     plan_base: str | None
     work_repo: str | None
     filled: tuple[int, ...] = ()
+    epic: str | None = None
 
 
 def _linked_ids(toplevel: str, flag: str, raw: str) -> tuple[str, ...]:
@@ -49,12 +50,17 @@ def _linked_ids(toplevel: str, flag: str, raw: str) -> tuple[str, ...]:
     return ids
 
 
-def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
-    """1件分の引数と本文を検査する（何も書かない）。誤りは `usage:` の行と終了コード2。"""
-    summary = args.summary.strip()
-    if summary == "" or "\n" in args.summary:
+def _checked_summary(raw: str) -> str:
+    summary = raw.strip()
+    if summary == "" or "\n" in raw:
         print("usage: --summary は改行を含まない1行にする", file=sys.stderr)
         raise SystemExit(2)
+    return summary
+
+
+def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
+    """1件分の引数と本文を検査する（何も書かない）。誤りは `usage:` の行と終了コード2。"""
+    summary = _checked_summary(args.summary)
     deps = tuple(d for d in (x.strip() for x in args.deps.split(",")) if d) if args.deps else ()
     for d in deps:
         if not layout.ANY_ID_PATTERN.match(d):
@@ -62,6 +68,13 @@ def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
             raise SystemExit(2)
     fixes = _linked_ids(toplevel, "--fixes", args.fixes)
     reverts = _linked_ids(toplevel, "--reverts", args.reverts)
+    epic = None
+    if args.epic is not None:
+        refusal = tw_base.epic_refusal(toplevel, args.epic, None)
+        if refusal is not None:
+            print(f"usage: {refusal}", file=sys.stderr)
+            raise SystemExit(2)
+        epic = beads.to_task_id(beads.to_bd_id(args.epic))
     if args.draft and args.hold:
         print("usage: --draft は --hold と一緒に使えない", file=sys.stderr)
         raise SystemExit(2)
@@ -75,7 +88,7 @@ def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
     body, filled = taskfile.fill_uncovered(body)
     tw_plan.refuse_unregistered_work_repo(toplevel, body)
     plan_base = tw_plan.registered_plan_base(toplevel, body) if taskfile.has_plan(body) and not args.draft else None
-    return _Checked(summary, deps, fixes, reverts, body, plan_base, repos.work_repo_mark(toplevel, body), filled)
+    return _Checked(summary, deps, fixes, reverts, body, plan_base, repos.work_repo_mark(toplevel, body), filled, epic)
 
 
 def _level_metadata(args: argparse.Namespace) -> dict[str, str]:
@@ -123,8 +136,9 @@ def _create_cmd(
         cmd += ["--notes", parts.notes]
     if args.hold or args.draft:
         cmd += ["-s", beads.HOLD_STATUS]
-    if dep_bd_ids:
-        cmd += ["--deps", ",".join(dep_bd_ids)]
+    deps = dep_bd_ids + ([f"{beads.PARENT_CHILD}:{beads.to_bd_id(checked.epic)}"] if checked.epic else [])
+    if deps:
+        cmd += ["--deps", ",".join(deps)]
     return cmd
 
 
@@ -146,12 +160,14 @@ def cmd_new(toplevel: str, args: argparse.Namespace) -> None:
     snap = None
     if not trk.numbered_by_github or len(deps) > SHOW_DEPS_LIMIT:
         snap = tw_base.beads_snapshot(toplevel)
-        missing = [d for d in deps if d not in snap.issues]
+        found = {d: snap.issues.get(d) for d in deps}
     else:
-        missing = [d for d in deps if beads.show(toplevel, beads.to_bd_id(d)) is None]
+        found = {d: beads.show(toplevel, beads.to_bd_id(d)) for d in deps}
+    missing = [d for d, issue in found.items() if issue is None]
     if missing:
         print(f"usage: --deps の {','.join(missing)} が Beads に無い（解決済みなら外す）", file=sys.stderr)
         raise SystemExit(2)
+    _refuse_epic_deps("--deps", [d for d, issue in found.items() if issue is not None and beads.is_epic(issue)])
 
     parts = beads.split_body(body)
     actor = tw_base.actor(toplevel)
@@ -201,6 +217,30 @@ def cmd_new(toplevel: str, args: argparse.Namespace) -> None:
     tw_base.print_lines(trk.push_created([bd_id]))
 
 
+def cmd_epic_new(toplevel: str, raw_summary: str) -> None:
+    """Beads の型 `epic` の課題を作る（本文・`difficulty`・`loopable` を持たず、着手しない）。採番は `new` と同じ。"""
+    summary = _checked_summary(raw_summary)
+    trk = tracker.session(toplevel)
+    actor = tw_base.actor(toplevel)
+
+    def create_cmd(bd_id: str) -> list[str]:
+        return ["create", "--id", bd_id, "--type", beads.EPIC_TYPE, "--title", summary, "--silent"]
+
+    if trk.numbered_by_github:
+        provisional = _provisional_id(actor)
+        beads.run_ok(toplevel, create_cmd(provisional), actor)
+        bd_id, lines = trk.register(provisional)
+    else:
+        try:
+            bd_id, _ = _create_numbered(toplevel, actor, _next_number(toplevel, tw_base.beads_snapshot(toplevel)), create_cmd, "")
+        except _Locked as e:
+            print(f"LOCKED\t{e}")
+            raise SystemExit(4)
+        lines = trk.push_created([bd_id])
+    print(f"CREATED\t{beads.to_task_id(bd_id)}\tbeads:{bd_id}")
+    tw_base.print_lines(lines)
+
+
 class _Locked(Exception):
     pass
 
@@ -221,7 +261,7 @@ def _create_numbered(
     raise _Locked(f"{NEW_ATTEMPTS}回続けて番号を取られた")
 
 
-BATCH_FIELDS = {"summary", "difficulty", "loopable", "deps", "body_file", "hold", "kind", "fixes"}
+BATCH_FIELDS = {"summary", "difficulty", "loopable", "deps", "body_file", "hold", "kind", "fixes", "epic"}
 BATCH_REF = re.compile(r"^@([1-9][0-9]*)$")
 
 
@@ -258,6 +298,11 @@ def _batch_args(n: int, entry: dict, base_dir: str) -> tuple[argparse.Namespace,
     kind = entry.get("kind")
     if kind is not None and kind not in taskfile.KIND_VALUES:
         _batch_refuse(n, f"kind {kind!r} が語彙の外")
+    epic = entry.get("epic")
+    if epic is not None and not isinstance(epic, str):
+        _batch_refuse(n, "epic が文字列でない")
+    if isinstance(epic, str) and BATCH_REF.match(epic.strip()):
+        _batch_refuse(n, f"epic の {epic} は既存のエピックの ID だけ（@<n> は受けない）")
     raw_deps, fixes = entry.get("deps", []), entry.get("fixes", [])
     for key, value in (("deps", raw_deps), ("fixes", fixes)):
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
@@ -275,7 +320,7 @@ def _batch_args(n: int, entry: dict, base_dir: str) -> tuple[argparse.Namespace,
     args = argparse.Namespace(
         summary=entry["summary"], difficulty=entry["difficulty"], loopable=entry["loopable"],
         deps=",".join(external), fixes=",".join(fixes), reverts="", hold=bool(entry.get("hold")), draft=False,
-        candidate=None, kind=kind, importance=None, urgency=None,
+        candidate=None, kind=kind, importance=None, urgency=None, epic=epic,
         body_file=os.path.join(base_dir, entry["body_file"]),
     )
     return args, refs
@@ -303,6 +348,7 @@ def cmd_new_batch(toplevel: str, path: str) -> None:
     if missing:
         print(f"usage: --batch の deps の {','.join(missing)} が Beads に無い（解決済みなら外す）。何も作っていない", file=sys.stderr)
         raise SystemExit(2)
+    _refuse_epic_deps("--batch の deps", sorted({d for _, c, _ in prepared for d in c.deps if d in snap.epics}))
 
     actor = tw_base.actor(toplevel)
     number = None if trk.numbered_by_github else _next_number(toplevel, snap)
@@ -352,6 +398,13 @@ def cmd_new_batch(toplevel: str, path: str) -> None:
 
 
 SHOW_DEPS_LIMIT = 3
+
+
+def _refuse_epic_deps(flag: str, epics: list[str]) -> None:
+    """`bd` は同じ組に辺を1本しか持てないので、エピックへの依存（`blocks`）は親子と混ざる。"""
+    if epics:
+        print(f"usage: {flag} の {','.join(epics)} はエピック（エピックへは --epic で付ける）。何も作っていない", file=sys.stderr)
+        raise SystemExit(2)
 
 
 def _candidate_refusal(draft: bool, body: str, candidate: list[str]) -> str | None:

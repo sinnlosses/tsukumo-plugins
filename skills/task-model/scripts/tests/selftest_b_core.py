@@ -204,7 +204,154 @@ def test_importance_urgency_flags() -> None:
               and "importance" not in meta, r.stdout + r.stderr + str(meta))
 
 
+def test_epic_read() -> None:
+    say("エピックの親子の読み（status の10列目と EPIC の行・show の epic:・find --epic・着手可否）")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(tmp)
+        child = new(main_path, "子")
+        plain = new(main_path, "付けない")
+        blocker = new(main_path, "塞ぐ")
+        before = run_task(wt1, "status").stdout
+        bd(main_path, "create", "--id", "t-900", "--type", "epic", "--title", "束ね", "--silent")
+        bd(main_path, "create", "--id", "t-950", "--type", "epic", "--title", "別の束", "--silent")
+        r = bd(main_path, "dep", "add", beads.to_bd_id(child), "t-900", "--type", "parent-child")
+        check("足場の bd dep add --type parent-child が通る", r.returncode == 0, r.stdout + r.stderr)
+
+        r = run_task(wt1, "status")
+        t = rows(r.stdout)
+        check("行は10列で、子の10列目はエピック、付けていない行は `-`",
+              t.get(child, [""] * 10)[9:] == ["T-900"] and t.get(plain, [""] * 10)[9:] == ["-"], r.stdout)
+        check("EPIC の行が閉じていない子の数/子の数と題で出る", "EPIC\tT-900\t1/1\t束ね" in r.stdout.splitlines()
+              and "EPIC\tT-950\t0/0\t別の束" in r.stdout.splitlines(), r.stdout)
+        check("エピックは行・triage・counts に出ない", "T-900" not in t and "T-950" not in t
+              and tail_line(r.stdout, "triage") == tail_line(before, "triage")
+              and tail_line(r.stdout, "counts") == tail_line(before, "counts"), r.stdout)
+        check("付ける前と後で子の着手可否は同じ READY", rows(before).get(child, [""] * 10)[5] == "READY"
+              and t.get(child, [""] * 10)[5] == "READY", before + r.stdout)
+
+        shown = run_task(wt1, "show", child).stdout
+        check("show の front matter の dependencies の次に epic: が出る", "dependencies: []\nepic: T-900\n" in shown, shown)
+        check("付けていないタスクの show に epic: は無い", "epic:" not in run_task(wt1, "show", plain).stdout)
+
+        r = run_task(wt1, "find", "--epic", "T-900")
+        check("find --epic はそのエピックの子の READY だけを返す", r.returncode == 0
+              and r.stdout.startswith(f"FOUND\t{child}\t"), r.stdout + r.stderr)
+        r = run_task(wt1, "find", "--epic", plain)
+        check("find --epic にタスクの ID は終了コード2", r.returncode == 2, r.stdout + r.stderr)
+
+        r = bd(main_path, "dep", "add", "t-900", beads.to_bd_id(blocker))
+        t = rows(run_task(wt1, "status").stdout)
+        check("エピックを依存で塞いでも子は READY のまま", r.returncode == 0 and t.get(child, [""] * 10)[5] == "READY",
+              r.stdout + r.stderr + str(t))
+        r = run_task(wt1, "claim", child)
+        check("塞がれたエピックの子も claim できる", r.returncode == 0 and r.stdout.startswith("CLAIMED"), r.stdout)
+
+        bd(main_path, "dep", "add", beads.to_bd_id(child), "t-950", "--type", "parent-child")
+        r = run_task(wt1, "status", "--check")
+        check("親が2つの子は status --check で INVALID", r.returncode == 3 and r.stdout.startswith("INVALID")
+              and child in r.stdout, r.stdout)
+
+
+def _edges(cwd: str) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Beads の課題ごとの（親子の親, 依存の先）。"""
+    return {i.bd_id: (i.parents, i.dependencies) for i in beads.list_issues(cwd)}
+
+
+def test_epic_write() -> None:
+    say("エピックの登録と付け替え（epic new・new --epic・--batch の epic・edit --epic と拒むもの）")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(tmp)
+
+        def epic_new(summary: str) -> str:
+            r = run_task(wt1, "epic", "new", "--summary", summary)
+            return r.stdout.split("\t")[1] if r.returncode == 0 and r.stdout.startswith("CREATED\t") else ""
+
+        def parents(task_id: str) -> list[str]:
+            issue = beads.show(main_path, beads.to_bd_id(task_id))
+            return [beads.to_task_id(p) for p in issue.parents] if issue is not None else ["?"]
+
+        def ready(task_id: str) -> str:
+            return rows(run_task(wt1, "status").stdout).get(task_id, [""] * 10)[5]
+
+        epic = epic_new("束ね")
+        issue = beads.show(main_path, beads.to_bd_id(epic)) if epic else None
+        check("epic new が CREATED を返し、型 epic で metadata difficulty を持たない", issue is not None
+              and issue.raw.get("issue_type") == "epic" and beads.DIFFICULTY_KEY not in (issue.raw.get("metadata") or {}),
+              str(issue and issue.raw))
+        r = run_task(wt1, "epic", "new", "--summary", "二行\nの題")
+        check("epic new は改行を含む題を終了コード2で拒む", r.returncode == 2, r.stdout + r.stderr)
+        r = run_task(wt1, "claim", epic)
+        check("エピックは着手できない（NOT_READY … TRIAGE）", r.returncode == 4
+              and r.stdout.startswith(f"NOT_READY\t{epic}\tTRIAGE"), r.stdout + r.stderr)
+        other = epic_new("別の束")
+
+        child = new(main_path, "子", "--epic", epic)
+        check("new --epic で子が付く", parents(child) == [epic], str(parents(child)))
+        write(os.path.join(tmp, "body.md"), PLANNED_BODY)
+        batch = write(os.path.join(tmp, "batch.json"), json.dumps(
+            [{"summary": "束の子", "difficulty": "sonnet", "loopable": "Y", "body_file": "body.md", "epic": epic}]))
+        r = run_task(wt1, "new", "--batch", batch)
+        batched = r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+        check("--batch の epic で子が付く", r.returncode == 0 and parents(batched) == [epic], r.stdout + r.stderr)
+        write(batch, json.dumps(
+            [{"summary": "前", "difficulty": "sonnet", "loopable": "Y", "body_file": "body.md"},
+             {"summary": "後", "difficulty": "sonnet", "loopable": "Y", "body_file": "body.md", "epic": "@1"}]))
+        before = _edges(main_path)
+        r = run_task(wt1, "new", "--batch", batch)
+        check("--batch の epic に @<n> は終了コード2で何も作らない", r.returncode == 2 and _edges(main_path) == before,
+              r.stdout + r.stderr)
+
+        plain = new(main_path, "付け替える")
+        check("付ける前の着手可否は READY", ready(plain) == "READY")
+        for value, want in ((other, [other]), (epic, [epic]), (epic, [epic]), ("-", [])):
+            r = run_task(wt1, "edit", plain, "--epic", value)
+            check(f"edit --epic {value} で親は {want}", r.returncode == 0 and r.stdout.startswith(f"EDITED\t{plain}")
+                  and parents(plain) == want, r.stdout + r.stderr + str(parents(plain)))
+            check(f"edit --epic {value} のあとも子の ID と着手可否は同じ READY", ready(plain) == "READY")
+
+        bd(main_path, "dep", "add", beads.to_bd_id(child), beads.to_bd_id(other), "--type", "parent-child")
+        check("前提: bd で2つ目の親を付けると INVALID", run_task(wt1, "status", "--check").returncode == 3)
+        r = run_task(wt1, "edit", child, "--epic", epic)
+        check("親が2つの子に edit --epic <一方> で親が1つに戻り status --check が OK", r.returncode == 0
+              and parents(child) == [epic] and run_task(wt1, "status", "--check").stdout.startswith("OK"),
+              r.stdout + r.stderr + str(parents(child)))
+
+        closed = epic_new("閉じた束")
+        bd(main_path, "close", beads.to_bd_id(closed), "--reason", "done")
+        blocking = epic_new("依存の先の束")
+        holder = new(main_path, "依存で待つ")
+        bd(main_path, "dep", "add", beads.to_bd_id(holder), beads.to_bd_id(blocking))
+        refusals = (
+            ("形の違う ID", plain, "x1"),
+            ("Beads に無い ID", plain, "T-9999"),
+            ("タスクの ID", plain, child),
+            ("閉じたエピック", plain, closed),
+            ("自分自身", plain, plain),
+            ("エピックそのものへの --epic", epic, other),
+            ("依存（blocks）の先のエピック", holder, blocking),
+        )
+        for label, target, value in refusals:
+            before = _edges(main_path)
+            r = run_task(wt1, "edit", target, "--epic", value)
+            check(f"edit --epic は{label}を終了コード2で拒み、辺を変えない", r.returncode == 2 and _edges(main_path) == before,
+                  r.stdout + r.stderr)
+        before = _edges(main_path)
+        r = run_task(wt1, "new", "--summary", "閉じた束の子", "--difficulty", "sonnet", "--loopable", "Y",
+                     "--epic", closed, "--body-file", "-", stdin=PLANNED_BODY)
+        check("new --epic も閉じたエピックを終了コード2で拒み、何も作らない", r.returncode == 2 and _edges(main_path) == before,
+              r.stdout + r.stderr)
+        r = run_task(wt1, "new", "--summary", "依存にエピック", "--difficulty", "sonnet", "--loopable", "Y",
+                     "--deps", epic, "--body-file", "-", stdin=PLANNED_BODY)
+        check("new --deps <エピック> は終了コード2で何も作らない", r.returncode == 2 and _edges(main_path) == before,
+              r.stdout + r.stderr)
+        r = run_task(wt1, "edit", plain, "--add-deps", epic)
+        check("edit --add-deps <エピック> は終了コード2で辺を変えない", r.returncode == 2 and _edges(main_path) == before,
+              r.stdout + r.stderr)
+
+
 TESTS = (
+    test_epic_read,
+    test_epic_write,
     test_importance_urgency_read,
     test_importance_urgency_flags,
     test_cycle_done_ship_and_dropped,

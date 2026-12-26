@@ -31,6 +31,7 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 | `importance`・`urgency` | metadata `importance`・`urgency`（`high\|normal\|low`。無ければ `normal` で、振り分け前の判定に入れない。語彙の外は INVALID。GitHub には載らない） |
 | 種類（WORKFLOW.md「kind（種類）」） | label `kind:<種類>`（種類が無ければ label を置かない。`kind:` の label が語彙の外か2つ以上なら INVALID） |
 | `dependencies` | `blocks` の依存（`bd create --deps`。後から変えるのは `tw edit --add-deps`・`--remove-deps` が打つ `bd dep add`・`bd dep remove`） |
+| エピック（WORKFLOW.md「エピック」） | 型 `epic` の課題（`tw epic new`）と、子からの `parent-child` の依存（`tw new --epic` は `bd create --deps parent-child:<ID>`、`tw edit --epic` は `bd dep add --type parent-child`・`bd dep remove`）。親が2つ以上は INVALID。GitHub の sub-issue には写さない |
 | `summary` | `title` |
 | `## 完了条件` | `acceptance_criteria` |
 | `## やること` | `notes` |
