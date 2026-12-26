@@ -138,7 +138,7 @@ def _in_process(toplevel: str, code: str, *args: str) -> None:
 
 
 def test_tracker_writes_only_at_new_and_ship() -> None:
-    say("トラッカー github・GitHub に触るのは new と ship・sync の送りだけ（claim・edit・hold・release・done は読みも書きもしない）")
+    say("トラッカー github・GitHub に触るのは new・edit --epic と ship・sync の送りだけ（claim・--epic の無い edit・hold・release・done は読みも書きもしない）")
     with github() as (fake, tmp, main_path, wt1):
         a, b, c = new(main_path, "書き込みを数える"), new(main_path, "hold する", body=HELD_PLANNED_BODY), new(main_path, "release する")
         counted = os.path.join(tmp, "bd-count.txt")
