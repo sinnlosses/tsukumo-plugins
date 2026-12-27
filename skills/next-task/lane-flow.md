@@ -32,7 +32,8 @@
 
    | 出力 | すること |
    | --- | --- |
-   | `tw plan-check` の `PLAN_STALE`・`PLAN_NOT_FIRST`・`PLAN_UNCOVERED` | `tw release <ID>` でレーンを解放して組から外す。書き直しは、ほかのレーンが完了したあとに、今の流れ（`script-flow.md` の手順1a）で行う |
+   | `tw lanes` の `SKIP` の `plan-stale`・`plan-not-first`・`plan-uncovered` | 組に入れない。組の全部がマージか停止になったあと、今の流れ（`script-flow.md` の手順1a で書き直す）で1件ずつ進める |
+   | `tw plan-check` の `PLAN_STALE`・`PLAN_NOT_FIRST`・`PLAN_UNCOVERED`（`tw lanes` のあとに主ブランチが動いたときに出る） | `tw release <ID>` でレーンを解放し、上の行と同じに扱う |
    | `tw claim --lane` の `TAKEN`・`NOT_READY` | 組から外して次の ID へ進む |
 
 4. **完了の通知ごとにマージする**: 通知が届いた順に、そのタスクの `tw flow-result <ID> --json-file - --transcript-dir <dir>` を打つ（`script-flow.md` の手順4の「通ったとき」）。`FINISH_READY` なら `ship.md` の手順で `tw finish <ID> …` を打つ。マージは1件ずつで、前の `tw finish` が終了してから次を打つ。
