@@ -25,6 +25,7 @@ metadata `draft` で `hold` と見分ける。`.beads` は本体の根に1つで
 | `NOT_OWNER` | `done`・`release` の前に assignee が自分かを見る（`bd close` も actor が違えば拒む） |
 | `todo`・`hold` | `open`・`deferred`（`bd ready` から外れる。GitHub では label `status::deferred`）。旧形式の `pending` も `hold` と読む（[legacy.md](legacy.md)） |
 | `draft`（ドラフト） | `deferred` ＋ metadata `draft`（値 `Y`。GitHub には載らない） |
+| 受付から来たドラフトの依頼の文 | metadata `intake_request`（`tw new --draft --intake-request` の逐語。空でなければ受付から来た印。GitHub には載らない） |
 | ドラフトから進めた課題の出自 | metadata `from_draft`（値は `- 観点:` の観点か `不明`。GitHub には載らない） |
 | `done`・`dropped` | `bd close`（`dropped` は label `cancelled` を足す。独自の状態 `cancelled` は依存を解決しないので使わない） |
 | `difficulty`・`loopable` | metadata `difficulty`・`loopable`（GitHub には載らない。label `difficulty:`・`loopable:` は読まない） |

@@ -64,6 +64,8 @@ URGENCY_KEY = "urgency"
 # ドラフトの印（`tw new --draft` が `deferred` の課題に付ける metadata）。
 DRAFT_KEY = "draft"
 DRAFT_ON = "Y"
+# 受付の依頼の文の逐語（`tw new --draft --intake-request`）。空でない文字列が「受付から来た」の印を兼ねる。出力にも失敗の文にも出さない。
+INTAKE_REQUEST_KEY = "intake_request"
 # 黄1件のドラフト（`tw new --draft --candidate`）の印。印のあいだは `tw status` の本表に出さない。
 CANDIDATE_LABEL = "candidate"
 # 候補の兆候の種類（判定の口の `SIGNAL` の2列目）と当たった場所。観点は本文の `- 観点:` の行から読む。
@@ -117,6 +119,7 @@ MARK_KEYS = (
     URGENCY_KEY,
     DRAFT_KEY,
     FROM_DRAFT_KEY,
+    INTAKE_REQUEST_KEY,
     SHIPPED_KEY,
     WORK_LANDED_KEY,
     CANDIDATE_SIGNAL_KEY,
@@ -276,8 +279,16 @@ def run(toplevel: str, args: list[str], actor: str | None = None, stdin: str | N
 def run_ok(toplevel: str, args: list[str], actor: str | None = None, stdin: str | None = None) -> str:
     r = run(toplevel, args, actor, stdin)
     if r.returncode != 0:
-        raise BeadsError(f"bd {' '.join(args)} が失敗（{r.returncode}）: {(r.stderr or r.stdout).strip()}")
+        raise BeadsError(hide_metadata(args, f"bd {' '.join(args)} が失敗（{r.returncode}）: {(r.stderr or r.stdout).strip()}"))
     return r.stdout
+
+
+def hide_metadata(args: list[str], message: str) -> str:
+    """`bd` の失敗の文から `--metadata` の値を `<metadata>` にする（依頼の文の逐語を出力に出さない。`bd` が引数を写し返す場合も含む）。"""
+    for flag, value in zip(args, args[1:]):
+        if flag == "--metadata":
+            message = message.replace(value, "<metadata>")
+    return message
 
 
 def run_json(toplevel: str, args: list[str]):

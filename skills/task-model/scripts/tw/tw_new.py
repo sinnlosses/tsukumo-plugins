@@ -78,6 +78,9 @@ def _check_one(toplevel: str, args: argparse.Namespace) -> _Checked:
     if args.draft and args.hold:
         print("usage: --draft は --hold と一緒に使えない", file=sys.stderr)
         raise SystemExit(2)
+    if args.intake_request is not None and not (args.draft and args.intake_request.strip()):
+        print("usage: --intake-request は --draft と一緒に、空白だけでない文を渡す", file=sys.stderr)
+        raise SystemExit(2)
     body = tw_base.read_body(args.body_file)
     error = taskfile.validate_draft_body(body) if args.draft else taskfile.validate_new_body(body, args.hold, args.difficulty)
     if error is None and args.candidate is not None:
@@ -106,6 +109,8 @@ def _metadata(args: argparse.Namespace, checked: _Checked, candidate: tuple[str,
         metadata[beads.WORK_REPO_KEY] = checked.work_repo
     if args.draft:
         metadata[beads.DRAFT_KEY] = beads.DRAFT_ON
+    if args.intake_request is not None:
+        metadata[beads.INTAKE_REQUEST_KEY] = args.intake_request
     if candidate is not None:
         metadata[beads.CANDIDATE_SIGNAL_KEY] = candidate[1]
         metadata[beads.CANDIDATE_PLACE_KEY] = candidate[2]
@@ -251,12 +256,13 @@ def _create_numbered(
     """番号を取り合う作り方（`bd create --id` は同じ番号を1つしか作らない）。作ったIDと次の番号を返す。"""
     for _ in range(NEW_ATTEMPTS):
         bd_id = beads.format_bd_id(number)
-        r = beads.run(toplevel, make_cmd(bd_id), actor, description)
+        cmd = make_cmd(bd_id)
+        r = beads.run(toplevel, cmd, actor, description)
         if r.returncode == 0:
             beads.write_last_id(toplevel, number)
             return bd_id, number + 1
         if "already exists" not in (r.stderr + r.stdout):
-            raise beads.BeadsError(f"bd create が失敗: {(r.stderr or r.stdout).strip()}")
+            raise beads.BeadsError(beads.hide_metadata(cmd, f"bd create が失敗: {(r.stderr or r.stdout).strip()}"))
         number += 1
     raise _Locked(f"{NEW_ATTEMPTS}回続けて番号を取られた")
 
@@ -320,7 +326,7 @@ def _batch_args(n: int, entry: dict, base_dir: str) -> tuple[argparse.Namespace,
     args = argparse.Namespace(
         summary=entry["summary"], difficulty=entry["difficulty"], loopable=entry["loopable"],
         deps=",".join(external), fixes=",".join(fixes), reverts="", hold=bool(entry.get("hold")), draft=False,
-        candidate=None, kind=kind, importance=None, urgency=None, epic=epic,
+        candidate=None, intake_request=None, kind=kind, importance=None, urgency=None, epic=epic,
         body_file=os.path.join(base_dir, entry["body_file"]),
     )
     return args, refs

@@ -528,6 +528,70 @@ def candidate_body(color: str, viewpoint: str = "道案内") -> str:
     return f"## 目的・背景\n\n- 出どころ: 振り返り: T-001\n- 観点: {color} {viewpoint}\n\n## 介入\n\n{INTERVENTION}\n"
 
 
+INTAKE_MARK = "intake-mark-3572"
+INTAKE_TEXT = f"  架空の依頼です。{INTAKE_MARK} 「一覧に絞り込みを足して」\n$HOME \"quoted\" `tick`  "
+
+
+def test_draft_intake_request() -> None:
+    say("task.py new --draft --intake-request（依頼の文は metadata にだけ残り、出力にも失敗の文にも出ない）")
+    with tempfile.TemporaryDirectory() as tmp:
+        _main_path, wt1, _wt2 = make_repo(tmp)
+
+        def new(*extra: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+            return run_task(
+                wt1, "new", "--summary", "受付", "--difficulty", "sonnet", "--loopable", "Y", *extra,
+                "--body-file", "-", stdin=DRAFT_BODY, env=env,
+            )
+
+        def silent(r: subprocess.CompletedProcess) -> bool:
+            return INTAKE_MARK not in r.stdout + r.stderr
+
+        r = new("--draft", f"--intake-request={INTAKE_TEXT}")
+        task_id = r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+        check("--intake-request つきの --draft は CREATED で、出力に文が出ない", task_id != "" and silent(r), r.stdout + r.stderr)
+        check("metadata intake_request に文がそのまま入る",
+              metadata(wt1, task_id).get(beads.INTAKE_REQUEST_KEY) == INTAKE_TEXT, str(metadata(wt1, task_id)))
+        check("tw show の出力に文が出ない", INTAKE_MARK not in shown(wt1, task_id))
+
+        before = issue_count(wt1)
+        batch = _batch_file(wt1, [_batch_entry(wt1, "まとめて")])
+        for label, r in (
+            ("--draft の無い --intake-request", new(f"--intake-request={INTAKE_TEXT}")),
+            ("空白だけの --intake-request", new("--draft", "--intake-request= \n\u3000 ")),
+            ("--batch との併用", run_task(wt1, "new", "--batch", batch, f"--intake-request={INTAKE_TEXT}")),
+        ):
+            check(f"{label} は usage: と終了コード2", r.returncode == 2 and r.stdout == "" and "usage:" in r.stderr
+                  and silent(r), r.stdout + r.stderr)
+        check("拒んだ登録は課題を作らない", issue_count(wt1) == before)
+
+        # 受け取った引数を標準エラーに写して `create` だけ落ちる `bd`。
+        fake_dir = os.path.join(tmp, "fake-bd")
+        os.makedirs(fake_dir)
+        fake = write(os.path.join(fake_dir, "bd"),
+                     f'#!/bin/sh\ncase " $* " in *" create "*) printf "boom %s\\n" "$*" >&2; exit 1;; esac\nexec "{shutil.which("bd")}" "$@"\n')
+        os.chmod(fake, 0o755)
+        r = new("--draft", f"--intake-request={INTAKE_TEXT}",
+                env={"PATH": fake_dir + os.pathsep + os.environ.get("PATH", "")})
+        check("bd create が失敗しても出力に文が出ない", r.returncode != 0 and "boom" in r.stderr and silent(r), r.stdout + r.stderr)
+
+        args = ["create", "--no-such-flag", "--metadata", json.dumps({beads.INTAKE_REQUEST_KEY: INTAKE_TEXT})]
+        try:
+            beads.run_ok(wt1, args)
+            message = ""
+        except beads.BeadsError as e:
+            message = str(e)
+        check("run_ok の失敗の文は --metadata の値を <metadata> にする",
+              "<metadata>" in message and INTAKE_MARK not in message, message)
+
+        written = write(os.path.join(wt1, "promoted.md"), task_body([("直す", "")], ["shared.txt"]))
+        r = run_task(wt1, "edit", task_id, "--body-file", written, "--change-frame")
+        check("ドラフトの本文の書き換えの出力に文が出ない", r.returncode == 0 and silent(r), r.stdout + r.stderr)
+        r = run_task(wt1, "edit", task_id, "--status", "todo")
+        check("todo へ進めても出力に文が出ず、metadata intake_request が残る",
+              r.returncode == 0 and silent(r) and metadata(wt1, task_id).get(beads.INTAKE_REQUEST_KEY) == INTAKE_TEXT
+              and beads.DRAFT_KEY not in metadata(wt1, task_id), r.stdout + r.stderr + str(metadata(wt1, task_id)))
+
+
 def test_hold_requires_unlock_condition() -> None:
     say("hold にする3つの入口（new --hold・edit --status hold・hold）は ## 解除の条件 が無い・空・「なし」・4行以上なら終了コード2")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1059,6 +1123,7 @@ TESTS = (
     test_new_and_status_single_worktree,
     test_status_priority_order,
     test_draft_register_and_refuse_claim,
+    test_draft_intake_request,
     test_new_parallel_no_collision,
 )
 
