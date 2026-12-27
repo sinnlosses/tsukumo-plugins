@@ -6,6 +6,8 @@ import json
 import os
 import sys
 import unicodedata
+from collections.abc import Mapping
+from datetime import date
 from typing import Callable
 
 import beads
@@ -40,6 +42,25 @@ def priority_rank(task: taskfile.Task) -> int:
 def display_width(s: str) -> int:
     """端末に出したときの桁数。日本語（East Asian Wide/Fullwidth）は2桁。"""
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+
+def unlockable_holds(tasks: dict[str, taskfile.Task], unlock_after: Mapping[str, str], today: date) -> list[str]:
+    """解除の条件を照合できる `hold` の ID（番号順）。依存か `unlock_after` を持ち、依存がすべて解決済みで、日付が `today` 以前。
+
+    `unlock_after` が日付として読めない値（手で壊れた値）の `hold` は載せない。
+    """
+
+    def unlockable(task: taskfile.Task) -> bool:
+        if task.status != "hold" or not (task.dependencies or task.id in unlock_after):
+            return False
+        if not all(tw_base.is_resolved(dep, tasks) for dep in task.dependencies):
+            return False
+        if task.id not in unlock_after:
+            return True
+        after = taskfile.parse_unlock_after(unlock_after[task.id])
+        return after is not None and after <= today
+
+    return sorted((tid for tid, task in tasks.items() if unlockable(task)), key=beads.sort_key)
 
 
 def cmd_status_claims(toplevel: str) -> None:
@@ -97,9 +118,15 @@ def cmd_status(toplevel: str, show_all: bool, check: bool) -> None:
         for i in open_triage
     ]
     candidates = {tid for tid in snap.tasks if beads.is_candidate(snap.issues[tid])}
+    unlock_after = {
+        tid: values[0]
+        for tid in snap.tasks
+        if (values := beads.attribute_values(snap.issues[tid], beads.UNLOCK_AFTER_KEY))
+    }
     _print_status_table(
         snap.tasks, snap.invalid, snap.claims, show_all, marker_of, stale_entries, triage_rows, beads.sort_key, candidates,
         lambda tid: (beads.attribute_values(snap.issues[tid], beads.WORK_REPO_KEY) or ["-"])[0],
+        unlockable_holds(snap.tasks, unlock_after, date.today()),
     )
     triage_ids = [row[0] for row in triage_rows]
     print(f"triage\t{len(triage_ids)}\t" + (",".join(triage_ids) or "-"))
@@ -269,8 +296,9 @@ def _print_status_table(
     sort_key: Callable[[str], object],
     hidden: set[str],
     repo_of: Callable[[str], str],
+    unlockable: list[str],
 ) -> None:
-    """`status` の行と `---` 以降の集計（`invalid` の行まで）。
+    """`status` の行と `---` 以降の集計（`unlockable` の行まで）。
 
     行の末尾の2列は `repo_of` が返す作業先と属するエピック（無ければ `-`）。
 
@@ -326,6 +354,8 @@ def _print_status_table(
     print(f"stale\t{len(stale_entries)}\t" + (",".join(stale_entries) if stale_entries else "-"))
 
     print(f"invalid\t{len(invalid)}\t" + (",".join(sorted(invalid)) if invalid else "-"))
+
+    print(f"unlockable\t{len(unlockable)}\t" + (",".join(unlockable) or "-"))
 
 
 def _print_retrospect_due(toplevel: str) -> None:

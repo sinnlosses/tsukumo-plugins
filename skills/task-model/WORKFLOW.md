@@ -279,6 +279,10 @@ front matter（`id`・`summary`・`status`・`difficulty`・`loopable`・`normal
   `hold` は人の判断待ちで、`claim` は拒む。`hold` ↔ `todo` は人（か人がいるセッション）が
   `tw edit T-xxx --status todo|hold` で直す（コミットも `ship` も要らない。ユーザーが直接呼んだ入口が、
   メインで判断を聞いてこの切り替えをすることもある）
+- metadata `unlock_after`（`tw hold`・`tw edit` の `--unlock-after`）は `hold` の日付の解除の条件で、当日から満たす。
+  `tw status` の `unlockable` の行には、依存（`blocks`）と `unlock_after` の少なくとも一方を持ち、依存がすべて解決済みで
+  `unlock_after` が今日以前の `hold` が載る。本文の `## 解除の条件` の文は照合に使わない。載っても `HOLD` のままで、
+  `todo` に戻すのは人
 - `draft` はエージェントが聞かずに登録したドラフト（下の「ドラフトの課題」）で、承認待ち。`bd ready` に出ず、入口は
   選ばず、`claim` は `NOT_READY\tT-xxx\tDRAFT` で拒む。承認されたら人がいるセッションが
   `## 完了条件`・`## やること`（要るなら `## 介入`）を `tw edit` で書き、`tw edit T-xxx --status todo|hold` で進める（`tw new` と同じ本文の検査が通らなければ

@@ -12,7 +12,7 @@ tw status
 ```
 
 行の列は `id / status / difficulty / loopable / dependencies / 着手可否 / 印 / summary / 作業先 / エピック`（`id` は `T-xxx`、`github` なら `GH-<n>` も）。行は緊急・重要の高い順（同じなら番号順）。`---` の後ろに
-`counts`・`ready`（READY 件数）・`todo_loopable`・`stale`・`invalid`・`triage`（正典 `TRACKER.md`「サイクルの各フェーズで Beads に起きること」）、
+`counts`・`ready`（READY 件数）・`todo_loopable`・`stale`・`invalid`・`unlockable`・`triage`（正典 `TRACKER.md`「サイクルの各フェーズで Beads に起きること」）、
 トラッカーが `jira` なら `jira_close`。
 
 ## 表示のしかた
@@ -51,6 +51,7 @@ tw status
    続けて、あるものだけ1行ずつ:
    - `stale` が1件以上: 「取り残しの印: T-xxx（STALE:gone …）。片付けるのは人（`tw release T-xxx --force`）」
    - `invalid` が1件以上: 「読めないタスク: T-xxx」
+   - `unlockable` が1件以上: 「解除の条件を照合できる hold: T-xxx」
    - `long_summary` に当たるもの（80桁を超える `summary`）: 「`summary` が長すぎる: T-xxx」
    - `triage` が1件以上: 「振り分け待ち: <ID>（`/plan-tasks` で `tw adopt` する）」
    - `jira_close` が1件以上: 「Jira で閉じてほしいもの: T-xxx（閉じたら `tw jira-closed T-xxx`）」

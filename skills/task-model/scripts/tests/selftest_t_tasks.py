@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import date
 
 from selftest_support import RESULT_FULL, RESULT_REQUIRED, check, git, refuse_direct_run, say, write  # noqa: E402
 import beads  # noqa: E402
@@ -777,6 +778,52 @@ def test_unlock_after_metadata() -> None:
               r.stdout + r.stderr)
 
 
+def test_status_unlockable() -> None:
+    say("task.py status（unlockable の行は依存がすべて解決済みで unlock_after が今日以前の hold。状態と HOLD は変えない）")
+    today = date(2027, 2, 18)
+
+    def task(tid: str, status: str = "hold", deps: tuple[str, ...] = ()) -> taskfile.Task:
+        return taskfile.Task(tid, tid, status, "sonnet", "Y", deps, "")
+
+    tasks = {t.id: t for t in (
+        task("T-001"), task("T-002", deps=("T-090",)), task("T-003", deps=("T-091",)), task("T-004", deps=("T-091",)),
+        task("T-005"), task("T-006"), task("T-007", deps=("T-090",)), task("T-008"), task("T-009"),
+        task("T-1000", deps=("T-999",)), task("T-011", "todo", ("T-090",)), task("T-090", "done"), task("T-091", "todo"),
+    )}
+    unlock_after = {
+        "T-004": "2027-02-01", "T-005": "2027-02-17", "T-006": "2027-02-18", "T-007": "2027-02-01",
+        "T-008": "2027-02-19", "T-009": "2027-2-1",
+    }
+    got = tw_status.unlockable_holds(tasks, unlock_after, today)
+    check("依存が解決済み（一覧に無い ID を含む）か日付が今日以前の hold だけが番号順に載る",
+          got == ["T-002", "T-005", "T-006", "T-007", "T-1000"], str(got))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp)
+        body = task_body(unlock=UNLOCK)
+        commit_task(main_path, taskfile.Task("T-100", "済み", "done", "sonnet", "Y", (), body))
+        for tid, deps in (("T-101", ("T-100",)), ("T-102", ()), ("T-103", ()), ("T-104", ())):
+            commit_task(main_path, taskfile.Task(tid, tid, "hold", "sonnet", "Y", deps, body))
+        run_task(wt1, "edit", "T-102", "--unlock-after", "2000-01-01")
+        run_task(wt1, "edit", "T-103", "--unlock-after", "2999-01-01")
+
+        out = run_task(wt1, "status").stdout
+        head, _, tail = out.partition("\n---\n")
+        lines = tail.splitlines()
+        check("unlockable の行は invalid の次で、依存が解決済みの hold と日付を過ぎた hold が載る",
+              "unlockable\t2\tT-101,T-102" in lines
+              and lines.index("unlockable\t2\tT-101,T-102") == next(i for i, l in enumerate(lines) if l.startswith("invalid\t")) + 1,
+              out)
+        ready = {r[0]: (r[1], r[5]) for r in (l.split("\t") for l in head.splitlines())}
+        check("載った hold も状態と着手可否は HOLD のまま",
+              ready.get("T-101") == ("hold", "HOLD") and ready.get("T-102") == ("hold", "HOLD"), str(ready))
+
+        run_task(wt1, "edit", "T-101", "--status", "todo")
+        run_task(wt1, "edit", "T-102", "--status", "todo")
+        out = run_task(wt1, "status").stdout
+        check("載るものが無ければ 0 と -", "unlockable\t0\t-" in out.splitlines(), out)
+
+
 def _brief_always_section(role_file: str) -> str:
     path = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "workflow-briefs", role_file)
     with open(path, encoding="utf-8") as f:
@@ -1242,6 +1289,7 @@ TESTS = (
     test_edit_refuses_loopable_n_while_claimed,
     test_new_and_status_single_worktree,
     test_status_priority_order,
+    test_status_unlockable,
     test_draft_register_and_refuse_claim,
     test_draft_intake_request,
     test_draft_work_repo_only_plan,
