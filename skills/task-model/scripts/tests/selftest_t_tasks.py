@@ -22,7 +22,7 @@ import tw_base  # noqa: E402
 import tw_plan  # noqa: E402
 import tw_status  # noqa: E402
 from selftest_body import INTERVENTION, UNLOCK, task_body  # noqa: E402
-from selftest_fixtures import BODY, FILE_PROTOCOL_ENV, PLANNED_BODY, body_file, commit_task, flow_rows, issue_count, issue_json, make_repo, make_submodule_repo, metadata, run_task, shown, shown_body, start_task, unset_metadata  # noqa: E402
+from selftest_fixtures import BODY, FILE_PROTOCOL_ENV, PLANNED_BODY, body_file, commit_task, flow_rows, issue_count, issue_json, make_repo, make_submodule_repo, metadata, run_task, set_metadata, shown, shown_body, start_task, unset_metadata  # noqa: E402
 
 
 def held(body: str) -> str:
@@ -789,12 +789,14 @@ def test_status_unlockable() -> None:
         task("T-001"), task("T-002", deps=("T-090",)), task("T-003", deps=("T-091",)), task("T-004", deps=("T-091",)),
         task("T-005"), task("T-006"), task("T-007", deps=("T-090",)), task("T-008"), task("T-009"),
         task("T-1000", deps=("T-999",)), task("T-011", "todo", ("T-090",)), task("T-090", "done"), task("T-091", "todo"),
+        task("T-012", deps=("T-092",)),
     )}
     unlock_after = {
         "T-004": "2027-02-01", "T-005": "2027-02-17", "T-006": "2027-02-18", "T-007": "2027-02-01",
         "T-008": "2027-02-19", "T-009": "2027-2-1",
     }
-    got = tw_status.unlockable_holds(tasks, unlock_after, today)
+    # T-092 は tasks に無いが閉じていない（振り分け前・INVALID）。T-999 はどちらにも無い。
+    got = tw_status.unlockable_holds(tasks, unlock_after, today, {"T-091", "T-092"})
     check("依存が解決済み（一覧に無い ID を含む）か日付が今日以前の hold だけが番号順に載る",
           got == ["T-002", "T-005", "T-006", "T-007", "T-1000"], str(got))
 
@@ -804,6 +806,13 @@ def test_status_unlockable() -> None:
         commit_task(main_path, taskfile.Task("T-100", "済み", "done", "sonnet", "Y", (), body))
         for tid, deps in (("T-101", ("T-100",)), ("T-102", ()), ("T-103", ()), ("T-104", ())):
             commit_task(main_path, taskfile.Task(tid, tid, "hold", "sonnet", "Y", deps, body))
+        # 依存先が開いたまま振り分け前（T-105）・INVALID（T-107）になる組。
+        for dep, held_id in (("T-105", "T-106"), ("T-107", "T-108")):
+            commit_task(main_path, taskfile.Task(dep, dep, "todo", "sonnet", "Y", (), body))
+            commit_task(main_path, taskfile.Task(held_id, held_id, "hold", "sonnet", "Y", (dep,), body))
+        unset_metadata(wt1, "T-105", beads.DIFFICULTY_KEY)
+        unset_metadata(wt1, "T-105", beads.LOOPABLE_KEY)
+        set_metadata(wt1, "T-107", beads.DIFFICULTY_KEY, "語彙の外")
         run_task(wt1, "edit", "T-102", "--unlock-after", "2000-01-01")
         run_task(wt1, "edit", "T-103", "--unlock-after", "2999-01-01")
 
@@ -814,6 +823,8 @@ def test_status_unlockable() -> None:
               "unlockable\t2\tT-101,T-102" in lines
               and lines.index("unlockable\t2\tT-101,T-102") == next(i for i, l in enumerate(lines) if l.startswith("invalid\t")) + 1,
               out)
+        check("開いた依存が振り分け前と INVALID になっている（依存する hold は上の行に載らない）",
+              "triage\t1\tT-105" in lines and "invalid\t1\tT-107" in lines, out)
         ready = {r[0]: (r[1], r[5]) for r in (l.split("\t") for l in head.splitlines())}
         check("載った hold も状態と着手可否は HOLD のまま",
               ready.get("T-101") == ("hold", "HOLD") and ready.get("T-102") == ("hold", "HOLD"), str(ready))

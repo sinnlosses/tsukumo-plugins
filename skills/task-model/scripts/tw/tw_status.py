@@ -44,16 +44,19 @@ def display_width(s: str) -> int:
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
-def unlockable_holds(tasks: dict[str, taskfile.Task], unlock_after: Mapping[str, str], today: date) -> list[str]:
+def unlockable_holds(
+    tasks: dict[str, taskfile.Task], unlock_after: Mapping[str, str], today: date, open_ids: set[str]
+) -> list[str]:
     """解除の条件を照合できる `hold` の ID（番号順）。依存か `unlock_after` を持ち、依存がすべて解決済みで、日付が `today` 以前。
 
+    `open_ids` は閉じていない課題の ID。振り分け前と INVALID の課題は `tasks` に無いので、これに載る依存は未解決と数える。
     `unlock_after` が日付として読めない値（手で壊れた値）の `hold` は載せない。
     """
 
     def unlockable(task: taskfile.Task) -> bool:
         if task.status != "hold" or not (task.dependencies or task.id in unlock_after):
             return False
-        if not all(tw_base.is_resolved(dep, tasks) for dep in task.dependencies):
+        if not all(tw_base.is_resolved(dep, tasks) and (dep in tasks or dep not in open_ids) for dep in task.dependencies):
             return False
         if task.id not in unlock_after:
             return True
@@ -123,10 +126,11 @@ def cmd_status(toplevel: str, show_all: bool, check: bool) -> None:
         for tid in snap.tasks
         if (values := beads.attribute_values(snap.issues[tid], beads.UNLOCK_AFTER_KEY))
     }
+    open_ids = {tid for tid, i in snap.issues.items() if i.status != "closed"}
     _print_status_table(
-        snap.tasks, snap.invalid, snap.claims, show_all, marker_of, stale_entries, triage_rows, beads.sort_key, candidates,
+        snap.tasks,snap.invalid, snap.claims, show_all, marker_of, stale_entries, triage_rows, beads.sort_key, candidates,
         lambda tid: (beads.attribute_values(snap.issues[tid], beads.WORK_REPO_KEY) or ["-"])[0],
-        unlockable_holds(snap.tasks, unlock_after, date.today()),
+        unlockable_holds(snap.tasks, unlock_after, date.today(), open_ids),
     )
     triage_ids = [row[0] for row in triage_rows]
     print(f"triage\t{len(triage_ids)}\t" + (",".join(triage_ids) or "-"))
