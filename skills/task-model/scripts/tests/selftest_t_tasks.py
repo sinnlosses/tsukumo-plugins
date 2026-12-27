@@ -705,6 +705,78 @@ def test_hold_requires_unlock_condition() -> None:
               r.returncode == 0 and shown(wt1, "T-301").count("## 解除の条件") == 1, r.stdout + r.stderr)
 
 
+def test_unlock_after_metadata() -> None:
+    say("task.py hold・edit --unlock-after（metadata unlock_after を書く・外す。形の違う値と hold 以外は終了コード2で何も書かない）")
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _wt2 = make_repo(tmp)
+        body = task_body(unlock=UNLOCK)
+        for tid, status in (("T-100", "hold"), ("T-101", "todo"), ("T-102", "done"), ("T-103", "todo")):
+            commit_task(main_path, taskfile.Task(tid, tid, status, "sonnet", "Y", (), body))
+
+        def edit(tid: str, *args: str) -> subprocess.CompletedProcess:
+            return run_task(wt1, "edit", tid, *args)
+
+        def unlock_after(tid: str) -> str | None:
+            return metadata(wt1, tid).get("unlock_after")
+
+        r = edit("T-100", "--unlock-after", "-")
+        check("metadata の無い hold の - は何も変えず EDITED",
+              r.returncode == 0 and r.stdout.startswith("EDITED\tT-100") and unlock_after("T-100") is None, r.stdout + r.stderr)
+        r = edit("T-100", "--unlock-after", "2027-02-18")
+        check("edit --unlock-after の日付は metadata に書く",
+              r.returncode == 0 and unlock_after("T-100") == "2027-02-18", r.stdout + r.stderr)
+        for label, value in (("桁が足りない", "2027-2-1"), ("存在しない日", "2027-02-30"), ("区切り無し", "20270218"), ("空文字", "")):
+            r = edit("T-100", "--unlock-after", value)
+            check(f"edit --unlock-after が{label}なら終了コード2で書かない",
+                  r.returncode == 2 and unlock_after("T-100") == "2027-02-18", r.stdout + r.stderr)
+        r = edit("T-100", "--status", "todo", "--unlock-after", "2027-03-01")
+        check("hold に --status todo と日付は終了コード2で hold のまま",
+              r.returncode == 2 and "\nstatus: hold\n" in shown(wt1, "T-100") and unlock_after("T-100") == "2027-02-18",
+              r.stdout + r.stderr)
+        r = edit("T-100", "--unlock-after", "-")
+        check("edit --unlock-after - は外す", r.returncode == 0 and unlock_after("T-100") is None, r.stdout + r.stderr)
+
+        r = run_task(wt1, "new", "--summary", "ドラフト", "--difficulty", "sonnet", "--loopable", "Y", "--draft",
+                     "--body-file", "-", stdin=DRAFT_BODY)
+        draft = r.stdout.split("\t")[1]
+        for tid, label in (("T-101", "todo"), (draft, "ドラフト"), ("T-102", "done")):
+            for value in ("2027-02-18", "-"):
+                r = edit(tid, "--unlock-after", value)
+                check(f"{label} への edit --unlock-after {value} は終了コード2で書かない",
+                      r.returncode == 2 and "tw hold" in r.stderr and unlock_after(tid) is None, r.stdout + r.stderr)
+        r = edit("T-101", "--status", "hold", "--unlock-after", "2027-02-18")
+        check("todo への --status hold と同時でも終了コード2で todo のまま",
+              r.returncode == 2 and "tw hold" in r.stderr and "\nstatus: todo\n" in shown(wt1, "T-101")
+              and unlock_after("T-101") is None, r.stdout + r.stderr)
+
+        edit("T-100", "--unlock-after", "2027-02-18")
+        r = edit("T-100", "--status", "todo")
+        check("hold から todo へ進めると unlock_after が外れる",
+              r.returncode == 0 and "\nstatus: todo\n" in shown(wt1, "T-100") and unlock_after("T-100") is None,
+              r.stdout + r.stderr)
+
+        def hold(tid: str, *args: str) -> subprocess.CompletedProcess:
+            return run_task(wt1, "hold", tid, "--reason-file", "-", *args, stdin="- 論点\n")
+
+        r = run_task(wt1, "claim", "T-103")
+        check("着手する", r.returncode == 0, r.stdout + r.stderr)
+        r = hold("T-103", "--unlock-after", "2027-2-1")
+        check("hold --unlock-after の形の違う値は終了コード2で着手の登録も残る",
+              r.returncode == 2 and "RELEASED" not in r.stdout and issue_json(wt1, "T-103").get("status") == "in_progress"
+              and unlock_after("T-103") is None, r.stdout + r.stderr)
+        r = hold("T-103", "--unlock-after", "2027-02-18")
+        check("hold --unlock-after は metadata に書く",
+              r.returncode == 0 and "HELD\tT-103" in r.stdout and unlock_after("T-103") == "2027-02-18", r.stdout + r.stderr)
+        r = hold("T-103")
+        check("hold で --unlock-after を省けば残る", r.returncode == 0 and unlock_after("T-103") == "2027-02-18",
+              r.stdout + r.stderr)
+        r = hold("T-103", "--unlock-after", "-")
+        check("hold --unlock-after - は外す", r.returncode == 0 and unlock_after("T-103") is None, r.stdout + r.stderr)
+        r = hold("T-103", "--unlock-after", "-")
+        check("hold --unlock-after - は無ければ何も変えない", r.returncode == 0 and unlock_after("T-103") is None,
+              r.stdout + r.stderr)
+
+
 def _brief_always_section(role_file: str) -> str:
     path = os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "workflow-briefs", role_file)
     with open(path, encoding="utf-8") as f:
@@ -1166,6 +1238,7 @@ TESTS = (
     test_done_required_lines,
     test_claim_and_release_single_worktree,
     test_hold,
+    test_unlock_after_metadata,
     test_edit_refuses_loopable_n_while_claimed,
     test_new_and_status_single_worktree,
     test_status_priority_order,

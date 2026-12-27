@@ -30,8 +30,8 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
     sections: list[str] = args.section or []
     body_files: list[str] = args.body_file or []
     _check_body_args(sections, body_files)
-    if not any([body_files,args.summary, args.difficulty, args.loopable, args.importance, args.urgency, args.status, args.add_deps, args.remove_deps, args.kind, args.epic]):
-        print("usage: 直すもの（--body-file・--summary・--difficulty・--loopable・--importance・--urgency・--status・--add-deps・--remove-deps・--kind・--epic）が無い", file=sys.stderr)
+    if args.unlock_after is None and not any([body_files,args.summary, args.difficulty, args.loopable, args.importance, args.urgency, args.status, args.add_deps, args.remove_deps, args.kind, args.epic]):
+        print("usage: 直すもの（--body-file・--summary・--difficulty・--loopable・--importance・--urgency・--status・--add-deps・--remove-deps・--kind・--epic・--unlock-after）が無い", file=sys.stderr)
         raise SystemExit(2)
     add = _parse_dep_list(args.add_deps, layout.ANY_ID_PATTERN, "--add-deps", "T-999・GH-5・PROJ-123")
     remove = _parse_dep_list(args.remove_deps, layout.ANY_ID_PATTERN, "--remove-deps", "T-999・GH-5・PROJ-123")
@@ -52,6 +52,8 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         raise SystemExit(2)
+    if args.unlock_after is not None:
+        _check_unlock_after(issue, shown, args.unlock_after, args.status)
     epic_edges = _epic_edges(toplevel, issue, shown, args.epic) if args.epic is not None else []
     dep_edges: list[list[str]] = []
     if add or remove:
@@ -138,6 +140,11 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
             cmd += ["--set-metadata", f"{key}={value}"]
     if args.kind:
         cmd += beads.kind_label_args(issue, args.kind)
+    if args.unlock_after == taskfile.UNLOCK_CLEAR:
+        if beads.attribute_values(issue, beads.UNLOCK_AFTER_KEY):
+            cmd += ["--unset-metadata", beads.UNLOCK_AFTER_KEY]
+    elif args.unlock_after is not None:
+        cmd += ["--set-metadata", f"{beads.UNLOCK_AFTER_KEY}={args.unlock_after}"]
     if args.status:
         if issue.status not in ("open", *beads.HOLD_STATUSES):
             print(f"NOT_READY\t{shown}\t{issue.status}（todo↔hold は着手前だけ）")
@@ -148,6 +155,8 @@ def cmd_edit(toplevel: str, args: argparse.Namespace) -> None:
                 print(f"usage: {error}。書き換えない", file=sys.stderr)
                 raise SystemExit(2)
         cmd += ["--status", "open" if args.status == "todo" else beads.HOLD_STATUS]
+        if args.status == "todo" and beads.attribute_values(issue, beads.UNLOCK_AFTER_KEY):
+            cmd += ["--unset-metadata", beads.UNLOCK_AFTER_KEY]
         if beads.is_draft(issue):
             cmd += _draft_promotion_args(toplevel, shown, body, args.status, difficulty)
     if len(cmd) > 2:
@@ -287,6 +296,23 @@ def _draft_promotion_args(toplevel: str, shown: str, body: str, status: str, dif
     if taskfile.has_plan(body):
         args += ["--set-metadata", f"{beads.PLAN_BASE_KEY}={tw_plan.registered_plan_base(toplevel, body)}"]
     return args
+
+
+def _check_unlock_after(issue: beads.Issue, shown: str, value: str, status: str | None) -> None:
+    """`--unlock-after` を書けるのは、いま `hold` のタスク（ドラフトを除く）だけ。拒むなら何も書かずに終了コード2。"""
+    refusal = None
+    if issue.status not in beads.HOLD_STATUSES or beads.is_draft(issue):
+        refusal = (
+            f"--unlock-after は hold のタスクにだけ付ける。{shown} を hold にしながら付けるなら "
+            f"tw hold {shown} --reason-file - --unlock-after <日付>"
+        )
+    elif value != taskfile.UNLOCK_CLEAR and taskfile.parse_unlock_after(value) is None:
+        refusal = f"--unlock-after の {value!r} が YYYY-MM-DD の日付でない"
+    elif value != taskfile.UNLOCK_CLEAR and status == "todo":
+        refusal = "--status todo は unlock_after を外すので、日付の --unlock-after と同時に指定しない"
+    if refusal is not None:
+        print(f"usage: {refusal}。書き換えない", file=sys.stderr)
+        raise SystemExit(2)
 
 
 def _epic_edges(toplevel: str, issue: beads.Issue, shown: str, epic: str) -> list[list[str]]:

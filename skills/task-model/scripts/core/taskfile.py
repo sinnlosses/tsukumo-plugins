@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 import layout
 
@@ -66,6 +67,8 @@ INTERVENTION_HEADING = "## 介入"
 # `hold` のタスクが `todo` に戻る条件。`## 介入` の前に置く。
 UNLOCK_HEADING = "## 解除の条件"
 UNLOCK_MAX_LINES = 3
+# `--unlock-after` に渡すと日付の解除の条件を外す値。
+UNLOCK_CLEAR = "-"
 INTERVENTION_SIGNAL = "狙う兆候"
 INTERVENTION_BASELINE = "基準線"
 INTERVENTION_TARGET = "出し先の種類"
@@ -258,6 +261,16 @@ def unlock_refusal(body: str) -> str | None:
     if len(lines) > UNLOCK_MAX_LINES:
         return f"{UNLOCK_HEADING} は {UNLOCK_MAX_LINES} 行まで（いま {len(lines)} 行）"
     return None
+
+
+def parse_unlock_after(text: str) -> date | None:
+    """`unlock_after` の値の日付。`YYYY-MM-DD` の形でない・存在しない日は `None`。"""
+    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text) is None:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def harness_paths(paths: tuple[str, ...]) -> tuple[str, ...]:

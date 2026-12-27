@@ -77,6 +77,8 @@ CANDIDATE_WINDOW_DAYS = 28
 FIXES_KEY = "fixes"
 # 戻しの課題が戻す元の介入（`tw new --reverts` が置く。見せる ID のカンマ区切り）。
 REVERTS_KEY = "reverts"
+# `hold` の日付の解除の条件（`YYYY-MM-DD`。`tw hold`・`tw edit` の `--unlock-after` が置く）。
+UNLOCK_AFTER_KEY = "unlock_after"
 # ドラフトから `todo`・`hold` へ進めた課題の出自（値はドラフトの `- 観点:` の観点。読めなければ `不明`）。
 FROM_DRAFT_KEY = "from_draft"
 FROM_DRAFT_UNKNOWN = "不明"
@@ -125,6 +127,7 @@ MARK_KEYS = (
     CANDIDATE_SIGNAL_KEY,
     CANDIDATE_PLACE_KEY,
     REVERTS_KEY,
+    UNLOCK_AFTER_KEY,
 )
 RESULT_HEADING = taskfile.RESULT_HEADING
 # フェーズの引き継ぎの comment の頭（あとに鍵が付く）。
