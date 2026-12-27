@@ -802,8 +802,10 @@ def test_lanes_pick() -> None:
 
     class _Pick:
         @staticmethod
-        def pick_lanes(cands: list, limit: int, active: list, is_resumed=lambda tid: False) -> tuple:
-            return real.pick_lanes(cands, limit, active, is_resumed)
+        def pick_lanes(
+            cands: list, limit: int, active: list, is_resumed=lambda tid: False, plan_skip=lambda tid: None
+        ) -> tuple:
+            return real.pick_lanes(cands, limit, active, is_resumed, plan_skip)
 
     real = tw_lanes
     tw_lanes = _Pick  # type: ignore[assignment]
@@ -837,6 +839,31 @@ def test_lanes_pick() -> None:
           [p[0] for p in picked] == ["T-2"] and skipped == [("T-1", "overlap:T-9")], f"{picked} {skipped}")
     picked, skipped = tw_lanes.pick_lanes([cand("T-1", ["a.py"]), cand("T-2", ["b.py"]), cand("T-3", ["c.py"])], 1, [])
     check("上限 1 は1件を選んだところで終える（残りは SKIP にも出ない）", [p[0] for p in picked] == ["T-1"] and not skipped, f"{picked} {skipped}")
+    reasons = {"T-1": "plan-stale", "T-2": "plan-not-first", "T-3": "plan-uncovered"}
+    picked, skipped = tw_lanes.pick_lanes(
+        [cand("T-1", ["a.py"]), cand("T-2", ["b.py"]), cand("T-3", ["c.py"]), cand("T-4", ["a.py"])],
+        2,
+        [],
+        plan_skip=reasons.get,
+    )
+    check("計画で外す理由がそのまま SKIP の理由になる",
+          skipped == [("T-1", "plan-stale"), ("T-2", "plan-not-first"), ("T-3", "plan-uncovered")], str(skipped))
+    check("計画で外した候補の名指すファイルは後ろの候補の overlap に数えない", [p[0] for p in picked] == ["T-4"], str(picked))
+    asked = []
+    tw_lanes.pick_lanes(
+        [cand("T-1", ["a.py"], flow="pstack"), cand("T-2", []), cand("T-3", ["b.py"]), cand("T-4", ["c.py"]),
+         cand("T-5", ["d.py"])],
+        1,
+        [],
+        lambda tid: tid == "T-3",
+        lambda tid: asked.append(tid),
+    )
+    check("計画で外す理由は手前の条件を通った候補でだけ引く", asked == ["T-4"], str(asked))
+
+
+def _set_plan_base(main_path: str, task_id: str) -> None:
+    """登録時の記録（`task_plan_base`）を主ブランチの先端で置く（`commit_task` は書かない）。"""
+    set_metadata(main_path, task_id, beads.PLAN_BASE_KEY, git(main_path, "rev-parse", "main").stdout.strip())
 
 
 def test_lanes_command() -> None:
@@ -846,6 +873,38 @@ def test_lanes_command() -> None:
         for n in range(1, count + 1):
             body = task_body([("書く", "x")], [f"f{n}.py"])
             commit_task(main_path, taskfile.Task(f"T-10{n}", f"並行 {n}", "todo", "sonnet", "Y", (), body))
+            _set_plan_base(main_path, f"T-10{n}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, wt2 = make_repo(os.path.join(tmp, "p"), extra='lanes = "5"\n')
+
+        def add_planned(tid: str, path: str, *, covers: str = "1", acceptance: str = "1. x", base: bool = True) -> None:
+            body = task_body([("書く", f"`target_word` を直す\n- 満たす完了条件: {covers}")], [path], acceptance=acceptance)
+            commit_task(main_path, taskfile.Task(tid, f"計画 {tid}", "todo", "sonnet", "Y", (), body))
+            if base:
+                _set_plan_base(main_path, tid)
+
+        add_planned("T-101", "shared.txt")
+        add_planned("T-102", "f2.py")
+        add_planned("T-103", "f3.py", base=False)
+        add_planned("T-104", "f4.py", base=False)
+        set_metadata(main_path, "T-104", "task_plan", "first")
+        add_planned("T-105", "f5.py", acceptance="1. x\n2. y")
+        write(os.path.join(main_path, "shared.txt"), "line1\ntarget_word\n")
+        git(main_path, "commit", "-q", "-am", "touch shared.txt")
+
+        r = run_task(wt1, "lanes")
+        check("計画の古い・未記録・覆いの欠けたタスクは理由つきの SKIP、残りが PICK",
+              r.returncode == 0 and r.stdout.splitlines() == [
+                  "PICK\tT-102\t計画 T-102", "PICK\tT-104\t計画 T-104",
+                  "SKIP\tT-101\tplan-stale", "SKIP\tT-103\tplan-not-first", "SKIP\tT-105\tplan-uncovered",
+                  "LANES\t2\t0\t5"], r.stdout + r.stderr)
+        for origin, tid, word in ((wt1, "T-102", "PLAN_REGISTERED"), (wt2, "T-104", "PLAN_FIRST")):
+            r = run_task(origin, "claim", tid, "--lane")
+            lane = r.stdout.splitlines()[0].rsplit("lane=", 1)[1] if "lane=" in r.stdout else ""
+            check(f"PICK の {tid} は --lane で着手できる", r.returncode == 0 and os.path.isdir(lane), r.stdout + r.stderr)
+            r = run_task(lane or origin, "plan-check", tid)
+            check(f"着手のあとの plan-check は {word}", r.stdout.startswith(f"{word}\t{tid}"), r.stdout + r.stderr)
 
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _ = make_repo(os.path.join(tmp, "a"), extra='lanes = "2"\n')
@@ -881,6 +940,7 @@ def test_lanes_epic() -> None:
         for n in range(1, 4):
             body = task_body([("書く", "x")], [f"f{n}.py"])
             commit_task(main_path, taskfile.Task(f"T-10{n}", f"並行 {n}", "todo", "sonnet", "Y", (), body))
+            _set_plan_base(main_path, f"T-10{n}")
         made = [run_task(wt1, "epic", "new", "--summary", title).stdout.split("\t") for title in ("束ね", "空の束")]
         epic, empty = (fields[1].strip() for fields in made)
         for task_id in ("T-102", "T-103"):
