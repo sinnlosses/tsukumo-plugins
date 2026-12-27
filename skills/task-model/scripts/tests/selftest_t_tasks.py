@@ -622,7 +622,7 @@ def test_draft_work_repo_only_plan() -> None:
         for label, body in (
             ("登録簿に無い名前", plan("nowhere")),
             ("小見出しの前に文がある計画", plan(before="直す\n\n")),
-            ("### 名指すファイル があってフェーズが無い計画", plan(after="\n### 名指すファイル\n- `shared.txt`\n")),
+            ("名指すファイルがあってフェーズが無い計画", plan(after=f"\n{taskfile.PLAN_FILES_HEADING}\n- `shared.txt`\n")),
         ):
             r = new_draft(f"{DRAFT_BODY}\n{body}")
             check(f"{label} は終了コード2", r.returncode == 2 and r.stdout == "", r.stdout + r.stderr)
