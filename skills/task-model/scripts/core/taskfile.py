@@ -151,11 +151,14 @@ def validate_new_body(body: str, hold: bool, difficulty: str) -> str | None:
 
 def validate_draft_body(body: str) -> str | None:
     """`tw new --draft` の本文検査。見出しは枠の節を枠の順に欠けてよく、中身が要るのは `## 目的・背景` だけ。
-    `## やること` に中身があれば `validate_new_body` と同じ計画の検査をかける。`- 観点:` の行があれば `## 介入` を求める。
-    問題が無ければ `None`。"""
+    `## やること` に中身があれば `validate_new_body` と同じ計画の検査をかける（中身が `### 作業先` だけならその形だけ）。
+    `- 観点:` の行があれば `## 介入` を求める。問題が無ければ `None`。"""
     error = validate_body(body, draft=True) or viewpoint_refusal(body)
     if error is None and has_plan(body):
-        error = plan_steps(body)[1] or plan_files(body)[1] or plan_work_repo(body)[1] or coverage_refusal(body)
+        if work_repo_only_plan(body):
+            error = plan_work_repo(body)[1]
+        else:
+            error = plan_steps(body)[1] or plan_files(body)[1] or plan_work_repo(body)[1] or coverage_refusal(body)
     if error is not None:
         return error
     return intervention_refusal(body, required=_viewpoint_match(body) is not None)
@@ -165,7 +168,7 @@ def validate_edited_body(
     old_body: str, new_body: str, *, draft: bool, old_difficulty: str, difficulty: str
 ) -> str | None:
     """`task edit` の本文検査。枠の検査（`draft` はドラフトの緩い枠）に加え、変えた節だけを見る:
-    `## やること` を変えて中身があればフェーズの形、`## やること` か `## 完了条件` を変えて中身があれば完了条件の覆い、opus に上げたか論点を変えたなら論点、`## 目的・背景` を変えたなら `- 観点:` の語彙、
+    `## やること` を変えて中身があればフェーズの形（ドラフトで中身が `### 作業先` だけならその形）、`## やること` か `## 完了条件` を変えて中身があれば完了条件の覆い、opus に上げたか論点を変えたなら論点、`## 目的・背景` を変えたなら `- 観点:` の語彙、
     `## 介入` を変えたならその形（必須かどうかは見ない）。"""
     error = validate_body(new_body, draft)
     if error is not None:
@@ -184,7 +187,7 @@ def validate_edited_body(
     if error is not None or not has_plan(new_body):
         return error
     if plan_changed(old_body, new_body):
-        error = plan_steps(new_body)[1]
+        error = plan_work_repo(new_body)[1] if draft and work_repo_only_plan(new_body) else plan_steps(new_body)[1]
     if error is None and (plan_changed(old_body, new_body) or section_changed(old_body, new_body, ACCEPTANCE_HEADING)):
         error = coverage_refusal(new_body)
     return error
@@ -961,6 +964,13 @@ def is_blank(content: str) -> bool:
 def has_plan(body: str) -> bool:
     """`## やること` に中身があるか（空でも「なし」でもない）。"""
     return not is_blank(dict(_frame_sections(body)[1]).get(PLAN_HEADING, ""))
+
+
+def work_repo_only_plan(body: str) -> bool:
+    """`## やること` の中身が `### 作業先` の小見出しだけ（フェーズも `### 名指すファイル` も前置きの文も無い）か。"""
+    content = dict(_frame_sections(body)[1]).get(PLAN_HEADING, "")
+    lines = [line.rstrip() for line in content.split("\n") if line.strip()]
+    return bool(lines) and lines[0] == PLAN_WORK_REPO_HEADING and not any(l.startswith("### ") for l in lines[1:])
 
 
 def draft_viewpoint(body: str) -> str | None:

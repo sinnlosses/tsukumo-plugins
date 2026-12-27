@@ -25,7 +25,7 @@ def task_body(
 ) -> str:
     """7つの見出しを正典の順に並べた本文。`steps` は（フェーズの見出し, 本文）の並びで、`### 1.` から番号を振る。
 
-    `steps`・`files` が空なら空の `## やること`（`--hold` 用）になる。`unlock` に中身があれば後ろに `## 解除の条件` を、
+    `steps`・`files` が空なら空の `## やること`（`--hold` 用。`work_repo` があれば `### 作業先` だけで、ドラフト用）になる。`unlock` に中身があれば後ろに `## 解除の条件` を、
     `intervention` に中身があればその後ろに `## 介入` を足す。
     """
     plan = [f"### {n}. {title}\n" + (f"{text}\n" if text else "") for n, (title, text) in enumerate(steps, 1)]

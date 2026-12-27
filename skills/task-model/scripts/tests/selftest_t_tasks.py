@@ -592,6 +592,53 @@ def test_draft_intake_request() -> None:
               and beads.DRAFT_KEY not in metadata(wt1, task_id), r.stdout + r.stderr + str(metadata(wt1, task_id)))
 
 
+def test_draft_work_repo_only_plan() -> None:
+    say("### 作業先 だけの ## やること を持つドラフトは登録・直しができ、todo へ進める検査は緩めない")
+    with tempfile.TemporaryDirectory() as tmp:
+        _main_path, wt1, _wt2 = make_repo(os.path.join(tmp, "own"), extra='\n[repos.plugins]\nverify = "true"\n')
+        work_main = os.path.join(tmp, "own", "plugins")
+        os.makedirs(work_main)
+        git(work_main, "init", "-q", "-b", "main")
+
+        def plan(name: str = "plugins", before: str = "", after: str = "") -> str:
+            return f"## やること\n\n{before}### 作業先\n- `{name}`\n{after}"
+
+        def new_draft(body: str) -> subprocess.CompletedProcess:
+            return run_task(
+                wt1, "new", "--summary", "別の作業先", "--difficulty", "sonnet", "--loopable", "Y", "--draft",
+                "--body-file", "-", stdin=body,
+            )
+
+        r = new_draft(f"{DRAFT_BODY}\n{plan()}")
+        task_id = r.stdout.split("\t")[1] if r.stdout.startswith("CREATED\t") else ""
+        check("登録簿の名前だけの本文は CREATED", task_id != "", r.stdout + r.stderr)
+        check("metadata work_repo に名前が入る", metadata(wt1, task_id).get(beads.WORK_REPO_KEY) == "plugins",
+              str(metadata(wt1, task_id)))
+
+        r = new_draft(f"{DRAFT_BODY}\n{plan()}\n## 完了条件\n\n1. 直っている\n")
+        check("## 完了条件 を加えた本文でも CREATED", r.returncode == 0 and r.stdout.startswith("CREATED\t"), r.stdout + r.stderr)
+
+        before = issue_count(wt1)
+        for label, body in (
+            ("登録簿に無い名前", plan("nowhere")),
+            ("小見出しの前に文がある計画", plan(before="直す\n\n")),
+            ("### 名指すファイル があってフェーズが無い計画", plan(after="\n### 名指すファイル\n- `shared.txt`\n")),
+        ):
+            r = new_draft(f"{DRAFT_BODY}\n{body}")
+            check(f"{label} は終了コード2", r.returncode == 2 and r.stdout == "", r.stdout + r.stderr)
+        check("拒んだ登録は課題を作らない", issue_count(wt1) == before)
+
+        r = run_task(wt1, "edit", task_id, "--section", "やること", "--body-file", "-",
+                     stdin=f"### 作業先\n- `{work_main}`\n")
+        check("ドラフトのまま作業先だけを直せる", r.returncode == 0, r.stdout + r.stderr)
+        r = run_task(wt1, "edit", task_id, "--section", "完了条件", "--change-frame", "--body-file", "-", stdin="1. 直っている\n")
+        check("ドラフトに ## 完了条件 を足せる", r.returncode == 0, r.stdout + r.stderr)
+        r = run_task(wt1, "edit", task_id, "--status", "todo")
+        check("フェーズが無いまま todo へ進めると NOT_READY",
+              r.returncode == 4 and r.stdout.startswith(f"NOT_READY\t{task_id}\tDRAFT\t") and "フェーズ" in r.stdout,
+              r.stdout + r.stderr)
+
+
 def test_hold_requires_unlock_condition() -> None:
     say("hold にする3つの入口（new --hold・edit --status hold・hold）は ## 解除の条件 が無い・空・「なし」・4行以上なら終了コード2")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1124,6 +1171,7 @@ TESTS = (
     test_status_priority_order,
     test_draft_register_and_refuse_claim,
     test_draft_intake_request,
+    test_draft_work_repo_only_plan,
     test_new_parallel_no_collision,
 )
 
