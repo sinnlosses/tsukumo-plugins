@@ -32,7 +32,7 @@
    - `kind`: `tw show T-xxx` に種類があるとき（`bug`・`feature`・`refactor`・`docs`）。プレイブックを決める
    - `from`: 手順1で決めたとき
 
-   `tw config` の `steps` と `model` は渡さない（pstack 流は読まない。全役 opus xhigh）。
+   `tw config` の `steps` と `model` は渡さない（pstack 流は読まない。全役 opus high）。
 
 4a. **進み具合は `phase_result` の知らせで受ける**: 設計・実装・検証の agent が `phase_result` で帯を動かすたびに、知らせがメインに届く。
    知らせを受けたら `phaseSummary` を書かず、`speak` で一言知らせる。agent の会話の中身（`agent-*.jsonl`）は読まない。

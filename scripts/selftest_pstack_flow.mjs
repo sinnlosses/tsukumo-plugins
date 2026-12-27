@@ -69,8 +69,8 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
   check("フェーズの並びは 設計 → 実装 → 検証", eq(calls.map((c) => c.label), ["設計", "実装", "検証 1"]), JSON.stringify(calls.map((c) => c.label)))
   check("phase() の題は phaseIds の id", eq(phases, ["architect", "impl-1", "verify"]), JSON.stringify(phases))
   check(
-    "agent はすべて poteto-agent の opus xhigh",
-    calls.every((c) => c.agentType === "pstack:poteto-agent" && c.model === "opus" && c.effort === "xhigh"),
+    "agent はすべて poteto-agent の opus high",
+    calls.every((c) => c.agentType === "pstack:poteto-agent" && c.model === "opus" && c.effort === "high"),
   )
   check(
     "依頼文の1行目は worker.md を読ませる行",
@@ -110,7 +110,7 @@ for (const [kind, want] of [
     JSON.stringify(calls.map((c) => c.label)),
   )
   const fixes = calls.filter((c) => c.label.startsWith("直し"))
-  check("1回目の直しは opus xhigh", fixes[0].model === "opus" && fixes[0].effort === "xhigh")
+  check("1回目の直しは opus high", fixes[0].model === "opus" && fixes[0].effort === "high")
   check("2回目の直しは fable high", fixes[1].model === "fable" && fixes[1].effort === "high")
   check(
     "直しに元の依頼・検証役の理由・前の報告を渡す",
