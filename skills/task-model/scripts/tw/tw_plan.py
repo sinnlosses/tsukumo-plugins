@@ -17,6 +17,57 @@ PLAN_AFTER_WORK = "after-work"
 PLAN_REGISTERED = "registered"
 
 
+@dataclass(frozen=True)
+class ClaimPlanMark:
+    """着手が決める計画の印。`judged` が偽なら着手は `task_plan_tip`・`task_plan` を書き換えず、`mark` はいまの印のまま。"""
+
+    judged: bool
+    tip: str | None
+    mark: str | None
+    drift: tuple[list[str], str] | None
+
+
+def claim_plan_mark(toplevel: str, base_sha: str | None, mark: str | None, notes: str, body: str) -> ClaimPlanMark:
+    """登録時の記録（`base_sha`）と計画（`notes`）があれば、主ブランチの先端と比べて着手のあとの印を決める。"""
+    if not base_sha or taskfile.is_blank(notes):
+        return ClaimPlanMark(False, None, mark, None)
+    tip = plan_tip(toplevel, body)
+    drift = registered_plan_drift(toplevel, base_sha, tip, body)
+    registered = drift is not None and not drift[0]
+    return ClaimPlanMark(True, tip, PLAN_REGISTERED if registered else None, drift)
+
+
+@dataclass(frozen=True)
+class PlanVerdict:
+    """`tw plan-check` の先頭語と理由の列、完了条件の覆いの欠け（存在しない行は `?` 付き）。"""
+
+    word: str
+    reasons: tuple[str, ...]
+    uncovered: tuple[str, ...]
+
+
+def plan_verdict(body: str, mark: str | None, drift: tuple[list[str], str] | None) -> PlanVerdict:
+    """計画の本文・印・変わりの記録（`registered_plan_drift`）から `PLAN_*` を決める。
+
+    フェーズ（`taskfile.plan_step_specs`）の読めない計画は、印によらず書き直しの経路（`PLAN_NOT_FIRST`・`steps`）へ回す。
+    """
+    has_plan = taskfile.has_plan(body)
+    specs, steps_error = taskfile.plan_step_specs(body) if has_plan else ((), None)
+    if has_plan and steps_error is not None:
+        return PlanVerdict("PLAN_NOT_FIRST", ("steps",), ())
+    uncovered: tuple[str, ...] = ()
+    if specs:
+        missing, unknown = taskfile.plan_coverage(body)
+        uncovered = tuple([str(n) for n in missing] + [f"{n}?" for n in unknown])
+    if has_plan and mark == PLAN_FIRST:
+        return PlanVerdict("PLAN_FIRST", (), uncovered)
+    if has_plan and mark == PLAN_REGISTERED:
+        return PlanVerdict("PLAN_REGISTERED", (), uncovered)
+    if has_plan and mark is None and drift is not None:
+        return PlanVerdict("PLAN_STALE", (",".join(drift[0]) or "?", drift[1] or "?"), uncovered)
+    return PlanVerdict("PLAN_NOT_FIRST", ("missing" if not has_plan else (mark or "unrecorded"),), uncovered)
+
+
 def warn_report_names(body: str) -> None:
     """計画に basename が `report` で始まる `.md` のパスがあれば、標準エラーに `WARN_REPORT_NAME` を1行出す（拒まない）。"""
     paths = taskfile.report_named_paths(body)

@@ -502,30 +502,16 @@ def _print_plan_check(
     toplevel: str,
     shown: str, body: str, mark: str | None, plan_base: str | None, drift: tuple[list[str], str] | None
 ) -> None:
-    """`drift` は登録時の計画が名指すファイルの変わりと、古いとみなす理由（`tw_plan.registered_plan_drift`）。
-
-    フェーズ（`taskfile.plan_steps`）の読めない計画は、印によらず書き直しの経路（`PLAN_NOT_FIRST`・`steps`）へ回す。
-    """
-    has_plan = taskfile.has_plan(body)
-    specs, steps_error = taskfile.plan_step_specs(body) if has_plan else ((), None)
-    if has_plan and steps_error is not None:
-        print(f"PLAN_NOT_FIRST\t{shown}\tsteps")
-        return
-    if has_plan and mark == tw_plan.PLAN_FIRST:
-        print(f"PLAN_FIRST\t{shown}")
-    elif has_plan and mark == tw_plan.PLAN_REGISTERED:
-        print(f"PLAN_REGISTERED\t{shown}\t{plan_base or '?'}")
-    elif has_plan and mark is None and drift is not None:
-        print(f"PLAN_STALE\t{shown}\t{','.join(drift[0]) or '?'}\t{drift[1] or '?'}")
-    else:
-        print(f"PLAN_NOT_FIRST\t{shown}\t{'missing' if not has_plan else (mark or 'unrecorded')}")
+    """`drift` は登録時の計画が名指すファイルの変わりと、古いとみなす理由（`tw_plan.registered_plan_drift`）。"""
+    verdict = tw_plan.plan_verdict(body, mark, drift)
+    reasons = (plan_base or "?",) if verdict.word == "PLAN_REGISTERED" else verdict.reasons
+    print("\t".join((verdict.word, shown, *reasons)))
+    specs = taskfile.plan_step_specs(body)[0] if taskfile.has_plan(body) else ()
     if not specs:
         return
     tw_plan.warn_red_steps(shown, body)
-    uncovered, unknown = taskfile.plan_coverage(body)
-    if uncovered or unknown:
-        listed = [str(n) for n in uncovered] + [f"{n}?" for n in unknown]
-        print(f"PLAN_UNCOVERED\t{shown}\t{','.join(listed)}")
+    if verdict.uncovered:
+        print(f"PLAN_UNCOVERED\t{shown}\t{','.join(verdict.uncovered)}")
     pairs, serial = taskfile.parallel_steps(specs)
     for a, b in pairs:
         print(f"PARALLEL\t{shown}\t{a},{b}")

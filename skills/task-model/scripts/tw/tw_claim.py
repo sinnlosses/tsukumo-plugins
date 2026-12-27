@@ -108,18 +108,18 @@ def _register_claim(
         claim_args += ["--set-metadata", f"{beads.CLAIM_HEAD_KEY}={head}"]
     claim_args += ["--unset-metadata", beads.SHIPPED_KEY]
     metadata = issue.raw.get("metadata")
-    plan_base = metadata.get(beads.PLAN_BASE_KEY) if isinstance(metadata, dict) else None
+    metadata = metadata if isinstance(metadata, dict) else {}
+    plan_base = metadata.get(beads.PLAN_BASE_KEY)
     plan = str(issue.raw.get("notes") or "")
     plan_body = _plan_body_of(issue)
     tw_plan.work_repo_root(toplevel, plan_body)  # 名前の作業先のパスが引けなければ、印を立てる前に MISSING で止める
     _prepare_work_tree(toplevel, shown, plan_body)
-    if plan_base and not taskfile.is_blank(plan):
-        tip = tw_plan.plan_tip(toplevel, plan_body)
-        if tip is not None:
-            claim_args += ["--set-metadata", f"{beads.PLAN_TIP_KEY}={tip}"]
-        drift = tw_plan.registered_plan_drift(toplevel, plan_base, tip, plan_body)
-        if drift is not None and not drift[0]:
-            claim_args += ["--set-metadata", f"{beads.PLAN_KEY}={tw_plan.PLAN_REGISTERED}"]
+    planned = tw_plan.claim_plan_mark(toplevel, plan_base, metadata.get(beads.PLAN_KEY) or None, plan, plan_body)
+    if planned.judged:
+        if planned.tip is not None:
+            claim_args += ["--set-metadata", f"{beads.PLAN_TIP_KEY}={planned.tip}"]
+        if planned.mark is not None:
+            claim_args += ["--set-metadata", f"{beads.PLAN_KEY}={planned.mark}"]
         else:
             claim_args += ["--unset-metadata", beads.PLAN_KEY]
     r = beads.run(toplevel, claim_args, actor)
