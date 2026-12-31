@@ -468,7 +468,9 @@ def test_finish_stops_on_unlanded_work_branch() -> None:
         check("作業先に枝が無ければ通る", "WORK_NOT_LANDED" not in r.stdout and "DONE\t" in r.stdout, r.stdout + r.stderr)
 
 
-def _named_claimed(tmp: str, land: str, absolute: bool = False) -> tuple[str, str, str, dict[str, str]]:
+def _named_claimed(
+    tmp: str, land: str, absolute: bool = False, steps: tuple[tuple[str, str], ...] = (("書く", "x"),)
+) -> tuple[str, str, str, dict[str, str]]:
     """着手側の作業ツリー・作業先の本体・作業先の作業ツリー・env。`### 作業先` は登録簿の名前 plugins（`land` は引数）。
     `absolute` なら絶対パスで書く（登録簿の名前に解ける）。"""
     registry = f'\n[repos.plugins]\nland = "{land}"\n'
@@ -479,7 +481,7 @@ def _named_claimed(tmp: str, land: str, absolute: bool = False) -> tuple[str, st
         shutil.copytree(os.environ["XDG_CONFIG_HOME"], xdg)
     write(os.path.join(xdg, "tw", "repos.toml"), f'plugins = "{work_main}"\n')
     env = {"XDG_CONFIG_HOME": xdg}
-    commit_task(_own_main, taskfile.Task("T-100", "作業先で直す", "todo", "sonnet", "Y", (), task_body((("書く", "x"),), ["a.txt"], work_main if absolute else "plugins")))
+    commit_task(_own_main, taskfile.Task("T-100", "作業先で直す", "todo", "sonnet", "Y", (), task_body(steps, ["a.txt"], work_main if absolute else "plugins")))
     claimed =run_task(wt1, "claim", "T-100", env=env)
     if claimed.returncode != 0:
         raise RuntimeError(claimed.stdout + claimed.stderr)

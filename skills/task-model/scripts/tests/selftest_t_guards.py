@@ -1417,15 +1417,13 @@ def test_handback_guard_other_repo() -> None:
         check("記録のあとに中身を変えると知らせる", "NOT_VERIFIED" in _notice(run_handback_guard(tmp, main_wt3)))
 
 
+_TWO_STEPS = (("書く", "x"), ("試す", "x"))
+
+
 def _main_touched_step(tmp: str, spec: str, advance: bool, forget: bool = False) -> subprocess.CompletedProcess:
     """`### 作業先` が `spec`（"name"・"absolute"）の2フェーズの計画で、着手した側から `tw step` 1 を打った結果。
     `advance` は作業先の主ブランチが名指すファイルを変える。`forget` は着手のあとに `repos.toml` を空にする。"""
-    wt1, work_main, _work_tree, env = _named_claimed(tmp, "ff", absolute=spec == "absolute")
-    work = work_main if spec == "absolute" else "plugins"
-    plan = f"### 1. 書く\n\n### 2. 試す\n\n### 名指すファイル\n- `a.txt`\n\n### 作業先\n- `{work}`\n"
-    r = run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin=plan, env=env)
-    if r.returncode != 0:
-        raise RuntimeError(r.stdout + r.stderr)
+    wt1, work_main, _work_tree, env = _named_claimed(tmp, "ff", absolute=spec == "absolute", steps=_TWO_STEPS)
     if advance:
         _commit_files(work_main, **{"a.txt": "y\n"})
     if forget:
@@ -1453,10 +1451,8 @@ def test_step_main_touched() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         main_path, wt1, _ = make_repo(tmp, verify="`true`")
-        commit_task(main_path, taskfile.Task("T-100", "着手した側で直す", "todo", "sonnet", "Y", (), BODY))
+        commit_task(main_path, taskfile.Task("T-100", "着手した側で直す", "todo", "sonnet", "Y", (), task_body(_TWO_STEPS, ["a.txt"])))
         run_task(wt1, "claim", "T-100")
-        run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-",
-                 stdin="### 1. 書く\n\n### 2. 試す\n\n### 名指すファイル\n- `a.txt`\n")
         _commit_files(main_path, **{"a.txt": "y\n"})
         r = run_task(wt1, "step", "T-100", "1")
         check("作業先なし・主ブランチが名指すファイルを変えた: MAIN_TOUCHED のあとに STEPPED",
