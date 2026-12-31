@@ -321,6 +321,12 @@ def list_issues(toplevel: str) -> list[Issue]:
     return [_issue(d) for d in data if isinstance(d, dict) and "id" in d]
 
 
+def list_in_progress(toplevel: str) -> list[Issue]:
+    """`status` が `in_progress` の課題だけの一覧（項目は `list_issues` と同じ）。全件の一覧は読まない。"""
+    data = run_json(toplevel, ["list", "--status", "in_progress", "-n", "0", "--flat"])
+    return [_issue(d) for d in data if isinstance(d, dict) and "id" in d]
+
+
 def listed(toplevel: str, bd_id: str) -> Issue | None:
     """一覧の読みから1件を引く（`_issue` が読む項目は `show` と同じ。`raw` の `revision`・`dependencies` の形・`comments_omitted` は違う）。一覧に無ければ `None`。"""
     return next((i for i in list_issues(toplevel) if i.bd_id == bd_id), None)

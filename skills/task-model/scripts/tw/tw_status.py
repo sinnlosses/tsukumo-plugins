@@ -70,10 +70,17 @@ def cmd_status_claims(toplevel: str) -> None:
     """この作業ツリーが着手を登録したタスクを 1行の JSON で出す（読むだけ）。
 
     `claim` は Beads の `started_at`（`claim` のたびに変わる）、`stage` は最後の `claim` 以降の最後の `lap` のフェーズ（無ければ `null`）。
+
+    定期的に呼ばれる口なので、全件の一覧を読む `tw_base.claimed_issues` は使わず `in_progress` だけを読む。引けなければ空。
     """
     events, _skipped = metrics.read_events(ledger.ledger_root(toplevel))
+    try:
+        me = tw_base.actor(toplevel)
+        mine = [i for i in beads.list_in_progress(toplevel) if i.assignee == me]
+    except Exception:
+        mine = []
     claims = []
-    for issue in tw_base.claimed_issues(toplevel):
+    for issue in mine:
         shown = beads.to_task_id(issue.bd_id)
         claims.append({"task": shown, "stage": metrics.last_lap_stage(events, shown), "claim": issue.started_at})
     print(json.dumps({"claims": claims}, ensure_ascii=False))
