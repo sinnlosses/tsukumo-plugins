@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import gitinfo
+import layout
 import repos
 import taskfile
 import tw_base
@@ -270,7 +271,11 @@ def lane_tree_path(toplevel: str, shown: str) -> WorkTree:
 
 def _plan_repo(toplevel: str, body: str) -> str | None:
     """計画の名指すファイルを読むリポジトリ。`### 作業先` が無ければ `toplevel`、あってもリポジトリの根でなければ `None`。"""
-    path = work_repo_root(toplevel, body)
+    return _checked_repo(toplevel, work_repo_root(toplevel, body))
+
+
+def _checked_repo(toplevel: str, path: str | None) -> str | None:
+    """`_plan_repo` の、作業先の根 `path` が解けたあとの判定。"""
     if path is None:
         return toplevel
     if not os.path.isdir(path):
@@ -331,14 +336,18 @@ def plan_tip(toplevel: str, body: str) -> str | None:
     return _base_tip(repo) if repo is not None else None
 
 
-def main_touched(tree: str, body: str) -> list[str]:
+def main_touched(toplevel: str, tree: str, body: str) -> list[str]:
     """着手のあとに主ブランチが変えたファイルのうち、計画の名指すファイルか `tree` が変えたファイルに当たるもの（辞書順）。
 
     主ブランチ側は `merge-base HEAD <主ブランチ>` から主ブランチの先端まで、`tree` 側は同じ分かれ目からの
-    作業ツリーの差分（コミット済み・未コミット・未追跡）。名前の変更は元と先を別のファイルとして数える。`tree` が計画の作業先のリポジトリの木でないか、
-    git が引けなければ空（知らせなので落とさない）。
+    作業ツリーの差分（コミット済み・未コミット・未追跡）。名前の変更は元と先を別のファイルとして数える。作業先の名前は
+    着手した作業ツリー `toplevel` の登録簿で解く。`tree` が計画の作業先のリポジトリの木でないか、名前のパスが引けないか、
+    設定が読めないか、git が引けなければ空（知らせなので落とさない）。
     """
-    repo = _plan_repo(tree, body)
+    try:
+        repo = _checked_repo(toplevel, repos.work_repo_root(toplevel, body))
+    except (repos.RepoPathMissing, layout.ConfigError):
+        return []
     try:
         if repo is None or gitinfo.git_common_dir(repo) != gitinfo.git_common_dir(tree):
             return []

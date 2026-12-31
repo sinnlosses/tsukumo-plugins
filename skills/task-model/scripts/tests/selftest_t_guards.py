@@ -30,6 +30,7 @@ import stamps  # noqa: E402
 import taskfile  # noqa: E402
 import tw_handback  # noqa: E402
 import tw_plan  # noqa: E402
+from selftest_t_finish import _named_claimed  # noqa: E402
 from selftest_fixtures import BODY, claimed_work_tree, commit_task, disarm_ref_guard, flow_rows, hook_env, make_repo, metadata, readonly_git, run_guard, run_handback_guard, run_task, snapshot  # noqa: E402
 
 
@@ -1416,6 +1417,52 @@ def test_handback_guard_other_repo() -> None:
         check("記録のあとに中身を変えると知らせる", "NOT_VERIFIED" in _notice(run_handback_guard(tmp, main_wt3)))
 
 
+def _main_touched_step(tmp: str, spec: str, advance: bool, forget: bool = False) -> subprocess.CompletedProcess:
+    """`### 作業先` が `spec`（"name"・"absolute"）の2フェーズの計画で、着手した側から `tw step` 1 を打った結果。
+    `advance` は作業先の主ブランチが名指すファイルを変える。`forget` は着手のあとに `repos.toml` を空にする。"""
+    wt1, work_main, _work_tree, env = _named_claimed(tmp, "ff", absolute=spec == "absolute")
+    work = work_main if spec == "absolute" else "plugins"
+    plan = f"### 1. 書く\n\n### 2. 試す\n\n### 名指すファイル\n- `a.txt`\n\n### 作業先\n- `{work}`\n"
+    r = run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-", stdin=plan, env=env)
+    if r.returncode != 0:
+        raise RuntimeError(r.stdout + r.stderr)
+    if advance:
+        _commit_files(work_main, **{"a.txt": "y\n"})
+    if forget:
+        write(os.path.join(env["XDG_CONFIG_HOME"], "tw", "repos.toml"), "")
+    return run_task(wt1, "step", "T-100", "1", env=env)
+
+
+@weight(16)
+def test_step_main_touched() -> None:
+    say("task.py step: 作業先を名前で書いても止まらず、作業先の主ブランチが名指すファイルを変えていれば MAIN_TOUCHED")
+    stepped = "STEPPED\tT-100\t1/2\t"
+    touched = "MAIN_TOUCHED\tT-100\ta.txt\n" + stepped
+    cases = (
+        ("名前・主ブランチは変わりなし", "name", False, False, stepped),
+        ("名前・主ブランチが名指すファイルを変えた", "name", True, False, touched),
+        ("絶対パス・主ブランチが名指すファイルを変えた", "absolute", True, False, touched),
+        ("名前のパスが引けない", "name", True, True, stepped),
+    )
+    for label, spec, advance, forget, expected in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            r = _main_touched_step(tmp, spec, advance, forget)
+            check(f"{label}: 終了コード0で、出力の先頭が {expected.split()[0]}",
+                  r.returncode == 0 and r.stdout.startswith(expected) and "MISSING" not in r.stdout,
+                  r.stdout + r.stderr)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        main_path, wt1, _ = make_repo(tmp, verify="`true`")
+        commit_task(main_path, taskfile.Task("T-100", "着手した側で直す", "todo", "sonnet", "Y", (), BODY))
+        run_task(wt1, "claim", "T-100")
+        run_task(wt1, "edit", "T-100", "--section", "やること", "--body-file", "-",
+                 stdin="### 1. 書く\n\n### 2. 試す\n\n### 名指すファイル\n- `a.txt`\n")
+        _commit_files(main_path, **{"a.txt": "y\n"})
+        r = run_task(wt1, "step", "T-100", "1")
+        check("作業先なし・主ブランチが名指すファイルを変えた: MAIN_TOUCHED のあとに STEPPED",
+              r.returncode == 0 and r.stdout.startswith(touched), r.stdout + r.stderr)
+
+
 def test_readonly_git() -> None:
     say("task.py: .git が読み取り専用でも claim・verify・verify-check・step が通り、git に書く claim・verify は GIT_READ_ONLY")
     with tempfile.TemporaryDirectory() as tmp:
@@ -2378,6 +2425,7 @@ TESTS = (
     test_handback_guard_step,
     test_step_elapsed_values,
     test_step_elapsed_output,
+    test_step_main_touched,
     test_handback_guard_skipped_steps,
     test_handback_guard_friction_log,
     test_handback_guard_friction_default_steps,
